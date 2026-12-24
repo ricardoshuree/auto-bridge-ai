@@ -1,0 +1,21 @@
+# Ambiente Python das ferramentas do auto-bridge (tools-bridge\), gerenciado com uv.
+# Criar ou atualizar o ambiente (na raiz do auto-bridge):  uv sync --project tools-bridge
+# O .venv fica em tools-bridge\.venv (fora do git); o uv.lock é versionado.
+
+[project]
+name = "tools-bridge"
+version = "0.1.0"
+description = "Ferramentas do auto-bridge: a ponte entre o Claude do chat e o Claude Code."
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=1.27,<2",                 # servidor MCP (stdio) da ponte
+    "claude-agent-sdk>=0.2.189,<0.3", # executor: roda o Claude Code pelo Agent SDK
+    "pyyaml>=6.0,<7",               # leitura do bridge.yaml
+    "psutil>=7.2,<8",               # processo vivo ou morto (PAROU) e parada da execução
+]
+
+[dependency-groups]
+dev = ["pytest>=9.2,<10"]
+
+[tool.uv]
+package = false

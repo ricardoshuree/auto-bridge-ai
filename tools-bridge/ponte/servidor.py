@@ -1,0 +1,153 @@
+"""
+tools-bridge/ponte/servidor.py — servidor MCP da ponte (stdio), ligado ao Claude Desktop.
+
+O Claude do chat entrega o bilhete ao Claude Code, acompanha, lê o bilhete de volta, responde no
+meio do lote e interrompe. O trabalho roda num executor destacado (executor.py), que sobrevive
+ao fechamento do Claude Desktop; o registro fica em bridge-notes/execucoes/<id>/ (fora do git).
+
+O nome do servidor (mcp.servidor) e os nomes das tools (mcp.prefixo_tools + entregar,
+andamento, bilhete, responder, parar, placar, checar) vêm do bridge.yaml: dois projetos com auto-bridge no
+mesmo Claude Desktop não colidem. Sem bridge.yaml, ou com campo faltando, o servidor não sobe
+e diz o motivo (no log do MCP do Claude Desktop).
+
+Registro no Claude Desktop: tools-bridge/ponte/registrar.py. Rodar à mão (teste), na raiz do
+auto-bridge:
+    tools-bridge\\.venv\\Scripts\\python.exe tools-bridge\\ponte\\servidor.py
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import ponte
+from mcp.server.fastmcp import FastMCP
+
+try:
+    CFG = ponte.config()
+except ponte.ErroPonte as e:
+    print(f"ponte: não subi. {e}", file=sys.stderr)
+    raise SystemExit(2) from e
+
+NOME = CFG.servidor
+T = CFG.tools  # ação → nome da tool
+
+mcp = FastMCP(
+    NOME,
+    instructions=(
+        f"Ponte entre o Claude do chat e o Claude Code no projeto {CFG.nome_projeto}. "
+        f"Entregue o pedido com {T['entregar']}, acompanhe com {T['andamento']} (lote longo: "
+        f"manda e consulta depois), leia o bilhete de volta com {T['bilhete']}, responda no meio "
+        f"do lote com {T['responder']}, interrompa com {T['parar']}, veja os números de uma "
+        f"execução com {T['placar']} e confira o último par de bilhetes com {T['checar']}. "
+        "Uma execução por vez. "
+        "Aprovações continuam com o dono, no chat."
+    ),
+)
+
+PONTE_MD = CFG.relativo(CFG.ponte_md)
+ANDAMENTO_MD = CFG.relativo(CFG.andamento_md)
+
+
+def _json(dados) -> str:
+    return json.dumps(dados, ensure_ascii=False, indent=2)
+
+
+def entregar(mensagem: str, liberar: list[str] | None = None, janela: bool = False) -> str:
+    r = ponte.entregar(mensagem, liberar=liberar, janela=janela)
+    r["proximo"] = f"Acompanhe com {T['andamento']}; no fim, leia o bilhete com {T['bilhete']}."
+    if r.get("avisos_molde"):
+        r["proximo"] += f" O bilhete tem avisos do molde (avisos_molde); o relatório completo sai em {T['checar']}."
+    return _json(r)
+
+
+def andamento() -> str:
+    return _json(ponte.resumo_andamento())
+
+
+def bilhete() -> str:
+    texto = ponte.ultimo_bilhete_de_volta()
+    if texto is None:
+        raise ponte.ErroPonte(f"Não há bilhete do Claude Code para o chat no {PONTE_MD}.")
+    return texto
+
+
+def responder(mensagem: str, liberar: list[str] | None = None, janela: bool = False) -> str:
+    r = ponte.responder(mensagem, liberar=liberar, janela=janela)
+    r["proximo"] = f"Acompanhe com {T['andamento']}."
+    return _json(r)
+
+
+def parar() -> str:
+    return _json(ponte.parar())
+
+
+def placar(execucao: str | None = None) -> str:
+    return _json(ponte.placar(execucao))
+
+
+def checar() -> str:
+    return _json(ponte.checar())
+
+
+DESCRICOES = {
+    "entregar": (
+        f'Entrega um pedido ao Claude Code (ex.: "Leia o último bilhete no fim de {PONTE_MD} e '
+        'execute o lote 3."). Inicia um executor que segue rodando mesmo com o Claude Desktop '
+        "fechado e devolve na hora o id da execução. Recusa se já houver uma execução em curso.\n\n"
+        "liberar (opcional, por lote, com o aval do dono): \"web\" tira WebSearch e WebFetch dos "
+        'bloqueados; "navegador" liga o Claude in Chrome. Padrão: tudo bloqueado.\n\n'
+        "Confere o último bilhete do chat contra o molde e devolve os achados em avisos_molde "
+        "(lista vazia: no molde); só avisa, nunca bloqueia a entrega.\n\n"
+        "Depois da entrega, roda o start.ps1 da raiz do auto-bridge: sobe o observa se preciso e abre "
+        "a página Ao vivo no navegador (se ela já estiver aberta, não abre outra: a própria aba se "
+        "destaca). O resultado vem em pagina (o endereço, ou o motivo de não ter aberto); espera no "
+        "máximo 15 s e nunca derruba a entrega.\n\n"
+        "janela (padrão false): true abre também a janela do PowerShell com a execução ao vivo "
+        "(tools-bridge/ponte/acompanhar.ps1). Fechar a página ou a janela não para nada. Recusa se a "
+        "ANTHROPIC_API_KEY estiver definida (cobrança pela API)."
+    ),
+    "andamento": (
+        "Estado da última execução (rodando, esperando resposta, terminado, parado ou erro), "
+        f"início, fim, últimos eventos resumidos e os itens do lote atual no {ANDAMENTO_MD}. Se "
+        'o processo morreu com o estado "rodando", acusa PAROU (último evento e primeiro item sem '
+        "[x]) e grava no estado."
+    ),
+    "bilhete": f"O último bilhete Claude Code → Claude do chat do {PONTE_MD}, inteiro.",
+    "responder": (
+        "Continua a mesma sessão do Claude Code com uma resposta (quando o lote parou esperando o "
+        "dono). Recusa se a execução ainda estiver rodando. Sem liberar, vale o da execução de "
+        f"origem. pagina e janela: como no {T['entregar']} (roda o start.ps1; janela padrão false)."
+    ),
+    "parar": (
+        "Interrompe a execução em curso (registrado nos eventos). Devolve a hora da parada, o "
+        "último item feito e o primeiro sem [x] do andamento.md, e se a trava ficou livre. A "
+        f"sessão continua disponível para {T['responder']}."
+    ),
+    "placar": (
+        "O placar gravado de uma execução (bridge-notes/placares/<id>.json): custo equivalente, "
+        "tokens, turnos, tempo e modelo do lote (Agent SDK); um item por commit, com arquivos e "
+        "linhas +/- (git); testes vistos nos eventos. execucao (opcional): o id; sem ele, o placar "
+        "mais recente. Sem placar gravado, diz isso e o comando que gera. Só lê."
+    ),
+    "checar": (
+        f"Roda as três checagens no último par de bilhetes do {PONTE_MD} e no código versionado: "
+        "molde (o bilhete do chat segue o molde), cruzada (itens contra a tabela CHECAGEM CRUZADA, "
+        "requisitos contra o DET, STATUS POR ITEM e NÃO VERIFICADO do bilhete de volta) e atalhos "
+        "(marcadores shortcut: com arquivo:linha, motivo e cartão). Devolve o relatório com cada "
+        "achado e a linha. Só lê."
+    ),
+}
+
+ACOES = {"entregar": entregar, "andamento": andamento, "bilhete": bilhete,
+         "responder": responder, "parar": parar, "placar": placar, "checar": checar}  # fmt: skip
+
+for _acao, _funcao in ACOES.items():
+    mcp.tool(name=T[_acao], description=DESCRICOES[_acao])(_funcao)
+
+
+if __name__ == "__main__":
+    mcp.run()

@@ -1,0 +1,63 @@
+# Modelo · bilhete de volta (Claude Code → chat)
+
+| Campo | Valor |
+|---|---|
+| Versão do modelo | 0.2 |
+| Data | 22/12/2026 |
+| Fonte | `knowledge-bridge\regras\formato-de-resposta.md` §3 |
+| Origem | Nosso método + Superpowers (X1 status) + Ponytail (X1 "não verificado") |
+| Uso | Fim de **toda** resposta do Claude Code, no bloco 🟪, também parcial. Gravado no fim do `ponte.md`, depois de uma linha `---`. Copiar e trocar cada `<campo>`. A ponte e a `cruzada.py` acham a volta pelo cabeçalho e pela linha Fase/Lote exatamente como abaixo; a hora vem do relógio da máquina. |
+
+---
+
+```markdown
+🟪 BILHETE · Claude Code → Claude do chat · <dd/mm/aaaa hh:mm>
+<Fase: F | Onda: N> · Lote: <L> · <completo | parcial: motivo>
+
+Recebi o bilhete inteiro, até a linha "FIM DO BILHETE".
+
+STATUS POR ITEM
+| Item | Status | Arquivo | Commit |
+|---|---|---|---|
+| <k>/<M> | <DONE · DONE_WITH_CONCERNS · NEEDS_CONTEXT · BLOCKED> | <caminho> | <hash curto> |
+- <item com DONE_WITH_CONCERNS ou BLOCKED: a ressalva ou o bloqueio, em uma linha>
+
+TESTES E CONFERÊNCIAS (medidos)
+- <comando> → <resultado: N passaram, N falharam, tempo>
+- <conferência: sha256, fim de linha, grep> → <resultado>
+
+DECISÕES TOMADAS SEM O CHAT (para aprovação)
+- <decisão> · <por quê>
+
+SUGESTÕES PARA O PRÓXIMO LOTE
+- <o que não coube ou apareceu no caminho>
+
+PERGUNTAS
+- Ao chat: <pergunta>
+- Ao dono: <pergunta>
+
+NÃO VERIFICADO
+- <o que não foi possível conferir, e por quê | "Tudo conferido.">
+
+PLACAR DO LOTE (O4, quando o placar existir)
+| Item | Status | Custo equiv. (US$) | Tokens | Tempo | Testes | Não verificado |
+|---|---|---|---|---|---|---|
+| <k> | <status> | <—> | <—> | <—> | <—> | <—> |
+| Total | <contagem por status> | <—> | <—> | <—> | | <N itens> |
+
+FIM DO BILHETE
+```
+
+---
+
+## Origem de cada seção
+
+| Seção | Origem |
+|---|---|
+| Bilhete sempre, mesmo parcial | Nosso método (lição: resposta sem bilhete para o fluxo) |
+| Cabeçalho, linha Fase/Lote e FIM DO BILHETE | Nosso método: o formato que a ponte grava e a `cruzada.py` lê |
+| Status por item | Superpowers, X1 |
+| Testes e conferências medidos | Nosso método (número medido, nunca estimado) |
+| Decisões, sugestões, perguntas | Nosso método |
+| Não verificado | Ponytail, X1 |
+| Placar do lote | Ideia do Ponytail (placar) + telemetria nativa do Claude Code; valores "—" até a ponte gravar o placar |

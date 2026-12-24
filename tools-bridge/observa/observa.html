@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<!-- observa · página única (abas Ao vivo, Ciclo, Trilha, Placar, Backlog e Configurações; em "/" abre a Ao vivo). Servida
+     pelo observa.py; lê os dados só pelas rotas /api/ao-vivo, /api/placares, /api/placar/<id>, /api/etapas/<id>, /api/ciclo,
+     /api/trilha, /api/backlog e /api/configuracoes. Sem dependência externa. Cada aba segue um rascunho aprovado pelo dono antes. -->
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>observa · __PROJETO__</title><link rel="icon" id="icone" href="data:,">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1d2330;--mut:#6b7385;--ln:#e2e5ec;--ok:#2f9e5b;--run:#2d6fd6;--warn:#c98a14;--err:#cf3b3b;--none:#b5bac6;--laranja:#c2410c;--fosforo:#15803d}
+@media(prefers-color-scheme:dark){:root{--bg:#14171d;--card:#1c2028;--tx:#e6e8ee;--mut:#9aa1b1;--ln:#2c323d;--none:#4a5060;--laranja:#ff9a3c;--fosforo:#3dff6e}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{display:flex;align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--ln);background:var(--card)}
+header h1{font-size:16px;margin:0}header .proj{color:var(--mut)}
+nav a{padding:6px 12px;border-radius:6px;color:var(--mut);text-decoration:none}nav a.on{background:var(--bg);color:var(--tx);font-weight:600}
+main{max-width:1180px;margin:0 auto;padding:16px 20px 40px}
+.aviso{border:1px dashed var(--warn);color:var(--warn);padding:8px 12px;border-radius:8px;margin-bottom:12px;font-size:13px}
+.sel{display:flex;gap:12px;align-items:center;margin-bottom:14px}select{font:inherit;padding:4px 8px;border-radius:6px;border:1px solid var(--ln);background:var(--card);color:var(--tx)}
+.fases{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:16px}
+.fase{background:var(--card);border:1px solid var(--ln);border-radius:8px;padding:8px;font-size:12px;display:flex;gap:6px;align-items:center}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}.ok{background:var(--ok)}.run{background:var(--run)}.warn{background:var(--warn)}.err{background:var(--err)}.none{background:var(--none)}
+.grid{display:grid;gap:12px;margin-bottom:12px}.g2{grid-template-columns:1fr 1fr}.g4{grid-template-columns:repeat(4,1fr)}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:12px 14px}
+.card h3{margin:0 0 2px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+.esc{font-size:11px;color:var(--mut);margin-bottom:8px}
+.big{font-size:24px;font-weight:600}.sub{font-size:12px;color:var(--mut)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:13px}.kv span:nth-child(odd){color:var(--mut)}
+.bar{height:8px;background:var(--ln);border-radius:4px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--run)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid var(--ln);text-align:left}
+th{font-size:11px;text-transform:uppercase;color:var(--mut);font-weight:600}td.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
+.mais{color:var(--ok)}.menos{color:var(--err)}.cinza{color:var(--mut)}
+/* cores do dono: âmbar e verde já aprovados; laranja e verde fósforo com um valor por tema */
+.amb{color:var(--warn)}.verde{color:var(--ok)}.falha{color:var(--laranja)}.aprovado{color:var(--fosforo)}.fosforo{color:var(--fosforo)}
+.testes li{margin:2px 0}.fonte{font-size:11px;color:var(--mut);margin-top:6px}
+.nota{font-size:12px;color:var(--mut);margin-top:24px;border-top:1px solid var(--ln);padding-top:10px}
+.aba[hidden]{display:none}
+/* aba Ciclo */
+#aba-ciclo .card{margin-bottom:12px}#aba-ciclo .esc{margin-bottom:10px}
+.fluxo{display:flex;align-items:stretch;overflow-x:auto;padding:10px 0 4px}
+#aba-ciclo .fase{display:block;min-width:118px;flex:1;background:var(--bg);border:1px solid var(--ln);border-radius:10px;padding:10px;position:relative;font-size:14px}
+#aba-ciclo .fase.aqui{outline:2px solid var(--run);background:var(--card)}
+#aba-ciclo .fase .t{font-weight:600;font-size:13px;display:flex;gap:6px;align-items:center}#aba-ciclo .fase .w{font-size:11px;color:var(--mut);margin:2px 0 6px}
+#aba-ciclo .fase .o{font-size:11px;border-top:1px solid var(--ln);padding-top:6px;margin-top:6px}
+.seta{display:flex;align-items:center;justify-content:center;min-width:22px;color:var(--mut)}
+.portao{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:52px;font-size:10px;color:var(--mut);text-align:center}
+.portao b{width:14px;height:14px;transform:rotate(45deg);border:2px solid var(--mut);display:block;margin-bottom:8px}
+.portao.pok b{border-color:var(--ok);background:var(--ok)}.portao.pesp b{border-color:var(--warn);background:var(--warn)}
+.aqui-tag{position:absolute;top:-9px;right:8px;background:var(--run);color:#fff;font-size:10px;padding:1px 6px;border-radius:8px}
+.fonte-ok{color:var(--ok)}.fonte-no{color:var(--mut)}
+/* aba Trilha; barras .tb para não misturar com a barra do O2 */
+:root{--esp:#e9ecf2}@media(prefers-color-scheme:dark){:root{--esp:#262b35}}
+#aba-trilha .card{margin-bottom:12px}#aba-trilha .esc{margin-bottom:10px}#aba-trilha .big{font-size:20px}
+.kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.eixo{position:relative;margin:8px 0 0 190px;height:22px;border-bottom:1px solid var(--ln);font-size:11px;color:var(--mut)}
+.eixo span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.linha{display:flex;align-items:center;min-height:38px}.rot{width:190px;font-size:12px;flex:none}
+.pista{position:relative;flex:1;height:18px;background:var(--esp);border-radius:4px}
+.tb{position:absolute;top:0;bottom:0;border-radius:4px;background:var(--ok)}.tb.outro{background:var(--none)}
+.tb.vivo{background:var(--run)}
+.tb.proj{background:repeating-linear-gradient(45deg,var(--run) 0 6px,transparent 6px 12px);border:1px solid var(--run)}
+.tb.faixa{background:transparent;border:1px dashed var(--run)}
+.dia{font-size:12px;font-weight:600;margin:12px 0 2px;color:var(--mut)}
+.leg{display:flex;gap:16px;font-size:12px;color:var(--mut);margin-top:10px}.leg i{display:inline-block;width:22px;height:10px;border-radius:3px;vertical-align:middle;margin-right:4px}
+.parou{color:var(--err);font-weight:600}
+/* aba Ao vivo; classes com escopo */
+:root{--pensar:#6d4fd0;--ler:#00a0b8;--escrever:#b0207a;--script:#2d6fd6;--icone:#fff;--warnbg:#fff6e2;--errbg:#fdecec;--okbg:#e8f6ed;--wtx:#7a5200;--etx:#a32020;--otx:#1c6b3b;--btx:#fff}
+@media(prefers-color-scheme:dark){:root{--pensar:#8f78e8;--ler:#00a3bd;--escrever:#c93a8c;--script:#4b8bec;--icone:#10131a;--warnbg:#2e2715;--errbg:#331c1e;--okbg:#17291e;--wtx:#f0bf5e;--etx:#ff9b9b;--otx:#7fd6a0;--btx:#1a0f10}}
+/* painel do custo e do botão Parar */
+#painel{position:sticky;top:8px;z-index:3}#painel:empty{display:none}
+#aba-ao-vivo .pn{border-width:2px;border-color:var(--warn);padding:16px 18px}#aba-ao-vivo .pn.passou{background:var(--warnbg)}
+.palerta{display:flex;gap:10px;align-items:flex-start;color:var(--wtx);font-size:16px;margin-bottom:12px}.palerta b{font-weight:600}
+.plin{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:26px;align-items:center}
+.pval{font-size:40px;font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap}.pval small{font-size:20px;font-weight:400;color:var(--mut)}
+.ptrilho{position:relative;height:16px;border-radius:5px;background:var(--esp);margin:22px 0 8px}.ptrilho i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--run)}.passou .ptrilho i{background:var(--warn)}
+.ptrilho s{position:absolute;top:-6px;bottom:-6px;border-left:2px solid var(--tx)}.ptrilho s b{position:absolute;bottom:100%;right:-2px;white-space:nowrap;font-size:12px;font-weight:600}.ptrilho s.pa{border-left-color:var(--err)}.ptrilho s.pa b{bottom:auto;top:100%;color:var(--etx)}.ptrilho.com-pa{margin-bottom:26px}
+#aba-ao-vivo .parar{background:var(--err);border-color:var(--err);color:var(--btx);font-weight:600;font-size:16px;padding:12px 26px;border-radius:8px}#aba-ao-vivo .parar:disabled{opacity:.5;cursor:default}
+.pconf{border-top:1px solid var(--ln);margin-top:16px;padding-top:14px}.pconf h3{margin:0 0 10px;font-size:16px;text-transform:none;letter-spacing:0;color:var(--tx)}.pop{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}#aba-ao-vivo .pop button{text-align:left;padding:12px 14px;border-radius:8px}.pop b{display:block;font-size:15px}.pop span{color:var(--mut);font-size:13px}#aba-ao-vivo .pop .rec{border:2px solid var(--run)}.pconf .x{margin-top:12px}#aba-ao-vivo .pn button:disabled{opacity:.5;cursor:default}
+#aba-ao-vivo .pn .faixa{margin:14px 0 0}#aba-ao-vivo .pn .faixa button{margin-left:8px}
+@media(max-width:720px){.plin{grid-template-columns:1fr;gap:10px}.pop{grid-template-columns:1fr}#aba-ao-vivo .parar{width:100%}.pval{font-size:34px}}
+#aba-ao-vivo .card{margin-bottom:12px;padding:14px 16px;min-width:0}
+#aba-ao-vivo button{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--ln);border-radius:6px;padding:4px 10px;cursor:pointer}#aba-ao-vivo button:focus-visible,#aba-ao-vivo summary:focus-visible{outline:2px solid var(--run);outline-offset:2px}
+.vbar{display:flex;gap:10px;align-items:center;justify-content:flex-end;min-height:30px;margin-bottom:8px}
+.alerta{display:flex;gap:14px;align-items:center;border-radius:10px;padding:14px 16px;margin-bottom:12px;border:1px solid}.alerta b{display:block;font-size:17px}.alerta .g{font-size:26px;line-height:1}
+.alerta.w{background:var(--warnbg);border-color:var(--warn)}.alerta.e{background:var(--errbg);border-color:var(--err)}.alerta code{font-size:12px}
+.velho{opacity:.55;filter:grayscale(1)}
+.topo{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 20px;align-items:baseline;margin-bottom:10px}.topo b{font-size:15px}
+.itens{display:grid;grid-template-columns:repeat(var(--n,6),minmax(0,1fr));gap:4px}.it{min-width:0}.it i{display:block;height:10px;border-radius:3px;background:var(--esp);border:1px solid var(--ln)}
+.it.v-ok i{background:var(--ok);border-color:var(--ok)}.it.v-run i{background:var(--run);border-color:var(--run)}.it.v-err i{background:var(--err);border-color:var(--err)}.it.v-esp i{background:var(--warn);border-color:var(--warn)}
+.it span,.it small{padding-right:8px}.it span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:12px;margin-top:5px;color:var(--mut)}.it.v-run span,.it.v-err span,.it.v-esp span{color:var(--tx);font-weight:600}.it small{font-size:11px;color:var(--mut)}
+.rel{margin-top:14px;display:grid;grid-template-columns:auto 1fr;gap:6px 16px;align-items:center}.rel .n{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+#aba-ao-vivo .pista{position:relative;height:14px;background:var(--esp);border-radius:4px}#aba-ao-vivo .pista .d{position:absolute;inset:0 auto 0 0;background:var(--run);border-radius:4px 0 0 4px}#aba-ao-vivo .pista .f{position:absolute;top:-3px;bottom:-3px;border:1px dashed var(--mut);border-radius:4px}#aba-ao-vivo .pista .m{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--tx)}
+.ags{display:grid;gap:12px;grid-template-columns:repeat(var(--n,1),minmax(0,1fr))}
+.quem{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;font-size:12px;color:var(--mut);margin-bottom:8px}.quem b{color:var(--tx)}
+.agora{display:flex;gap:14px;align-items:center;min-height:76px}.ic{width:52px;height:52px;border-radius:12px;display:grid;place-items:center;flex:none;color:var(--icone);background:var(--c)}.ic svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.card.vivo .ic{animation:pulsa 2s ease-in-out infinite}@keyframes pulsa{50%{opacity:.62}}@media(prefers-reduced-motion:reduce){.card.vivo .ic{animation:none}}
+.agora .f{font-size:23px;font-weight:600;line-height:1.2}.agora .alvo{font-family:Consolas,monospace;font-size:13px;overflow-wrap:anywhere;color:var(--mut)}.ags.varios .agora .f{font-size:19px}
+.fala{border-left:3px solid var(--pensar);padding:2px 0 2px 12px;margin:12px 0 16px;min-height:42px;overflow-wrap:anywhere}
+.raia{display:grid;grid-template-columns:104px 1fr 58px;gap:8px;align-items:center;font-size:12px;height:24px}.raia .nm{display:flex;gap:6px;align-items:center}.raia .nm i{width:10px;height:10px;border-radius:3px;background:var(--c)}
+.tr{position:relative;height:16px;background:var(--esp);border-radius:3px;overflow:hidden}.tr b{position:absolute;top:0;bottom:0;min-width:3px;background:var(--c);border-radius:2px;border-right:1px solid var(--card)}.tr b.falha{background:var(--laranja)}.tr b.passou{background:var(--fosforo)}
+.raia .tt{text-align:right;color:var(--mut);font-variant-numeric:tabular-nums}.hx{display:flex;justify-content:space-between;margin:2px 66px 0 112px;font-size:11px;color:var(--mut)}
+.lg{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 0 112px;font-size:11px;color:var(--mut)}.lg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+#aba-ao-vivo h2{font-size:14px;margin:18px 0 6px}.passo{border-top:1px solid var(--ln)}
+#aba-ao-vivo .passo>summary{display:grid;grid-template-columns:62px 1fr;gap:4px 10px;padding:9px 0;cursor:pointer;list-style:none}#aba-ao-vivo summary::-webkit-details-marker{display:none}.passo time{color:var(--mut);font-variant-numeric:tabular-nums;font-size:12px;padding-top:2px}.passo>summary>span{overflow-wrap:anywhere}
+.ch{grid-column:2;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mut)}.ch .falha{color:var(--laranja);font-weight:600}.ch .passou{color:var(--fosforo);font-weight:600}.ch .cm{color:var(--ok);font-weight:600}
+.cru{margin:0 0 10px 72px;font:12px/1.55 Consolas,monospace;color:var(--mut);overflow-wrap:anywhere}.cru .falha{color:var(--laranja)}
+#aba-ao-vivo .subfim>summary{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;cursor:pointer;list-style:none}#aba-ao-vivo .subfim[open]>summary{margin-bottom:12px}
+#tip{position:fixed;pointer-events:none;background:var(--tx);color:var(--card);font-size:12px;padding:6px 9px;border-radius:6px;max-width:340px;overflow-wrap:anywhere;z-index:9}
+@media(max-width:760px){.ags{grid-template-columns:minmax(0,1fr)}.itens{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 4px}.rel{grid-template-columns:1fr}.raia{grid-template-columns:84px 1fr 46px}.hx{margin:2px 54px 0 92px}.lg{margin-left:92px}.cru{margin-left:0}header{flex-wrap:wrap}}
+#aba-config{--warnbg:#fff6e2;--errbg:#fdecec;--okbg:#e8f6ed;--wtx:#7a5200;--etx:#a32020;--otx:#1c6b3b}
+@media(prefers-color-scheme:dark){#aba-config{--warnbg:#2e2715;--errbg:#331c1e;--okbg:#17291e;--wtx:#f0bf5e;--etx:#ff9b9b;--otx:#7fd6a0}}
+#aba-config *{min-width:0}#aba-config .card{padding:16px 18px;margin-bottom:12px}#aba-config h2{font-size:17px;margin:0 0 2px}#aba-config .sub{font-size:13px}
+#aba-config button{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--ln);border-radius:6px;padding:6px 12px;cursor:pointer}#aba-config button:focus-visible,#aba-config input:focus-visible{outline:2px solid var(--run);outline-offset:2px}
+.faixa{border-radius:10px;padding:11px 14px;margin-bottom:12px;border:1px solid}.faixa.w{background:var(--warnbg);border-color:var(--warn);color:var(--wtx)}.faixa.e{background:var(--errbg);border-color:var(--err);color:var(--etx)}.faixa.o{background:var(--okbg);border-color:var(--ok);color:var(--otx)}.faixa.i{background:var(--bg);border-color:var(--run)}
+.dois{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-top:16px}
+.campo>label,.campo>.rot-parada,.rotlinha>label{display:block;font-weight:600;font-size:15px}.rotlinha{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.rotlinha select{font-size:15px;padding:5px 10px}.rotlinha select:focus-visible,.val input:focus-visible{outline:2px solid var(--run);outline-offset:2px}.campo p{margin:2px 0 8px;color:var(--mut);font-size:13px}
+.val{display:flex;align-items:center;gap:8px;font-size:18px}.val input{font:600 22px/1.2 "Segoe UI",system-ui,sans-serif;width:120px;padding:6px 10px;border:1px solid var(--mut);border-radius:8px;background:var(--card);color:var(--tx)}.val input:disabled{opacity:.6}.val input[aria-invalid=true]{border:2px solid var(--err)}
+.campo>.liga{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px;font-weight:400}.liga input{width:18px;height:18px;accent-color:var(--run)}
+.cerro{color:var(--etx);font-size:13px;min-height:20px;margin-top:4px}
+#dr .acao{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px}#dr-res{margin-top:12px}.dr-resumo{margin:0 0 10px;font-size:15px}
+.dr-it{border:1px solid var(--ln);border-left:4px solid var(--warn);border-radius:8px;padding:9px 12px;margin-bottom:8px;overflow-wrap:anywhere}.dr-it.problema{border-left-color:var(--err)}.dr-it b{font-weight:600}
+.dr-faz{margin-top:4px;font-size:14px}.dr-faz .r{color:var(--mut)}.dr-cmd{display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap}.dr-cmd code{font:13px Consolas,monospace;background:var(--bg);border:1px solid var(--ln);border-radius:6px;padding:4px 8px;overflow-wrap:anywhere;flex:1 1 240px}
+#dr details{margin-top:6px}#dr summary{cursor:pointer;font-size:14px}#dr summary:focus-visible{outline:2px solid var(--run);outline-offset:2px}#dr details ul{margin:6px 0 0;padding-left:20px;font-size:13px;color:var(--mut)}#dr details li{overflow-wrap:anywhere}
+.graf{margin-top:18px;padding-top:14px;border-top:1px solid var(--ln)}.area{position:relative;height:150px;margin:26px 0 24px;border-bottom:1px solid var(--mut);display:flex;gap:6px;align-items:flex-end;padding-right:92px}
+.area .b{flex:1;max-width:58px;background:var(--run);border-radius:3px 3px 0 0;position:relative}.area .b.passa{background:var(--warn)}.area .b.para{background:var(--err)}
+.area .b span{position:absolute;left:0;right:0;bottom:-20px;text-align:center;font-size:12px;color:var(--mut)}
+.lin{position:absolute;left:0;right:0;border-top:2px dashed var(--warn);font-size:12px}.lin.fr{border-top:2px solid var(--err)}.lin b{position:absolute;right:0;top:-19px;background:var(--card);padding-left:6px;color:var(--wtx)}.lin.fr b{color:var(--etx)}.lin.bx b{top:2px}
+.acao{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:18px;padding-top:14px;border-top:1px solid var(--ln)}#aba-config .acao .p{background:var(--run);border-color:var(--run);color:#fff;font-weight:600;padding:9px 18px}@media(prefers-color-scheme:dark){#aba-config .acao .p{color:#10131a}}#aba-config .acao button:disabled{opacity:.45;cursor:not-allowed}
+#aba-config table{margin-top:10px;font-size:14px}#aba-config th,#aba-config td{padding:8px 10px 8px 0;vertical-align:top;overflow-wrap:anywhere}#aba-config th{font-size:13px;text-transform:none}#aba-config td:nth-child(2){font-weight:600}#aba-config td:nth-child(3){color:var(--mut)}
+@media(max-width:720px){.dois{grid-template-columns:1fr;gap:16px}.area{gap:3px}.area .b span{font-size:10px}#aba-config table,#aba-config tbody,#aba-config tr,#aba-config td{display:block}#aba-config thead{display:none}#aba-config tr{border-bottom:1px solid var(--ln);padding:8px 0}#aba-config td{border:0;padding:1px 0}}
+#aba-backlog{--esp:#eceff4}@media(prefers-color-scheme:dark){#aba-backlog{--esp:#252a33}}
+#aba-backlog *{min-width:0}.bk-topo{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:end;margin-bottom:14px}#aba-backlog h2{font-size:20px;margin:0;overflow-wrap:anywhere}#aba-backlog .sub{font-size:13px}
+#bk-busca{background:var(--card);color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:8px 10px;font:inherit;width:240px;max-width:100%}
+.bk-kb{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:start}.bk-cl{background:var(--esp);border-radius:10px;padding:10px}
+.bk-cl h3{margin:0 0 8px;font-size:14px;display:flex;justify-content:space-between;gap:6px}.bk-cl h3 .sub{font-weight:400}.bk-cl .fora{display:block;font-size:11px;font-weight:400;color:var(--mut)}
+.bk-cd{display:block;width:100%;text-align:left;background:var(--card);color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:9px 10px;margin-bottom:8px;font:inherit;font-size:14px;cursor:pointer;overflow-wrap:anywhere}
+.bk-cd[aria-pressed=true]{outline:2px solid var(--run)}.bk-cd:focus-visible{outline:2px solid var(--run);outline-offset:2px}.bk-cd small{display:block;color:var(--mut);font-size:12px}
+.bk-t{font-size:12px}.bk-t.ok{color:var(--ok)}.bk-t.ko{color:var(--err)}
+#bk-dt{margin-top:14px;padding:16px 18px}#bk-dt h3{margin:0 0 10px;font-size:17px;text-transform:none;letter-spacing:0;color:var(--tx);overflow-wrap:anywhere}
+.bk-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:10px}.bk-g>div{overflow-wrap:anywhere}
+.bk-desc{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:10px 12px;margin:8px 0 0}
+#bk-dt table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}#bk-dt th,#bk-dt td{text-align:left;padding:6px 8px 6px 0;border-bottom:1px solid var(--ln);vertical-align:top;overflow-wrap:anywhere}
+.bk-ileg{margin-top:12px}.bk-ileg li{overflow-wrap:anywhere}
+@media(max-width:720px){.bk-kb{grid-template-columns:1fr}#bk-dt table,#bk-dt tbody,#bk-dt tr,#bk-dt td{display:block}#bk-dt thead{display:none}#bk-dt tr{border-bottom:1px solid var(--ln);padding:6px 0}#bk-dt td{border:0;padding:1px 0}}
+</style></head><body>
+<header><h1>observa</h1><span class="proj" id="proj">__PROJETO__</span>
+<nav><a href="#ao-vivo" data-aba="ao-vivo">Ao vivo</a><a href="#ciclo" data-aba="ciclo">Ciclo</a><a href="#trilha" data-aba="trilha">Trilha</a><a href="#placar" data-aba="placar">Placar</a><a href="#backlog" data-aba="backlog">Backlog</a><a href="#config" data-aba="config">Configurações</a></nav></header>
+<main>
+<section class="aba" id="aba-ao-vivo">
+<div class="vbar"><span class="sub" id="avisado"></span><button id="avisar" type="button" hidden>Avisar neste navegador</button></div>
+<div id="painel"><section class="card pn" id="pn" hidden><div id="pn-al" role="alert"></div><div class="plin"><div id="pn-v"></div><div id="pn-t"></div><div id="pn-bt"></div></div><div id="pn-x" aria-live="polite"></div></section></div>
+<div id="vivo"></div>
+<div class="nota">Fontes: estado.json, eventos.jsonl e custo.json da execução mais recente, andamento.md e as execuções terminadas (faixa medida), pela rota /api/ao-vivo, pedida a cada 2 s. "Pensando" é o tempo entre um resultado e a ação seguinte do mesmo agente. O custo corre durante o lote: cada resposta do modelo traz o seu custo, somado neste computador (nada sai dele); no fim, a soma é conferida com o custo final do Agent SDK. O botão Parar só aparece no computador onde o observa roda. Nenhum número aqui é estimado.</div>
+</section>
+<section class="aba" id="aba-ciclo" hidden>
+<div class="aviso" id="caviso" hidden></div>
+<div class="card"><h3>Onde estamos</h3><div class="esc">lote · ponte.md e placar · <span id="clote"></span></div>
+<div class="fluxo" id="fluxo"></div><div class="sub" style="margin-top:8px" id="cagora"></div></div>
+<div class="grid g2">
+ <div class="card"><h3>Lotes por etapa</h3><div class="esc">etapa · ponte.md, andamento.md e placares</div>
+ <table><thead><tr><th>Etapa</th><th class="n">Lotes</th><th class="n">Pela ponte</th><th class="n">Colados</th><th class="n">Com placar</th></tr></thead><tbody id="tab-lotes"></tbody></table>
+ <div class="fonte">pela ponte: bilhete do chat no ponte.md com execução · colados: linhas "(colado)" do andamento.md · com placar: placares gravados</div></div>
+ <div class="card"><h3>Status dos itens por lote</h3><div class="esc">lote · STATUS POR ITEM do bilhete de volta</div>
+ <table><thead><tr><th>Lote</th><th class="n">DONE</th><th class="n">Com ressalva</th><th class="n">Precisa contexto</th><th class="n">Bloqueado</th></tr></thead><tbody id="tab-status"></tbody></table></div>
+</div>
+<div class="nota">Diagrama: as 7 fases e os 3 portões de knowledge-bridge\ciclo\ciclo.md. Cores: as aprovadas no Placar; passe o mouse sobre a fase ou o portão para ver a razão. Nenhum número aqui é estimado.</div>
+</section>
+<section class="aba" id="aba-trilha" hidden>
+<div class="aviso" id="taviso" hidden></div>
+<div class="kpi" id="tkpi"></div>
+<div class="card"><h3>Execuções e projeção</h3><div class="esc" id="tesc">lote · relógio da ponte</div>
+<div class="eixo" id="teixo"></div><div id="tlinhas"></div>
+<div class="leg"><span><i style="background:var(--ok)"></i>medido</span><span><i style="background:var(--run)"></i>em curso (decorrido)</span><span><i style="background:repeating-linear-gradient(45deg,var(--run) 0 4px,transparent 4px 8px)"></i>mediana projetada</span><span><i style="border:1px dashed var(--run)"></i>faixa mín – máx medida</span></div></div>
+<div class="card"><h3>Intervalo entre lotes</h3><div class="esc">fim de um lote → início do seguinte · inclui revisão do chat, decisões do dono e pausas</div>
+<table><thead><tr><th>De</th><th>Para</th><th class="n">Intervalo</th></tr></thead><tbody id="tab-intervalos"></tbody></table>
+<div class="sub" style="margin-top:6px" id="tintervalo"></div></div>
+<div class="nota">Fontes: placares e estado.json de cada execução. Duração = fim − início no relógio da ponte, que existe em todas. Barras cheias: execuções medidas; barra listrada: projeção, feita só sobre as durações medidas (mediana, mínimo e máximo), com 2 ou mais. Se o tamanho dos lotes mudar, a projeção muda junto.</div>
+</section>
+<section class="aba" id="aba-placar" hidden>
+<div class="aviso" id="aviso" hidden></div>
+<div class="sel">Etapa <select id="etapa"></select> Lote <select id="lote"></select> <span class="sub" id="idexec"></span></div>
+<div class="fases" id="fases"></div>
+<div class="grid g2">
+ <div class="card"><h3>O0 · Saúde da fila</h3><div class="esc">antes do lote · no chat · sem custo medido</div><div class="kv"><span>Lotes da fase</span><span id="o0lotes" class="amb"></span><span>Custo acumulado da fase</span><span id="o0custo"></span><span>Cartões abertos</span><span>— (Backlog.md: fora das fontes deste lote do observa)</span></div></div>
+ <div class="card"><h3>O1 · Maturidade da especificação</h3><div class="esc">antes do lote · no chat · sem custo medido</div><div class="kv"><span>DET</span><span>— (sem fonte gravada da versão do DET numa cópia de cliente)</span><span>Perguntas abertas</span><span>— (sem fonte gravada)</span></div></div>
+</div>
+<div class="grid g4">
+ <div class="card"><h3>O2 · Custo contra o teto</h3><div class="esc">lote · SDK</div><div class="big" id="custo"></div><div class="bar"><i id="barra"></i></div><div class="sub" id="teto"></div><div class="sub" id="historico"></div></div>
+ <div class="card"><h3>O3 · Execução</h3><div class="esc">lote · SDK</div><div class="kv"><span>Itens</span><span id="itens" class="amb"></span><span>Turnos</span><span id="turnos"></span><span>Tempo</span><span id="tempo"></span><span>Modelo</span><span id="modelo"></span></div></div>
+ <div class="card"><h3>Tokens</h3><div class="esc">lote · SDK</div><div class="kv" id="tokens"></div><div class="sub" id="semtokens"></div></div>
+ <div class="card"><h3>Última rodada de testes</h3><div class="esc">lote · eventos</div><div class="big" id="ultteste" style="font-size:16px"></div><div class="sub" id="vermelhas"></div></div>
+</div>
+<div class="card" style="margin-bottom:12px"><h3>O4 · Placar do lote, por item</h3><div class="esc">item · git; custo do item: o contador no commit dele, menos o do item anterior (tokens só por lote)</div>
+<table><thead><tr><th>Item</th><th>Commit</th><th>Resumo</th><th class="n">Arquivos</th><th class="n">Linhas +</th><th class="n">Linhas −</th><th class="n">Custo · % do lote</th></tr></thead><tbody id="tab"></tbody></table>
+<div class="fonte" id="fonteitens"></div></div>
+<div class="grid g2">
+ <div class="card"><h3>Rodadas de testes do lote</h3><div class="esc">lote · eventos</div><ul class="testes" id="testes"></ul></div>
+ <div class="card"><h3>O5 · Qualidade · O6 · Board da fase</h3><div class="esc">lote e fase</div><div class="kv"><span>Revisão do lote</span><span>— (sem fonte gravada do veredicto da revisão)</span><span>Dívida shortcut:</span><span>— (atalhos.py lê o código: tool &lt;prefixo&gt;checar)</span><span>Custo total da fase</span><span id="o6custo" class="verde"></span><span>Tempo total da fase</span><span id="o6tempo"></span></div></div>
+</div>
+<div class="nota">Pontos das etapas: lidos do ponte.md (bilhetes do lote) e do placar (estado da execução); passe o mouse sobre o ponto para ver a razão. Cores: <span class="dot ok" style="display:inline-block"></span> feito · <span class="dot run" style="display:inline-block"></span> em curso · <span class="dot warn" style="display:inline-block"></span> feito com ressalva ou acima do teto · <span class="dot err" style="display:inline-block"></span> erro ou parado · <span class="dot none" style="display:inline-block"></span> sem dado.</div>
+</section>
+<section class="aba" id="aba-backlog" hidden>
+<div class="bk-topo"><div><h2 id="bk-titulo"></h2><div class="sub" id="bk-sub"></div></div><div><label class="sub" for="bk-busca">Procurar card</label><br><input id="bk-busca" type="search" autocomplete="off"></div></div>
+<div class="aviso" id="bk-aviso" hidden></div>
+<div class="bk-kb" id="bk-kb"></div>
+<div id="bk-ileg"></div>
+<section class="card" id="bk-dt" aria-live="polite" hidden></section>
+<div class="nota">Fonte: o quadro do Backlog.md (kanban.pasta do bridge.yaml), o ponte.md (o bilhete que cita cada card, na linha Card ou num item) e os placares (custo e testes), pela rota /api/backlog, pedida a cada 5 s com esta aba aberta. Custo do card: a soma dos itens que o citam; com um card só no bilhete e nenhum item citando card, o custo do lote; fora disso, "—" com o motivo. Testes: a última rodada do lote. Só leitura: para mover um card à mão, use a página do Backlog.md. Nenhum número aqui é estimado.</div>
+</section>
+<section class="aba" id="aba-config" hidden>
+<div id="cf-topo" role="status"></div>
+<section class="card">
+ <h2>Aviso e parada de custo por lote</h2><div class="sub">Em dólares equivalentes, medidos enquanto o lote roda. Uma mudança vale a partir da próxima entrega.</div>
+ <div class="dois">
+  <div class="campo"><label for="cf-aviso">Aviso</label><p>Ao passar deste valor, o painel da aba Ao vivo muda de cor e avisa. O lote continua até você decidir.</p><div class="val">US$ <input id="cf-aviso" inputmode="decimal" autocomplete="off" aria-describedby="cf-e-aviso"></div><label class="liga"><input type="checkbox" id="cf-l-aviso"> Avisar quando passar</label><div class="cerro" id="cf-e-aviso" aria-live="polite"></div></div>
+  <div class="campo" id="cf-parada"><div class="rotlinha"><label for="cf-modo">Parada automática</label><select id="cf-modo" aria-describedby="cf-p-txt"><option value="desligado">desligado</option><option value="ligado">ligado</option></select></div><p id="cf-p-txt">Quem para o lote é você, no botão Parar da aba Ao vivo.</p><div id="cf-p-campo" hidden><div class="val">US$ <input id="cf-p-valor" inputmode="decimal" autocomplete="off" aria-label="Limite da parada automática, em dólares" aria-describedby="cf-e-parada"></div><div class="cerro" id="cf-e-parada" aria-live="polite"></div></div></div>
+ </div>
+ <div class="graf"><b id="cf-g-t"></b><div class="area" id="cf-area" aria-hidden="true"></div></div>
+ <div id="cf-alerta" aria-live="polite"></div>
+ <div class="acao" id="cf-acao"><button class="p" id="cf-salvar" type="button" disabled>Salvar</button><button id="cf-desc" type="button" disabled>Descartar</button><span class="sub" id="cf-res"></span></div>
+</section>
+<section class="card"><h2>Só para consulta</h2><div class="sub">Estes campos do bridge.yaml não se mudam por aqui. A coluna da direita diz o motivo.</div>
+ <table><thead><tr><th>Campo</th><th>Valor</th><th>Por que não muda aqui</th></tr></thead><tbody id="cf-tab"></tbody></table></section>
+<section class="card" id="dr"><h2>Conferir instalação</h2><div class="sub">Só lê: não corrige nada e não gasta modelo.</div>
+ <div class="acao" id="dr-acao"><button class="p" id="dr-botao" type="button">Conferir agora</button><span class="sub" id="dr-estado" aria-live="polite"></span></div>
+ <div class="sub" id="dr-fora" hidden>De outro aparelho, a conferência não roda: ela só roda no computador onde o observa está.</div>
+ <div id="dr-res" aria-live="polite"></div>
+</section>
+<div class="nota">Fonte: bridge.yaml e os placares gravados (custo de cada lote: a soma dos custos próprios das execuções dele), pela rota /api/configuracoes, pedida a cada 5 s com esta aba aberta. Ao salvar, só o bridge.yaml é gravado, com backup em x_backup\observa\. Salvar só funciona no computador onde o observa roda. Conferir instalação roda o doctor.ps1 deste auto-bridge (rota /api/doctor) só quando você clica, neste computador: o mesmo resultado do doctor no terminal.</div>
+</section>
+</main><div id="tip" hidden></div>
+<script>
+"use strict";
+const FASES=["Entrada","Especificar","Desenhar o lote","Executar","Bilhete de volta","Revisar","Fechar a onda"];
+const CORES=["ok","run","warn","err","none"];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num=n=>typeof n==="number"&&isFinite(n);
+const br=(n,d=2)=>num(n)?n.toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:d}):"—";
+const custoTd=(v,base,motivo)=>`<td class="n"${motivo?` title="${esc(motivo)}"`:""}>${num(v)?"US$ "+br(v)+(num(base)&&base>0?" · "+br(v/base*100,1)+"%":""):"—"}</td>`;
+const SEM_CUSTO_ITEM="placar de antes do custo por item";
+const textoTeto=(teto,acima,fonte)=>num(teto)?`teto do lote: US$ ${br(teto)} (bridge.yaml, gravado no placar)`+(acima?" · acima do teto":""):(typeof fonte==="string"&&/^null:\s*/.test(fonte)?`teto do lote: — (${fonte.replace(/^null:\s*/,"")})`:"teto do lote: — (o bridge.yaml não tinha teto quando o placar foi gravado)");
+const int=n=>num(n)?n.toLocaleString("pt-BR"):"—";
+const seg=s=>{if(!num(s))return"—";s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=s%60;return(h?h+" h ":"")+m+" min "+r+" s"};
+const classeTeste=r=>{r=String(r??"");return/failed|error/i.test(r)?"falha":/passed/.test(r)?"aprovado":""};
+const tempo=ms=>num(ms)?seg(ms/1000):"—";
+const duracao=x=>{const a=Date.parse(x.inicio),b=Date.parse(x.fim);return isNaN(a)||isNaN(b)||b<a?null:(b-a)/1000};
+const api=async c=>{const r=await fetch(c,{cache:"no-store"});const d=await r.json();if(!r.ok){const e=new Error(c+": "+r.status+" "+(d.erro||""));e.status=r.status;e.erro=d.erro||"";throw e}return d};
+const aviso=t=>{const a=$("aviso");a.textContent=t;a.hidden=!t};
+$("proj").textContent+=" · porta "+(location.port||"80");
+
+let ABA="ao-vivo";
+function aba(){const nome=(location.hash||"#ao-vivo").slice(1);const qual=["ao-vivo","ciclo","trilha","placar","backlog","config"].includes(nome)?nome:"ao-vivo";ABA=qual;
+ document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.aba===qual));
+ document.querySelectorAll(".aba").forEach(s=>s.hidden=s.id!=="aba-"+qual);
+ if(qual==="ciclo")ciclo();if(qual==="trilha"&&typeof trilha==="function")trilha();if(window.cfAbre)window.cfAbre(qual==="config");if(window.bkAbre)window.bkAbre(qual==="backlog");if(qual==="backlog"&&window.bkTitulo)document.title=bkTitulo()}
+window.addEventListener("hashchange",aba);
+
+let LISTA=[];
+function opcoes(sel,itens){sel.innerHTML=itens.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join("")}
+function etapas(){return[...new Set(LISTA.map(x=>x.etapa??"?"))]}
+function lotesDa(et){return LISTA.filter(x=>(x.etapa??"?")===et)}
+function preencheLotes(et,id){const ls=lotesDa(et);const rep=l=>ls.filter(y=>y.lote===l.lote).length>1;
+ opcoes($("lote"),ls.map(x=>[x.id,(x.lote??"?")+(rep(x)?" · "+String(x.inicio||x.id).slice(11,16):"")]));
+ $("lote").value=id&&ls.some(x=>x.id===id)?id:ls[ls.length-1].id}
+
+async function inicia(){
+ try{LISTA=await api("/api/placares")}catch(e){aviso("Não li a lista de placares: "+e.message);LISTA=[]}
+ if(!LISTA.length){if($("aviso").hidden)aviso("Nenhum placar gravado ainda: os valores aparecem como \"—\" até a primeira execução da ponte terminar.");vazio();return}
+ const ult=LISTA[LISTA.length-1];opcoes($("etapa"),etapas().map(e=>[e,e]));$("etapa").value=ult.etapa??"?";preencheLotes($("etapa").value,ult.id);
+ $("etapa").onchange=()=>{preencheLotes($("etapa").value);mostra($("lote").value)};$("lote").onchange=()=>mostra($("lote").value);
+ mostra(ult.id)}
+
+function vazio(){$("fases").innerHTML=FASES.map((f,k)=>`<div class="fase" title="sem placar"><span class="dot none"></span>${k}. ${f}</div>`).join("");
+ ["custo","itens","turnos","tempo","modelo","ultteste","o0lotes","o0custo","o6custo","o6tempo"].forEach(i=>$(i).textContent="—");
+ $("teto").textContent="teto do lote: — (sem placar)";$("tab").innerHTML="";$("testes").innerHTML=""}
+
+async function mostra(id){
+ let p,e;try{[p,e]=await Promise.all([api("/api/placar/"+encodeURIComponent(id)),api("/api/etapas/"+encodeURIComponent(id))])}
+ catch(err){aviso("Não li o placar "+id+": "+err.message);return}
+ if(!LISTA.find(x=>x.id===id).erro)aviso("");
+ const ex=p.execucao||{},l=p.lote||{};$("idexec").textContent=(ex.id||id)+" · "+(ex.estado||"—");
+ $("fases").innerHTML=(e.etapas||[]).map(f=>`<div class="fase" title="${esc(f.razao)}"><span class="dot ${CORES.includes(f.cor)?f.cor:"none"}"></span>${f.n}. ${esc(f.nome)}</div>`).join("");
+ // O2: custo contra o teto (o teto é o gravado no placar) e os lotes anteriores
+ const custo=l.custo_usd_equivalente,teto=l.teto_lote_usd;
+ $("custo").textContent=num(custo)?"US$ "+br(custo):"—";
+ $("barra").style.width=(num(custo)&&num(teto)&&teto>0?Math.min(100,custo/teto*100):0)+"%";
+ $("barra").style.background=l.acima_do_teto===true?"var(--warn)":"var(--run)";
+ $("teto").textContent=textoTeto(teto,l.acima_do_teto,(p.fonte||{}).teto)+" · custo equivalente, não fatura";
+ const h=e.historico;
+ $("historico").textContent=!h?"lotes anteriores: — (sem histórico)":"lotes anteriores: "+h.anteriores+(h.duracao_s||h.custo_usd?
+   " · duração mediana "+(h.duracao_s?seg(h.duracao_s.mediana)+", maior "+seg(h.duracao_s.maior):"—")+" · custo mediano "+(h.custo_usd?"US$ "+br(h.custo_usd.mediana)+", maior US$ "+br(h.custo_usd.maior):"—")
+   :" · — ("+(h.anteriores<2?"menos de 2 placares anteriores":"anteriores sem fim ou custo gravados")+")");
+ // O3
+ const its=Array.isArray(p.itens)?p.itens:null;
+ if(its){const n=its.filter(x=>x.item!=null).length,sem=its.length-n;$("itens").textContent=n+" itens"+(sem?" + "+sem+" commit sem item":"")}
+ else $("itens").textContent="— (git indisponível)";
+ $("turnos").textContent=int(l.turnos);
+ $("tempo").textContent=num(l.duration_ms)?tempo(l.duration_ms)+(num(l.duration_api_ms)?" (API "+tempo(l.duration_api_ms)+")":""):"— (placar sem duração do SDK)";
+ $("modelo").textContent=l.modelo||"— (placar sem modelo do SDK)";
+ const t=l.tokens&&typeof l.tokens==="object"?l.tokens:null;
+ $("tokens").innerHTML=["entrada","saida","cache_criado","cache_lido"].map(k=>`<span>${k.replace("_"," ").replace("saida","saída")}</span><span>${int(t?t[k]:null)}</span>`).join("");
+ $("semtokens").textContent=t?"":"— (placar sem tokens do SDK)";
+ const ts=Array.isArray(p.testes)?p.testes:[];const ult=ts[ts.length-1];
+ $("ultteste").textContent=ult?ult.resumo??"—":"— (nenhum comando de teste nos eventos)";$("ultteste").className="big "+classeTeste(ult&&ult.resumo);
+ const verm=ts.filter(x=>classeTeste(x.resumo)==="falha").length;$("vermelhas").textContent=ts.length+" rodadas no lote · "+verm+" com falha no meio do trabalho";
+ // O4
+ if(its){let m=0,n=0,a=0;const base=(p.contador||{}).custo_usd;$("tab").innerHTML=its.map(x=>{const arqs=Array.isArray(x.arquivos)?x.arquivos.length:0;m+=x.linhas_mais||0;n+=x.linhas_menos||0;a+=arqs;
+   const res=String(x.mensagem||"").replace(/^.*?item \d+\/\d+: /,"").replace(/^(Fase|Onda) \d+ · Lote \d+ · /,"");
+   return `<tr><td class="fosforo">${x.item??'<span class="cinza">—</span>'}</td><td class="fosforo"><code>${esc(x.hash)}</code></td><td class="fosforo">${esc(res)}</td><td class="n">${arqs}</td><td class="n mais">+${int(x.linhas_mais)}</td><td class="n menos">−${int(x.linhas_menos)}</td>${custoTd(x.custo_usd,base,"custo_usd" in x?x.custo_motivo:SEM_CUSTO_ITEM)}</tr>`}).join("")
+   +`<tr class="fech"><td colspan="6" class="cinza">Fechamento · depois do último item (andamento, suíte, doctor, checagens, bilhete de volta)</td>${custoTd(l.custo_fechamento_usd,base,"custo_fechamento_usd" in l?l.custo_fechamento_motivo:SEM_CUSTO_ITEM)}</tr>`
+   +`<tr class="tot"><td colspan="3" class="fosforo">Total do lote · ${its.length} commits</td><td class="n">${a}</td><td class="n mais">+${int(m)}</td><td class="n menos">−${int(n)}</td>${custoTd(num(l.custo_fechamento_usd)?base:null,base,num(l.custo_fechamento_usd)?"custo final do contador (custo próprio)":null)}</tr>`}
+ else $("tab").innerHTML=`<tr><td colspan="7" class="cinza">— (itens sem fonte: ${esc((p.fonte||{}).itens)})</td></tr>`;
+ $("fonteitens").textContent="fonte: "+((p.fonte||{}).itens||"—");
+ $("testes").innerHTML=ts.length?ts.map(x=>`<li><span class="cinza">${esc(String(x.hora||"").slice(11,16))}</span> <span class="${classeTeste(x.resumo)}">${esc(x.resumo)}</span></li>`).join(""):'<li class="cinza">— (nenhum comando de teste nos eventos)</li>';
+ // O0 e O6: a fase inteira, pelos placares gravados dela
+ // custo próprio: numa continuação, o custo dela menos o da execução que ela continua
+ const fase=lotesDa(ex.etapa??"?"),comCusto=fase.filter(x=>num(x.custo_proprio)),durs=fase.map(duracao);
+ const ct=comCusto.reduce((s,x)=>s+x.custo_proprio,0),semProprio=fase.filter(x=>!num(x.custo_proprio)).map(x=>x.custo_proprio_motivo).filter(Boolean);
+ $("o0lotes").textContent=fase.length+" placar"+(fase.length>1?"es":"")+" gravado"+(fase.length>1?"s":"")+" nesta etapa";
+ $("o0custo").textContent=comCusto.length?"US$ "+br(ct)+" (custo próprio de cada execução)"+(comCusto.length<fase.length?" · "+(fase.length-comCusto.length)+" sem custo próprio: "+[...new Set(semProprio)].join("; "):""):"—"+(semProprio.length?" ("+[...new Set(semProprio)].join("; ")+")":"");
+ $("o6custo").textContent=$("o0custo").textContent;
+ $("o6tempo").textContent=durs.every(x=>x!=null)?seg(durs.reduce((s,x)=>s+x,0))+" (fim − início, relógio da ponte)":"— (placar sem início ou fim)";
+}
+// ── Aba Ciclo: /api/ciclo ──
+const corOk=c=>CORES.includes(c)?c:"none";
+async function ciclo(){let c;try{c=await api("/api/ciclo")}catch(e){const a=$("caviso");a.textContent="Não li o ciclo: "+e.message;a.hidden=false;return}
+ $("caviso").hidden=true;const ag=c.agora||{};
+ $("clote").textContent=c.lote?"lote mostrado: "+c.lote.etapa+" · Lote "+c.lote.lote+" (o último do ponte.md)":"nenhum lote (sem bilhete no ponte.md nem execução)";
+ const caixa=f=>`<div class="fase${ag.n===f.n?" aqui":""}" title="${esc(f.razao)}">${ag.n===f.n?'<span class="aqui-tag">agora</span>':""}<div class="t"><span class="dot ${corOk(f.cor)}"></span>${f.n} · ${esc(f.nome)}</div><div class="w">${esc(f.onde)}</div><div class="o"><b>${esc(f.o.codigo)}</b> · <span class="${f.o.tipo==="—"?"fonte-no":"fonte-ok"}">${f.o.tipo==="—"?"— ":esc(f.o.tipo)+": "}${esc(f.o.texto)}</span></div></div>`;
+ const portao=p=>`<div class="portao${p.cor==="ok"?" pok":p.cor==="warn"?" pesp":""}" title="${esc(p.razao)}"><b></b>Portão ${p.n}<br>${esc(p.nome)}</div>`;
+ $("fluxo").innerHTML=(c.fases||[]).map(f=>{const p=(c.portoes||[]).find(x=>x.depois===f.n);return caixa(f)+(p?portao(p):f.n<6?'<div class="seta">→</div>':"")}).join("");
+ const ressalvas=(c.fases||[]).filter(f=>f.cor==="warn"||f.cor==="err").map(f=>"o ponto "+f.n+" está "+(f.cor==="warn"?"âmbar":"vermelho")+": "+f.razao);
+ const pt=c.portoes||[];
+ $("cagora").textContent="\"agora\": "+(ag.n==null?"sem marcador ("+ag.razao+")":ag.razao)+". "+ressalvas.map(s=>s[0].toUpperCase()+s.slice(1)+". ").join("")+
+  (pt.length?"Portões 1 e 2 "+(pt[0].cor==="ok"?"verdes: ":"cinza: ")+pt[0].razao+"; Portão 3 âmbar: "+pt[2].razao+".":"");
+ const n=v=>`<td class="n">${int(v)}</td>`;
+ $("tab-lotes").innerHTML=(c.lotes_por_etapa||[]).map(x=>`<tr><td>${esc(x.etapa)}</td>${n(x.lotes)}${n(x.pela_ponte)}${n(x.colados)}${n(x.com_placar)}</tr>`).join("")||'<tr><td colspan="5" class="cinza">— (nenhum lote no ponte.md, no andamento.md ou nos placares)</td></tr>';
+ $("tab-status").innerHTML=(c.status_por_lote||[]).map(x=>`<tr title="bilhete de volta na linha ${x.linha} do ponte.md"><td>${esc(x.etapa)} · ${esc(x.lote)}</td>${n(x.DONE)}${n(x.DONE_WITH_CONCERNS)}${n(x.NEEDS_CONTEXT)}${n(x.BLOCKED)}</tr>`).join("")||'<tr><td colspan="5" class="cinza">— (nenhum bilhete de volta com STATUS POR ITEM)</td></tr>';
+}
+// ── Aba Trilha: /api/trilha ──
+const dur=s=>{if(!num(s))return"—";s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=s%60;return h?h+" h "+String(m).padStart(2,"0")+" min":m+" min "+String(r).padStart(2,"0")+" s"};
+const hmin=s=>num(s)?Math.floor(s/3600)+" h "+String(Math.floor(s%3600/60)).padStart(2,"0")+" min":"—";
+async function trilha(){let t;try{t=await api("/api/trilha")}catch(e){const a=$("taviso");a.textContent="Não li a trilha: "+e.message;a.hidden=false;return}
+ $("taviso").hidden=true;const m=t.medidas||{},pj=t.projecao,ec=t.em_curso,px=t.proximo||{};
+ const kpi=(h,b,s)=>`<div class="card"><h3>${h}</h3><div class="big">${b}</div><div class="sub">${s}</div></div>`;
+ $("tkpi").innerHTML=kpi("Lotes medidos",int(m.n),"execuções terminadas pela ponte")+
+  kpi("Duração mediana",pj?dur(m.mediana_s):"—",pj?m.n+" lotes":"— (menos de 2 durações medidas)")+
+  kpi("Faixa medida",pj?dur(m.min_s)+" – "+dur(m.max_s):"—","mín – máx")+
+  kpi("Próximo lote",px.etapa?esc(px.etapa)+" · Lote "+esc(px.lote):"—",esc(px.situacao));
+ const esc_s=t.escala_s||300,pc=s=>Math.max(0,Math.min(100,s/esc_s*100)).toFixed(1)+"%";
+ $("tesc").textContent="lote · relógio da ponte · escala de 0 a "+Math.round(esc_s/60)+" min por lote";
+ const passo=Math.max(300,Math.ceil(esc_s/6/300)*300);let ticks="";for(let s=0;s<=esc_s;s+=passo)ticks+=`<span style="left:${pc(s)}">${Math.round(s/60)} min</span>`;$("teixo").innerHTML=ticks;
+ let h="",dia=null;
+ for(const x of t.execucoes||[]){if(ec&&x.id===ec.id)continue;
+  if(x.dia!==dia){dia=x.dia;h+=`<div class="dia">${esc(dia||"sem data")}</div>`}
+  const custo=num(x.custo)?" · US$ "+br(x.custo):"";
+  const fim=x.hora_fim?x.hora_fim:(x.parou?'<span class="parou">PAROU</span>':"sem fim gravado ("+esc(x.estado||"—")+")");
+  const tit=dur(x.duracao_s)+" · "+(num(x.turnos)?x.turnos+" turnos · ":"")+x.fonte+(x.medida?"":" · fora da projeção (estado "+(x.estado||"—")+")");
+  h+=`<div class="linha"><div class="rot">${esc(x.etapa||"?")} · Lote ${esc(x.lote??"?")}<br><span class="sub">${esc(x.hora_inicio||"?")} → ${fim}${custo}</span></div><div class="pista">${num(x.duracao_s)?`<div class="tb${x.medida?"":" outro"}" style="left:0;width:${pc(x.duracao_s)}" title="${esc(tit)}"></div>`:""}</div></div>`}
+ const faixa=pj?`<div class="tb faixa" style="left:${pc(pj.min_s)};width:${(Math.min(100,pj.max_s/esc_s*100)-Math.min(100,pj.min_s/esc_s*100)).toFixed(1)}%" title="faixa medida ${dur(pj.min_s)} – ${dur(pj.max_s)}"></div><div class="tb proj" style="left:0;width:${pc(pj.mediana_s)}" title="mediana ${dur(pj.mediana_s)}"></div>`:"";
+ if(ec){h+='<div class="dia">em curso</div>';const fp=ec.fim_previsto;
+  const sub=ec.parou?'<span class="parou">PAROU</span> · processo morto com o estado rodando; sem projeção':"decorrido "+dur(ec.decorrido_s)+" · "+(fp?"fim previsto "+esc(fp.mediana)+" ("+esc(fp.min)+" – "+esc(fp.max)+")":"sem projeção (menos de 2 durações medidas)");
+  h+=`<div class="linha"><div class="rot">${esc(ec.etapa||"?")} · Lote ${esc(ec.lote??"?")}<br><span class="sub">${esc(ec.hora_inicio||"?")} → ${sub}</span></div><div class="pista">${ec.parou?"":faixa}${num(ec.decorrido_s)?`<div class="tb vivo" style="left:0;width:${pc(ec.decorrido_s)}" title="decorrido ${dur(ec.decorrido_s)}"></div>`:""}</div></div>`}
+ else{h+='<div class="dia">próximo</div>';
+  h+=`<div class="linha"><div class="rot">${px.etapa?esc(px.etapa)+" · Lote "+esc(px.lote):"próximo lote"}<br><span class="sub">sem horário · ${pj?"+"+dur(pj.mediana_s)+" (mediana)":"sem projeção (menos de 2 durações medidas)"}</span></div><div class="pista">${faixa}</div></div>`}
+ $("tlinhas").innerHTML=h;
+ const iv=t.intervalos||[];
+ $("tab-intervalos").innerHTML=iv.map(x=>`<tr><td>${esc(x.de)}</td><td>${esc(x.para)}</td><td class="n">${hmin(x.segundos)}</td></tr>`).join("")||'<tr><td colspan="3" class="cinza">— (menos de 2 execuções)</td></tr>';
+ const ss=iv.map(x=>x.segundos).filter(num);
+ $("tintervalo").textContent="Sem projeção para o intervalo: ele depende do dono"+(ss.length>1?", e os "+ss.length+" valores medidos vão de "+hmin(Math.min(...ss))+" a "+hmin(Math.max(...ss))+".":".");
+}
+// ── Aba Ao vivo: /api/ao-vivo a cada 2 s ──
+// ao-vivo:puro:inicio · funções sem DOM (os testes rodam este trecho no node); todo texto dos dados passa por vEsc
+const vEsc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const vNum=n=>typeof n==="number"&&isFinite(n);
+const vP2=n=>String(n).padStart(2,"0");
+const vDur=s=>{if(!vNum(s))return"—";s=Math.max(0,Math.round(s));return s<60?s+" s":s<3600?Math.floor(s/60)+" min "+vP2(s%60)+" s":Math.floor(s/3600)+" h "+vP2(Math.floor(s%3600/60))+" min"};
+const vCurto=s=>{s=Math.max(0,Math.round(s));return s<60?s+"s":s<3600?Math.floor(s/60)+"m"+vP2(s%60):Math.floor(s/3600)+"h"+vP2(Math.floor(s%3600/60))};
+const vHora=iso=>{const m=/T(\d\d:\d\d)/.exec(String(iso??""));return m?m[1]:"—"};
+const vHoraS=iso=>{const m=/T(\d\d:\d\d:\d\d)/.exec(String(iso??""));return m?m[1]:"—"};
+const vMs=iso=>{const t=Date.parse(iso);return isNaN(t)?null:t};
+const vEntre=(a,b)=>{const x=vMs(a),y=vMs(b);return x==null||y==null?null:Math.max(0,(y-x)/1000)};
+const vSoma=(iso,s)=>{const m=/T(\d\d):(\d\d):(\d\d)/.exec(String(iso??""));if(!m||!vNum(s))return"—";const t=((+m[1]*3600+ +m[2]*60+ +m[3]+Math.round(s))%86400+86400)%86400;return vP2(Math.floor(t/3600))+":"+vP2(Math.floor(t/60)%60)};
+const V_A={pensar:["Pensando","--pensar","M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3"],ler:["Lendo","--ler","M3 5c4-1 7 0 9 2 2-2 5-3 9-2v13c-4-1-7 0-9 2-2-2-5-3-9-2zM12 7v13"],escrever:["Escrevendo","--escrever","M4 20l1-5L16 4l4 4L9 19z"],comando:["Rodando comando","--script","M4 6l6 6-6 6M12 18h8"],testar:["Testando","--fosforo","M9 3h6M10 3v6L5 19a1.5 1.5 0 0 0 1.5 2h11a1.5 1.5 0 0 0 1.5-2L14 9V3M7.5 15h9"],git:["Salvando no git","--ok","M3 12h6M15 12h6M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6"],esperar:["Esperando","--warn","M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18"],parar:["Parado","--err","M7 7h10v10H7z"],terminado:["Terminou","--ok","M5 12l5 5L20 7"]};
+const V_RAIA={pensar:"Pensando",ler:"Lendo",escrever:"Escrevendo",comando:"Comando",testar:"Testando",git:"Git",esperar:"Esperando"};
+const V_ITEM={"feito":["v-ok",""],"em curso":["v-run","em curso"],"esperando":["v-esp","esperando"],"parou":["v-err","parou aqui"]};
+const V_AL={esperando:["w","✋","Precisa de você"],parou:["e","■","A execução parou"],erro:["e","⚠","A execução terminou com erro"],freio:["e","■","Freio de custo"]};
+const vIcone=k=>`<div class="ic" style="--c:var(${V_A[k][1]})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${V_A[k][2]}"/></svg></div>`;
+const vRodando=x=>!!x&&x.estado==="rodando"&&!x.parou;
+const vRaias=(a,t0,W)=>{const tr=Array.isArray(a.trechos)?a.trechos:[],tipos=["pensar","ler","escrever","comando","testar","git"].concat(tr.some(z=>z.tipo==="esperar")?["esperar"]:[]),pc=v=>Math.max(0,Math.min(100,v)).toFixed(2)+"%";
+ return tipos.map(q=>{const zs=tr.filter(z=>z.tipo===q);return`<div class="raia" style="--c:var(${V_A[q][1]})"><span class="nm"><i></i>${V_RAIA[q]}</span><div class="tr">${zs.map(z=>{const cl=z.resultado==="passou"?"passou":z.resultado==="falhou"?"falha":"",det=String(z.retorno||z.texto||"").slice(0,240);
+  return`<b class="${cl}" style="left:${pc(((vMs(z.inicio)??t0)-t0)/1000/W*100)};width:${pc((vNum(z.duracao_s)?z.duracao_s:0)/W*100)}" data-tip="${vEsc(V_RAIA[q]+" · "+vHoraS(z.inicio)+" · "+vDur(z.duracao_s)+(z.resultado?" · "+z.resultado:"")+(det?" · "+det:""))}"></b>`}).join("")}</div><span class="tt">${vCurto(zs.reduce((n,z)=>n+(vNum(z.duracao_s)?z.duracao_s:0),0))}</span></div>`}).join("")};
+const vPassos=(a,ab)=>(Array.isArray(a.passos)?a.passos:[]).slice(-8).reverse().map(p=>{const ev=Array.isArray(p.eventos)?p.eventos:[],kk=(a.id||"principal")+"|"+p.hora,c={leitura:0,edicao:0,comando:0},nm={leitura:["leitura","leituras"],edicao:["edição","edições"],comando:["comando","comandos"]};ev.forEach(e=>{if(e.tipo in c)c[e.tipo]++});
+ const ch=Object.entries(c).filter(([,v])=>v).map(([q,v])=>`<span>${v} ${nm[q][v>1?1:0]}</span>`).concat(ev.filter(e=>e.tipo==="retorno"&&/\d+ (passed|failed)/.test(e.texto||"")).map(e=>{const f=/\b([1-9]\d*) failed/.exec(e.texto),o=/(\d+) passed/.exec(e.texto);return`<span class="${f||e.erro?"falha":"passou"}">${f?"✕ "+f[1]+" falharam":""}${f&&o?" · ":""}${o?(f?"":"✓ ")+o[1]+" passaram":""}</span>`}),ev.filter(e=>e.tipo==="commit").map(e=>`<span class="cm">● commit ${vEsc(String(e.texto||"").slice(0,7))}</span>`),ev.filter(e=>e.tipo==="subagente").map(()=>"<span>↳ subagente</span>")).join("");
+ return`<details class="passo" data-k="${vEsc(kk)}"${ab.has(kk)?" open":""}><summary><time>${vHoraS(p.hora)}</time><span>${p.texto==null?'<span class="sub">antes da primeira fala</span>':vEsc(p.texto)}</span>${ch?`<span class="ch">${ch}</span>`:""}</summary><div class="cru">${ev.map(e=>`<div${e.erro?' class="falha"':""}>${vHoraS(e.hora)} ${vEsc(e.tipo)} · ${vEsc(e.texto)}</div>`).join("")||"sem comando neste passo"}</div></details>`}).join("");
+const vPainel=(a,x,ab)=>{const at=a.atividade||{},k=V_A[at.tipo]?at.tipo:"pensar",ref=a.id!=null&&a.fim?a.fim:vRodando(x)?x.agora:(x.fim||x.agora),ha=vEntre(at.desde,ref),t0=vMs(a.inicio)??0,t1=Math.max(vMs(ref)??t0,t0+60000),uf=a.ultima_fala,ps=vPassos(a,ab);
+ return`<div class="quem"><b>${vEsc(a.nome)}</b><span>${vEsc(a.papel)}${a.modelo?" · "+vEsc(a.modelo):""}</span></div><div class="agora">${vIcone(k)}<div><div class="f">${V_A[k][0]} <span class="sub">${ha==null?"":"há "+vDur(ha)}</span></div><div class="alvo">${vEsc(at.alvo)}</div></div></div>${uf?`<div class="fala"><span class="sub">O que ele disse por último, às ${vHoraS(uf.hora)}</span><br>${vEsc(uf.texto)}</div>`:""}<div>${vRaias(a,t0,(t1-t0)/1000)}<div class="hx"><span>${vHora(a.inicio)}</span><span>${vHora(ref)}</span></div><div class="lg"><span><i style="background:var(--fosforo)"></i>teste passou</span><span><i style="background:var(--laranja)"></i>teste falhou</span><span>passe o mouse numa barra para ver o detalhe</span></div></div><h2>Passo a passo</h2>${ps||'<div class="sub">nenhuma fala ainda</div>'}`};
+const vTopo=d=>{const x=d.execucao,its=Array.isArray(d.itens)?d.itens:[],n=its.filter(i=>i.feito).length,tot=its.length,fx=d.faixa,dec=vNum(x.decorrido_s)?x.decorrido_s:0,rod=vRodando(x);
+ const itens=its.map(i=>{const e=V_ITEM[i.estado]||["",""];return`<div class="it ${e[0]}" data-tip="${vEsc(i.n+". "+i.texto)}"><i></i><span>${vEsc(i.n)}. ${vEsc(i.texto)}</span><small>${i.feito?"✓"+(i.hora?" "+vEsc(i.hora):""):e[1]}</small></div>`}).join("");
+ const prev=!fx?"Sem previsão: menos de 2 lotes medidos":!rod?(x.estado==="terminado"?"Faixa dos lotes anteriores: "+vDur(fx.min_s)+" a "+vDur(fx.max_s):"Sem previsão enquanto estiver parado"):dec>fx.max_s?"Acima da faixa medida nos lotes anteriores":"Previsão pelos lotes anteriores: termina entre "+vSoma(x.inicio,Math.max(fx.min_s,dec))+" e "+vSoma(x.inicio,fx.max_s);
+ const R=Math.max(fx?fx.max_s*1.12:0,dec*1.05,60),pc=v=>Math.max(0,Math.min(100,v/R*100)).toFixed(2)+"%";
+ const pista=`<div class="pista"${fx?` data-tip="${vEsc("Mediana dos "+fx.n+" lotes medidos: "+vDur(fx.mediana_s)+". Faixa tracejada: "+vDur(fx.min_s)+" a "+vDur(fx.max_s))}"`:""}><div class="d" style="width:${pc(dec)}"></div>${fx?`<div class="f" style="left:${pc(fx.min_s)};width:${(Math.min(100,fx.max_s/R*100)-Math.min(100,fx.min_s/R*100)).toFixed(2)}%"></div><div class="m" style="left:${pc(fx.mediana_s)}"></div>`:""}</div>`;
+ const custo=vNum(d.custo_usd)?" · custo final: US$ "+vUs(d.custo_usd):rod?" · custo correndo no painel acima":"";
+ return`<section class="card"><div class="topo"><b>${vEsc(x.etapa||"?")} · Lote ${vEsc(x.lote??"?")}</b><span class="sub">${n} de ${tot} itens prontos · começou às ${vHora(x.inicio)}${x.fim?" · terminou às "+vHora(x.fim):""} · ${vEsc(x.parou?"PAROU":x.estado)}</span></div>${tot?`<div class="itens" style="--n:${Math.min(tot,8)}">${itens}</div>`:'<div class="sub">sem itens em "Itens do lote atual" do andamento.md</div>'}<div class="rel"><span class="n">${vDur(dec)}</span>${pista}<span class="sub">${rod?"decorridos":"duração"}</span><span class="sub">${prev}${custo}</span></div></section>`};
+const telaVivo=(d,c)=>{c=c||{};const ab=c.abertos||new Set();let h="",corpo="";
+ if(c.fora)h=`<div class="alerta w" role="alert"><span class="g">⚠</span><div><b>Sem contato com o observa desde ${vEsc(c.fora.desde)}</b>${d?"A tela abaixo é a do último dado recebido, às "+vEsc(c.ultimo)+" (hora deste navegador), e não está atualizando.":"Nenhum dado recebido ainda."} Confira se o observa está no ar com <code>.\\start.ps1 status</code>; a página tenta de novo a cada 2 s. (${vEsc(c.fora.erro)})</div></div>`;
+ if(!d)return h;
+ const x=d.execucao;
+ if(!x)corpo=`<section class="card"><div class="topo"><b>Nenhuma execução da ponte neste projeto</b></div><p>Não há lote rodando nem terminado em <code>bridge-notes\\execucoes\\</code>. Para ver um lote aqui, peça ao Claude do chat que entregue o próximo bilhete pela ponte: esta tela mostra a execução sozinha, sem recarregar.</p></section>`;
+ else{const al=d.alerta&&V_AL[d.alerta.tipo];
+  if(al)corpo+=`<div class="alerta ${al[0]}" role="${al[0]==="e"?"alert":"status"}"><span class="g">${al[1]}</span><div><b>${al[2]}</b>${vEsc(d.alerta.texto)}</div></div>`;
+  corpo+=vTopo(d);
+  const ags=Array.isArray(d.agentes)?d.agentes:[],at=ags.filter(a=>a.id==null||!a.fim),fe=ags.filter(a=>a.id!=null&&a.fim),rod=vRodando(x);
+  corpo+=`<div class="ags${at.length>1?" varios":""}" style="--n:${Math.min(Math.max(at.length,1),3)}">${at.map(a=>`<section class="card${rod?" vivo":""}">${vPainel(a,x,ab)}</section>`).join("")}</div>`;
+  corpo+=fe.map(a=>{const kk="sub|"+a.id;return`<details class="card subfim" data-k="${vEsc(kk)}"${ab.has(kk)?" open":""}><summary><b>✓ ${vEsc(a.nome)}</b><span class="sub">${vEsc(a.papel)} · ${vHora(a.inicio)} → ${vHora(a.fim)} · ${vDur(vEntre(a.inicio,a.fim))} · terminou; clique para abrir</span></summary>${vPainel(a,x,ab)}</details>`}).join("");
+  if(d.linhas_ilegiveis)corpo+=`<div class="sub">${vEsc(d.linhas_ilegiveis)} linha(s) ilegível(is) do eventos.jsonl ficaram de fora.</div>`}
+ return h+(c.fora?`<div class="velho">${corpo}</div>`:corpo)};
+// painel do custo e do botão Parar: partes sem botão (redesenhadas a cada 2 s) e a
+// parte com botões (bt, x), redesenhada só quando a chave muda, para a escolha aberta e o foco não se perderem.
+const vUs=(n,d=2)=>vNum(n)?n.toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:Math.max(d,6)}):"—";
+const vUs2=n=>vNum(n)?n.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2}):"—";
+const vCusto=(d,ui)=>{const x=d&&d.execucao;if(!x)return null;ui=ui||{};const rod=vRodando(x),c=d.custo,cp=c&&c.comparacao,par=d.parada||{},its=Array.isArray(d.itens)?d.itens:[];
+ const cur=its.find(i=>i.estado==="em curso"),k=cur?cur.n:null,feitos=its.filter(i=>i.feito).length,falta=its.filter(i=>!i.feito);
+ const aviso=c&&vNum(c.aviso)?c.aviso:null,passou=rod&&!!c&&c.passou===true,lim=vNum(par.limite)?par.limite:c&&vNum(c.parada)?c.parada:null;
+ let v=null,rot,motivo=null;
+ if(rod||x.parou){v=c&&vNum(c.custo_usd)?c.custo_usd:null;rot=x.parou?"custo até parar, pelo contador":"custo até agora, equivalente";motivo=c?c.motivo:d.custo_motivo}
+ else{v=cp&&vNum(cp.custo_sdk_proprio_usd)?cp.custo_sdk_proprio_usd:vNum(d.custo_usd)?d.custo_usd:c&&vNum(c.custo_usd)?c.custo_usd:null;rot="custo final, equivalente";motivo=v===null?(c?c.motivo:d.custo_motivo)||"sem custo gravado":null}
+ const al=passou?`<div class="palerta"><span aria-hidden="true">⚠️</span><div><b>O lote passou do aviso de US$ ${vUs2(aviso)} e continua rodando.</b> Você decide se ele segue ou para.</div></div>`:"";
+ const vh=`<div class="pval" data-v="custo"><small>US$</small> ${v===null?"—":vUs2(v)}</div><div class="sub">${vEsc(rot)}${v===null&&motivo?" · "+vEsc(motivo):""}</div>`;
+ const ch=c&&vNum(c.chamadas)?c.chamadas:null,ult=c&&c.ultima_em,ha=ult?vEntre(ult,x.agora):null;
+ let tl=vDur(x.decorrido_s)+(rod?" rodando":" no total")+" · "+(ch===null?"— respostas do modelo":ch+(ch===1?" resposta":" respostas")+" do modelo")+(rod?(ult?" · última às "+vHoraS(ult)+(ha!==null?" (há "+vDur(ha)+")":""):" · nenhuma resposta ainda"):x.fim?" · "+(x.estado==="parado"?"parado":"terminou")+" às "+vHora(x.fim):"");
+ let tr="";if((aviso!==null||lim!==null)&&v!==null&&(rod||x.parou)){const mx=Math.max(aviso!==null?aviso*1.5:0,lim!==null?lim*1.1:0,v*1.15),pc=n=>(n/mx*100).toFixed(1);
+  tr=`<div class="ptrilho${lim!==null?" com-pa":""}"><i style="width:${pc(v)}%"></i>${aviso!==null?`<s style="left:${pc(aviso)}%"><b>aviso US$ ${vUs2(aviso)}</b></s>`:""}${lim!==null?`<s class="pa" style="left:${pc(lim)}%"><b>parada US$ ${vUs2(lim)}</b></s>`:""}</div>`}
+ if(aviso===null&&rod)tl+=" · sem aviso configurado";
+ let cf="";if(!rod&&!x.parou){if(cp&&vNum(cp.diferenca_usd))cf=cp.diferenca_usd===0?`Conferido: o contador somou US$ ${vUs(cp.contador_usd)}, igual ao custo final do Agent SDK.`:`Diferença de US$ ${vUs(cp.diferenca_usd)} entre o contador (US$ ${vUs(cp.contador_usd)}) e o custo final do Agent SDK (US$ ${vUs(cp.custo_sdk_proprio_usd)}).`;else if(cp&&cp.motivo)cf="Sem conferência com o custo final: "+cp.motivo+".";else if(!c)cf="Sem conferência: "+(d.custo_motivo||"sem custo.json")+".";else cf="Sem conferência: o contador não chegou ao fim.";}
+ const th=`${tr}<div class="sub" data-v="tempo">${vEsc(tl)}</div>${cf?`<div class="sub" data-v="conf">${vEsc(cf)}</div>`:""}`;
+ // a parte com botões
+ const pode=rod&&d.pode_parar===true,env=ui.enviando||null,pend=ui.enviado&&ui.enviado.id===x.id?ui.enviado.modo:null;
+ const itemTxt=k?"o item "+vEsc(k):"o item atual";let bt="",xh="";
+ if(rod&&!pode)bt='<span class="sub">Só o computador onde<br>o observa roda pode parar.</span>';
+ else if(pode&&par.estado==="nenhuma"&&!pend)bt=`<button class="parar" type="button" data-acao="abrir"${env||ui.escolha?" disabled":""}>Parar</button>`;
+ else if(pode)bt='<button class="parar" type="button" disabled>Parando…</button>';
+ const erro=ui.erro?`<div class="faixa e"><b>O pedido de parar não foi aceito.</b> ${vEsc(ui.erro)}</div>`:"";
+ const agoraBt=pode&&par.modo!=="agora"&&pend!=="agora"?` <button type="button" data-acao="agora"${env?" disabled":""}>Parar agora</button>`:"";
+ const pelaParada=par.origem==="limite"&&lim!==null,inativa=lim!==null&&par.inativa_motivo&&(rod||x.estado==="parado")?`<div class="faixa w" data-v="inativa"><b>A parada automática não vai funcionar neste lote.</b> ${vEsc(par.inativa_motivo)}. Quem para é você, no botão Parar.</div>`:"";
+ if(pode&&par.estado==="nenhuma"&&!pend&&ui.escolha)xh=`<div class="pconf"><h3>Como você quer parar?</h3><div class="pop"><button class="rec" type="button" data-acao="item"${env?" disabled":""}><b>No fim do item atual (recomendado)</b><span>Termina ${itemTxt}, grava no git e escreve o bilhete de volta. Nada se perde. O custo ainda sobe até lá.</span></button><button type="button" data-acao="agora"${env?" disabled":""}><b>Agora</b><span>Interrompe na hora. Os itens prontos estão no git; ${itemTxt} fica pela metade, e dá para continuar depois.</span></button></div><button class="x" type="button" data-acao="fechar"${env?" disabled":""}>Não parar, continuar o lote</button>${env?'<div class="sub" style="margin-top:8px">Enviando o pedido…</div>':""}</div>`;
+ else if(rod&&pend&&par.estado==="nenhuma")xh=`<div class="faixa i"><b>Pedido enviado.</b> Esperando a confirmação do observa…</div>`;
+ else if(rod&&par.modo!=="agora"&&pelaParada&&(par.estado==="pedida"||par.estado==="recado entregue"))xh=`<div class="faixa w" data-v="chegou"><b>Chegou ao limite de US$ ${vUs2(lim)}${par.limite_atingido_em?" às "+vHora(par.limite_atingido_em):""}.</b> O Claude Code termina o item em curso e para.${agoraBt}</div>`;
+ else if(rod&&par.modo==="agora")xh=`<div class="faixa i"><b>Pedido de parar agora${par.pedida_em?" às "+vHora(par.pedida_em):""}.</b> Interrompendo o Claude Code…</div>`;
+ else if(rod&&par.estado==="recado entregue")xh=`<div class="faixa i"><b>Recado entregue${par.recado_em?" às "+vHora(par.recado_em):""}.</b> O Claude Code termina o item em curso (sem começar outro), grava no git e escreve o bilhete de volta.${agoraBt}</div>`;
+ else if(rod&&par.estado==="pedida")xh=`<div class="faixa i"><b>Pedido de parar no fim do item${par.pedida_em?" às "+vHora(par.pedida_em):""}.</b> Esperando a próxima ferramenta para entregar o recado ao Claude Code; ele termina o item em curso, grava no git e escreve o bilhete de volta.${agoraBt}</div>`;
+ else if(!rod&&x.estado==="parado"){const m=String(x.motivo||""),fx=/no fim do item (\d+)/.exec(m),resto=falta.length?" Falta: "+falta.map(i=>vEsc(i.n)+". "+vEsc(i.texto)).join(" · ")+".":"";
+  if(/^parado pelo limite/.test(m))xh=`<div class="faixa o" data-v="pelo-limite"><b>Parado pelo limite de US$ ${vUs2(lim)}${fx?", no fim do item "+fx[1]:""}${x.fim?" às "+vHora(x.fim):""}.</b> ${feitos} de ${its.length} itens prontos, no git, com o bilhete de volta.${resto} Para continuar${falta.length?" do item "+vEsc(falta[0].n):""}, peça no chat: a conta da parada recomeça na continuação.</div>`;
+  else if(/^parado pelo operador/.test(m))xh=`<div class="faixa o"><b>Parado por você${fx?", no fim do item "+fx[1]:""}${x.fim?" às "+vHora(x.fim):""}.</b> ${feitos} de ${its.length} itens prontos, no git, com o bilhete de volta.${resto} Para continuar${falta.length?" do item "+vEsc(falta[0].n):""}, peça no chat.</div>`;
+  else if(/ação parar/.test(m))xh=`<div class="faixa o"><b>Interrompido por você${x.fim?" às "+vHora(x.fim):""}.</b> ${feitos} de ${its.length} itens prontos estão no git; o item seguinte pode ter ficado pela metade.${resto} Para continuar, peça no chat.</div>`}
+ const chave=JSON.stringify([x.id,rod,pode,par.estado,par.modo,par.pedida_em,par.recado_em,!!ui.escolha,env,pend,ui.erro||"",k,x.estado,x.motivo||"",feitos,par.origem,par.limite_atingido_em,par.inativa_motivo||"",lim]);
+ return{cls:"card pn"+(passou?" passou":""),al,v:vh,t:th,bt,x:erro+xh+inativa,chave,passou}};
+const vCurtoTxt=s=>{s=String(s??"").split(/[,:;(]| e | com /)[0].trim();return s.length>28?s.slice(0,27)+"…":s};
+const vTitulo=(d,proj,fora)=>{if(fora)return"⚠ sem contato · "+proj;const x=d&&d.execucao;if(!x)return"observa · "+proj;const T={esperando:"✋ Precisa de você",parou:"■ Parou",erro:"⚠ Erro",freio:"■ Freio de custo"},L=(x.etapa||"?")+" · Lote "+(x.lote??"?");if(d.alerta&&T[d.alerta.tipo])return T[d.alerta.tipo]+" · "+proj;if(vRodando(x)&&d.custo&&d.custo.passou===true)return"⚠ Passou do aviso · US$ "+vUs2(d.custo.custo_usd)+" · "+proj;const its=Array.isArray(d.itens)?d.itens:[],i=its.find(z=>z.estado==="em curso");if(vRodando(x)&&i)return i.n+"/"+(i.total||its.length)+" · "+vCurtoTxt(i.texto)+" · "+proj;return(x.estado==="terminado"?"✓ "+L+" terminado":L)+" · "+proj};
+const vCor=(d,fora)=>{const x=d&&d.execucao;if(fora||!x)return"none";if(d.alerta)return d.alerta.tipo==="esperando"?"warn":"err";return vRodando(x)?"run":x.estado==="terminado"?"ok":"none"};
+const vMarco=d=>{const x=d&&d.execucao;return x?JSON.stringify([(x.etapa||"?")+" · Lote "+(x.lote??"?"),x.id,d.alerta?d.alerta.tipo:x.estado==="terminado"?"fim":vRodando(x)?"rodando":String(x.estado)]):null};
+const vAviso=(antes,d)=>{const m=vMarco(d);if(antes===undefined||m===null||m===antes)return null;const[lote,,t]=JSON.parse(m),a=antes?JSON.parse(antes):null,T={esperando:"Precisa de você",parou:"A execução parou",erro:"A execução terminou com erro",freio:"Freio de custo atingido",fim:"Lote terminado"};
+ if(T[t])return{titulo:T[t]+" · "+lote,corpo:d.alerta?String(d.alerta.texto||""):"Terminou às "+vHora(d.execucao.fim)};return t==="rodando"&&(!a||a[0]!==lote)?{titulo:"Lote novo · "+lote,corpo:"Começou às "+vHora(d.execucao.inicio)}:null};
+// ao-vivo:puro:fim
+const PROJ=$("proj").textContent.split(" · ")[0];
+let VD=null,VFORA=null,VULT=null,VMARCO;
+const vLocal=()=>["127.0.0.1","localhost"].includes(location.hostname)&&"Notification" in window;
+function vBotao(){const b=$("avisar"),s=$("avisado");if(!vLocal()){b.hidden=true;s.textContent="";return}const p=Notification.permission;b.hidden=p!=="default";s.textContent=p==="granted"?"Avisos ligados neste navegador":p==="denied"?"Avisos bloqueados neste navegador (libere nas permissões do site)":""}
+$("avisar").onclick=()=>{Notification.requestPermission().then(vBotao,vBotao)};
+function vNotifica(a){if(!vLocal()||Notification.permission!=="granted")return;try{const n=new Notification(a.titulo,{body:a.corpo});n.onclick=()=>{window.focus();location.hash="#ao-vivo";n.close()}}catch(e){}}
+function vIconeAba(cor){const cv=document.createElement("canvas");cv.width=cv.height=32;const g=cv.getContext("2d");g.fillStyle={run:"#2d6fd6",warn:"#c98a14",err:"#cf3b3b",ok:"#2f9e5b"}[cor]||"#8a90a0";g.beginPath();g.arc(16,16,13,0,2*Math.PI);g.fill();$("icone").href=cv.toDataURL("image/png")}
+// o painel: estado da tela só aqui (a escolha aberta, o pedido em envio, a recusa); a atualização nunca dispara pedido
+const UI={escolha:false,enviando:null,enviado:null,erro:""};let PCHAVE=null;
+function vDesenhaPainel(){const sec=$("pn"),p=VD&&!VFORA?vCusto(VD,UI):null;if(!p){sec.hidden=true;PCHAVE=null;return}
+ sec.hidden=false;sec.className=p.cls;$("pn-al").innerHTML=p.al;$("pn-v").innerHTML=p.v;$("pn-t").innerHTML=p.t;
+ if(p.chave!==PCHAVE){PCHAVE=p.chave;$("pn-bt").innerHTML=p.bt;$("pn-x").innerHTML=p.x}}
+function vSincroniza(d){const x=d&&d.execucao,par=d&&d.parada||{};if(!vRodando(x)){UI.escolha=false;UI.enviado=null;return}
+ if(UI.enviado&&(UI.enviado.id!==x.id||(UI.enviado.modo==="item"?par.estado!=="nenhuma":par.modo==="agora")))UI.enviado=null;
+ if(par.estado!=="nenhuma")UI.escolha=false}
+async function vPedeParada(modo){const x=VD&&VD.execucao;if(UI.enviando||!x)return;UI.enviando=modo;UI.erro="";vDesenhaPainel();
+ try{const r=await fetch("/api/parar",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({execucao:x.id,modo})});
+  let j={};try{j=await r.json()}catch(e){}
+  if(!r.ok)UI.erro=(j&&j.erro)||("resposta "+r.status);else{UI.enviado={id:x.id,modo};UI.escolha=false}}
+ catch(e){UI.erro="Sem resposta do observa ("+e.message+")."}
+ if(UI.erro)UI.escolha=false;UI.enviando=null;vDesenhaPainel()}
+$("painel").addEventListener("click",ev=>{const b=ev.target.closest("[data-acao]");if(!b||b.disabled)return;const a=b.dataset.acao;
+ if(a==="abrir"){UI.escolha=true;UI.erro=""}else if(a==="fechar")UI.escolha=false;else if(a==="item"||a==="agora"){vPedeParada(a);return}
+ vDesenhaPainel();const f=$("pn").querySelector(a==="abrir"?'[data-acao="item"]':'[data-acao="abrir"]');if(f)f.focus()});
+const VPASSOU=new Set(JSON.parse(sessionStorage.getItem("observa-passou")||"[]"));
+function vAvisoDeCusto(d){const x=d&&d.execucao;if(!vRodando(x)||!d.custo||d.custo.passou!==true||VPASSOU.has(x.id))return;VPASSOU.add(x.id);
+ try{sessionStorage.setItem("observa-passou",JSON.stringify([...VPASSOU]))}catch(e){}
+ vNotifica({titulo:"Passou do aviso · "+(x.etapa||"?")+" · Lote "+(x.lote??"?"),corpo:"O lote passou do aviso de US$ "+vUs2(d.custo.aviso)+" e continua rodando. Você decide se ele segue ou para."})}
+function vDesenha(){const t=$("vivo"),ab=new Set([...t.querySelectorAll("details[open]")].map(x=>x.dataset.k)),y=window.scrollY;vDesenhaPainel();t.innerHTML=telaVivo(VD,{abertos:ab,fora:VFORA,ultimo:VULT});window.scrollTo(window.scrollX,y);document.title=ABA==="backlog"&&window.bkTitulo?bkTitulo():vTitulo(VD,PROJ,VFORA);vIconeAba(vCor(VD,VFORA))}
+async function vPuxa(){try{const d=await api("/api/ao-vivo");VD=d;VFORA=null;VULT=new Date().toTimeString().slice(0,8);vSincroniza(d);const a=vAviso(VMARCO,d);VMARCO=vMarco(d);if(a)vNotifica(a);vAvisoDeCusto(d)}catch(e){if(!VFORA)VFORA={desde:new Date().toTimeString().slice(0,8),erro:e.message}}vDesenha();setTimeout(vPuxa,2000)}
+const tip=$("tip");document.addEventListener("pointermove",v=>{const q=v.target.closest("[data-tip]");tip.hidden=!q;if(q){tip.textContent=q.dataset.tip;tip.style.left=Math.min(v.clientX+12,innerWidth-tip.offsetWidth-8)+"px";tip.style.top=Math.min(v.clientY+14,innerHeight-tip.offsetHeight-8)+"px"}});
+inicia();aba();vBotao();vPuxa();
+// ── Aba Configurações (rota /api/configuracoes) ──
+{
+const q=i=>document.getElementById(i),us=v=>"US$ "+v.toFixed(2).replace(".",","),cu=v=>String(v).replace(".",",");
+let D=null,S=null,SHA=null,TOPO="",MUDOU=false,ESPERA=null,ERRO_REDE="",ERRO_ARQ="";
+const cnum=t=>/^\d{1,4}([.,]\d{1,2})?$/.test(t.trim())?parseFloat(t.replace(",",".")):NaN;
+const ligada=()=>q("cf-modo").value==="ligado";
+const ler=()=>({a:q("cf-l-aviso").checked?cnum(q("cf-aviso").value):null,p:ligada()?cnum(q("cf-p-valor").value):null});
+const TXT_DESL="Quem para o lote é você, no botão Parar da aba Ao vivo.",TXT_LIG="Ao chegar no limite, o Claude Code termina o item em curso, grava no git, escreve o bilhete e para.";
+const ruim=v=>v!==null&&!(v>0&&v<=9999.99);
+const igual=(x,y)=>x===y||Number.isNaN(x)&&Number.isNaN(y);
+const mexido=()=>{if(!S)return false;const v=ler();return !igual(v.a,S.a)||!igual(v.p,S.p)||[...document.querySelectorAll("#aba-config input, #aba-config select")].includes(document.activeElement)};
+function por(){q("cf-aviso").value=S.a===null?"":cu(S.a);q("cf-l-aviso").checked=S.a!==null;q("cf-modo").value=S.p===null?"desligado":"ligado";q("cf-p-valor").value=S.p===null?"":cu(S.p)}
+function topo(){
+ const lr=D&&D.lote_rodando,partes=[];
+ if(D&&!D.pode_salvar)partes.push('<div class="faixa i"><b>Você está vendo de outro aparelho.</b> Os valores só podem ser mudados no computador onde o observa roda.</div>');
+ else if(lr){const n=(x,f)=>x===null||x===undefined?(f?"desligada":"desligado"):us(x),lim=lr.limites_conhecidos?`Ele segue com os limites lidos quando começou: aviso ${n(lr.aviso)}, parada automática ${n(lr.parada,1)}.`:"Ele segue com os limites lidos quando começou.";
+  partes.push(`<div class="faixa i" id="cf-rodando"><b>Há um lote rodando</b> (${esc(lr.etapa||"?")} · Lote ${esc(lr.lote??"?")}). ${lim} O que você salvar vale para o próximo.</div>`)}
+ if(MUDOU)partes.push('<div class="faixa e"><b>Não salvei.</b> O bridge.yaml mudou depois que esta página o leu. Recarregue para ver os valores atuais e mude de novo. <button type="button" onclick="location.reload()">Recarregar</button></div>');
+ if(ERRO_ARQ)partes.push(`<div class="faixa e" id="cf-erro-arq"><b>O bridge.yaml tem um limite inválido.</b> ${esc(ERRO_ARQ)}</div>`);
+ if(ERRO_REDE)partes.push(`<div class="faixa e"><b>Sem resposta do observa.</b> ${esc(ERRO_REDE)} O que você digitou continua aqui.</div>`);
+ q("cf-topo").innerHTML=partes.join("")+TOPO;
+}
+function ver(){
+ if(ERRO_ARQ){for(const i of["aviso","l-aviso","modo","p-valor"])q("cf-"+i).disabled=true;q("cf-acao").hidden=true;q("cf-acao").style.display="none";q("cf-salvar").disabled=true;q("cf-alerta").innerHTML="";return}
+ if(!D||!S)return;
+ const v=ler(),rede=!D.pode_salvar,L=(D.lotes||[]).filter(l=>num(l.custo));
+ {const r=ruim(v.a);q("cf-aviso").disabled=rede||v.a===null&&!q("cf-l-aviso").checked;q("cf-l-aviso").disabled=rede;q("cf-aviso").setAttribute("aria-invalid",r);q("cf-e-aviso").textContent=r?"Use um número maior que zero e até 9999,99, como 8 ou 8,50.":""}
+ {const lg=ligada(),r=ruim(v.p),vazio=lg&&!q("cf-p-valor").value.trim();q("cf-modo").disabled=rede;q("cf-p-valor").disabled=rede;q("cf-p-campo").hidden=!lg;q("cf-p-txt").textContent=lg?TXT_LIG:TXT_DESL;
+  q("cf-p-valor").setAttribute("aria-invalid",r&&!vazio);q("cf-e-parada").textContent=vazio?"Digite o limite em dólares para ligar a parada, como 10 ou 10,50.":r?"Use um número maior que zero e até 9999,99, como 10 ou 10,50.":""}
+ const er=ruim(v.a)||ruim(v.p),mud=!igual(v.a,S.a)||!igual(v.p,S.p),ok=x=>x!==null&&x>0;
+ const mx=Math.max(13,...L.map(l=>l.custo),ok(v.a)?v.a:0,ok(v.p)?v.p:0)*1.08,h=x=>(x/mx*100).toFixed(1);
+ const av=ok(v.a)?L.filter(l=>l.custo>v.a).length:0,pa=ok(v.p)?L.filter(l=>l.custo>=v.p).length:0;
+ const perto=ok(v.a)&&ok(v.p)&&Math.abs(h(v.a)-h(v.p))<16,bx=k=>perto&&(k==="a"?v.a<=v.p:v.a>v.p)?" bx":"";
+ q("cf-area").innerHTML=L.map(l=>`<div class="b ${ok(v.p)&&l.custo>=v.p?"para":ok(v.a)&&l.custo>v.a?"passa":""}" style="height:${h(l.custo)}%" title="${esc(l.etapa)} · Lote ${esc(l.lote)}: ${us(l.custo)}"><span>${esc(l.nome)}</span></div>`).join("")+(ok(v.a)?`<div class="lin${bx("a")}" style="bottom:${h(v.a)}%"><b>aviso ${cu(v.a)}</b></div>`:"")+(ok(v.p)?`<div class="lin fr${bx("p")}" style="bottom:${h(v.p)}%"><b>parada ${cu(v.p)}</b></div>`:"");
+ q("cf-g-t").textContent=L.length?`Nos ${L.length} lotes já medidos: ${av} ${av===1?"passaria":"passariam"} do aviso`+(ok(v.p)?` e ${pa} ${pa===1?"chegaria":"chegariam"} na parada.`:"."):"Nenhum lote com custo gravado ainda.";
+ const t=[];if(!er){if(v.a===null)t.push("Sem aviso, o painel da aba Ao vivo não muda de cor nem avisa. O custo continua à vista enquanto o lote roda.");if(ok(v.a)&&ok(v.p)&&v.p<=v.a)t.push("A parada está igual ou abaixo do aviso: o lote para antes de o painel avisar. Dá para salvar assim.")}
+ q("cf-alerta").innerHTML=t.map(x=>`<div class="faixa w">${x}</div>`).join("");
+ q("cf-acao").hidden=rede;q("cf-acao").style.display=rede?"none":"";q("cf-salvar").disabled=er||!mud||ESPERA!==null;q("cf-desc").disabled=!mud||ESPERA!==null;
+ const d=[],n=x=>x===null?"desligado":us(x);if(mud&&!er){if(!igual(v.a,S.a))d.push(`Aviso: de ${n(S.a)} para ${n(v.a)}`);if(!igual(v.p,S.p))d.push(`Parada automática: de ${S.p===null?"desligada":us(S.p)} para ${v.p===null?"desligada":us(v.p)}`)}
+ q("cf-res").textContent=ESPERA?"Salvando…":er?"Corrija o valor marcado para salvar.":mud?d.join(" · "):"Nenhuma mudança.";
+}
+async function puxa(){
+ try{const d=await api("/api/configuracoes");ERRO_REDE="";if(ERRO_ARQ){ERRO_ARQ="";SHA=null}
+  const novo=SHA===null||d.sha256!==SHA;
+  if(novo&&!mexido()){D=d;S={a:d.aviso,p:d.parada??null};SHA=d.sha256;MUDOU=false;por()}
+  else{if(novo&&SHA!==null)MUDOU=true;D={...d,aviso:S?S.a:d.aviso,parada:S?S.p:d.parada}}
+  q("cf-tab").innerHTML=(d.consulta||[]).map(c=>`<tr><td>${esc(c.campo)}</td><td>${esc(c.valor)}</td><td>${esc(c.motivo)}</td></tr>`).join("");
+ }catch(e){if(e.status===422){ERRO_ARQ=e.erro;ERRO_REDE=""}else ERRO_REDE=e.message}
+ topo();ver();drVer();
+}
+for(const i of["aviso","l-aviso","modo","p-valor"])for(const ev of["input","change"])q("cf-"+i).addEventListener(ev,()=>{if(!S)return;if(i==="l-aviso"&&q("cf-"+i).checked&&!q("cf-aviso").value)q("cf-aviso").value=cu(S.a??8);TOPO="";topo();ver()});
+q("cf-desc").onclick=()=>{TOPO="";por();topo();ver()};
+q("cf-salvar").onclick=async()=>{
+ const v=ler();if(ruim(v.a)||ruim(v.p))return;ESPERA=v;TOPO="";ver();
+ try{const r=await fetch("/api/configuracoes",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({sha256:SHA,aviso:v.a,parada:v.p})});
+  let d={};try{d=await r.json()}catch(e){}
+  if(r.status===409){MUDOU=true}
+  else if(!r.ok){TOPO=`<div class="faixa e"><b>Não salvei.</b> ${esc(d.erro||("resposta "+r.status))}</div>`}
+  else{S={a:d.para.aviso,p:d.para.parada};SHA=d.sha256;MUDOU=false;const hh=new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+   TOPO=`<div class="faixa o"><b>Salvo às ${hh}.</b> Vale a partir da próxima entrega${D&&D.lote_rodando?"; o lote que está rodando não muda":""}. O commit do bridge.yaml entra no próximo lote.</div>`;
+   D={...D,aviso:S.a,parada:S.p};por()}
+ }catch(e){TOPO=`<div class="faixa e"><b>Não salvei.</b> Sem resposta do observa (${esc(e.message)}). O que você digitou continua aqui.</div>`}
+ ESPERA=null;topo();ver()};
+// Conferir instalação (rota POST /api/doctor): só ao clicar, só neste computador.
+let DR_CMDS=[],DR_EM_CURSO=false;
+function drVer(){const fora=!!(D&&!D.pode_salvar);q("dr-acao").hidden=fora;q("dr-acao").style.display=fora?"none":"";q("dr-fora").hidden=!fora;q("dr-botao").disabled=DR_EM_CURSO||!D}
+function drItem(x){let h=`<div class="dr-it ${x.nivel==="problema"?"problema":"atencao"}"><b>${x.nivel==="problema"?"❌":"⚠️"} ${esc(x.texto)}</b>`;
+ if(x.acao)h+=`<div class="dr-faz"><span class="r">O que fazer:</span> ${esc(x.acao)}</div>`;
+ if(x.comando){DR_CMDS.push(x.comando);h+=`<div class="dr-cmd"><code>${esc(x.comando)}</code><button type="button" data-i="${DR_CMDS.length-1}">Copiar</button></div>`}
+ return h+"</div>"}
+function drMostra(d){DR_CMDS=[];const c=d.contagem||{},L=Array.isArray(d.linhas)?d.linhas:[],hh=String(d.hora||"").slice(11,16);
+ const ruins=[...L.filter(x=>x.nivel==="problema"),...L.filter(x=>x.nivel==="atencao")],certos=L.filter(x=>x.nivel==="ok");
+ let h=`<p class="dr-resumo" id="dr-resumo"><b>${int(c.certos)} ${c.certos===1?"certo":"certos"} · ${int(c.atencao)} atenção · ${int(c.problema)} problema</b> <span class="sub">· às ${esc(hh)}${num(d.duracao_s)?" · "+esc(br(d.duracao_s,1))+" s":""}</span></p>`;
+ h+=ruins.map(drItem).join("");
+ if(!ruins.length)h+='<div class="faixa o">Nenhum problema e nenhuma atenção.</div>';
+ if(certos.length)h+=`<details id="dr-certos"><summary>${certos.length} ${certos.length===1?"certo":"certos"}</summary><ul>${certos.map(x=>`<li>✅ ${esc(x.texto)}</li>`).join("")}</ul></details>`;
+ q("dr-res").innerHTML=h}
+q("dr-botao").onclick=async()=>{if(DR_EM_CURSO||!D||!D.pode_salvar)return;DR_EM_CURSO=true;q("dr-estado").textContent="Conferindo…";drVer();
+ try{const r=await fetch("/api/doctor",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:"{}"});let d=null;try{d=await r.json()}catch(e){}
+  if(!r.ok||!d||!d.contagem)q("dr-res").innerHTML=`<div class="faixa e"><b>Não deu para conferir.</b> ${esc(d&&d.erro?d.erro:"resposta "+r.status+" sem o resultado")}</div>`;else drMostra(d);
+ }catch(e){q("dr-res").innerHTML=`<div class="faixa e"><b>Não deu para conferir.</b> Sem resposta do observa (${esc(e.message)}).</div>`}
+ DR_EM_CURSO=false;q("dr-estado").textContent="";drVer()};
+q("dr-res").addEventListener("click",async ev=>{const b=ev.target.closest("button[data-i]");if(!b)return;const txt=DR_CMDS[+b.dataset.i];if(txt===undefined)return;
+ let ok=false;try{await navigator.clipboard.writeText(txt);ok=true}catch(e){const a=document.createElement("textarea");a.value=txt;document.body.appendChild(a);a.select();try{ok=document.execCommand("copy")}catch(e2){}a.remove()}
+ b.textContent=ok?"Copiado":"Não copiou: selecione o texto";setTimeout(()=>{b.textContent="Copiar"},2000)});
+let RELOGIO=null;
+window.cfAbre=ativa=>{clearInterval(RELOGIO);RELOGIO=null;if(ativa){puxa();RELOGIO=setInterval(puxa,5000)}};
+}
+if((location.hash||"").slice(1)==="config")window.cfAbre(true);
+{
+const q=id=>document.getElementById(id);
+let BK=null,SEL=null,RELOGIO_BK=null;
+const PRIO={high:"alta",medium:"média",low:"baixa"};
+const prio=p=>p?esc(PRIO[String(p).toLowerCase()]||p):"";
+const projBk=()=>BK&&BK.projeto?BK.projeto:PROJ;
+window.bkTitulo=()=>projBk()+" · Backlog";
+const ultimoComTestes=c=>[...(c.bilhetes||[])].reverse().find(b=>b.testes)||null;
+const testesHtml=t=>t?`<span class="bk-t ${t.ok?"ok":"ko"}">${t.ok?"✓":"✗"} ${esc(t.resumo||"—")}</span>`:"";
+const itensTxt=b=>b.itens_do_card&&b.itens_do_card.length?(b.itens_do_card.length>1?"itens ":"item ")+b.itens_do_card.join(", ").replace(/, (\d+)$/," e $1"):"lote inteiro";
+const custoTxt=b=>num(b.custo_usd)?"US$ "+br(b.custo_usd):`— <span class="sub">(${esc(b.custo_motivo||"sem custo")})</span>`;
+function desenha(){
+ const d=BK;if(!d)return;
+ q("bk-titulo").textContent=bkTitulo();if(ABA==="backlog")document.title=bkTitulo();
+ const av=q("bk-aviso");
+ if(!d.quadro){q("bk-sub").textContent="só leitura";q("bk-kb").innerHTML=`<div class="card"><b>${esc(bkTitulo())}</b><div class="sub">Este projeto não tem quadro. Para criar um, peça no chat: "crie o quadro do projeto".</div><div class="sub">${esc(d.motivo||"")}</div></div>`;q("bk-ileg").innerHTML="";q("bk-dt").hidden=true;av.hidden=true;return}
+ const legiveis=d.cards.filter(c=>!c.erro),ileg=d.cards.filter(c=>c.erro);
+ q("bk-sub").textContent=`lido de ${d.pasta} · ${legiveis.length} ${legiveis.length===1?"card":"cards"} · só leitura · para mover cards à mão: página do Backlog.md`;
+ av.textContent=d.aviso||"";av.hidden=!d.aviso;
+ const t=q("bk-busca").value.trim().toLowerCase(),foco=document.activeElement&&document.activeElement.dataset?document.activeElement.dataset.id:null;
+ q("bk-kb").innerHTML=d.colunas.map(col=>{const l=legiveis.filter(c=>c.coluna===col.nome&&(!t||((c.id||"")+" "+(c.titulo||"")).toLowerCase().includes(t)));
+  return`<div class="bk-cl" data-coluna="${esc(col.nome)}"><h3><span>${esc(col.nome)}${col.conhecida?"":'<span class="fora">fora das colunas do quadro</span>'}</span><span class="sub">${l.length}</span></h3>`+
+   l.map(c=>{const tb=ultimoComTestes(c);return`<button class="bk-cd" type="button" aria-pressed="${c.id===SEL}" data-id="${esc(c.id)}"><small>${esc(c.id)}${c.prioridade?" · "+prio(c.prioridade):""}</small>${esc(c.titulo||"(sem título)")}${tb?"<br>"+testesHtml(tb.testes):""}</button>`}).join("")+"</div>"}).join("");
+ q("bk-ileg").innerHTML=ileg.length?`<div class="aviso bk-ileg"><b>Cards que não deu para ler (${ileg.length}):</b><ul>${ileg.map(c=>`<li>${esc(c.arquivo)}: ${esc(c.erro)}</li>`).join("")}</ul></div>`:"";
+ if(foco){const b=[...q("bk-kb").querySelectorAll("[data-id]")].find(x=>x.dataset.id===foco);if(b)b.focus()}
+ detalhe();
+}
+function detalhe(){
+ const dt=q("bk-dt"),c=BK&&BK.cards.find(x=>x.id&&x.id===SEL);
+ if(!c){dt.hidden=true;dt.innerHTML="";return}
+ const bs=c.bilhetes||[],u=bs[bs.length-1],tb=ultimoComTestes(c);
+ dt.hidden=false;
+ dt.innerHTML=`<h3>${esc(c.id)} · ${esc(c.titulo||"(sem título)")}</h3><div class="bk-g">`+
+  `<div><div class="sub">Coluna</div>${esc(c.coluna||"—")}</div>`+
+  `<div><div class="sub">Prioridade</div>${prio(c.prioridade)||"—"}</div>`+
+  `<div><div class="sub">Responsável</div>${c.responsavel&&c.responsavel.length?c.responsavel.map(esc).join(", "):"—"}</div>`+
+  `<div><div class="sub">Especificação</div>${u&&u.especificacao?esc(u.especificacao):"—"}</div>`+
+  `<div><div class="sub">Bilhete</div>${u?esc((u.etapa||"?")+" · Lote "+(u.lote??"?")+" · "+itensTxt(u)):"— (nenhum bilhete cita este card)"}</div>`+
+  `<div><div class="sub">Custo medido</div>${u?custoTxt(u):"—"}</div>`+
+  `<div><div class="sub">Testes automáticos</div>${tb?testesHtml(tb.testes)+'<div class="sub">'+esc(tb.etapa+" · Lote "+tb.lote)+(tb.testes.hora?" · "+esc(String(tb.testes.hora).slice(11,16)||tb.testes.hora):"")+"</div>":"—"}</div></div>`+
+  (bs.length>1?`<table><thead><tr><th>Bilhete</th><th>Especificação</th><th>Custo</th><th>Testes</th></tr></thead><tbody>${bs.map(b=>`<tr><td>${esc((b.etapa||"?")+" · Lote "+(b.lote??"?")+" · "+itensTxt(b))}</td><td>${esc(b.especificacao||"—")}</td><td>${custoTxt(b)}</td><td>${testesHtml(b.testes)||"—"}</td></tr>`).join("")}</tbody></table>`:"")+
+  `<div class="sub" style="margin-top:10px">Descrição do card, como está no arquivo</div><pre class="bk-desc">${esc(c.descricao||"(sem descrição)")}</pre>`;
+}
+async function puxa(){
+ try{BK=await api("/api/backlog")}catch(e){const av=q("bk-aviso");av.textContent="Não li o quadro: "+e.message;av.hidden=false;return}
+ desenha();
+}
+q("bk-kb").addEventListener("click",e=>{const b=e.target.closest("[data-id]");if(!b)return;SEL=SEL===b.dataset.id?null:b.dataset.id;desenha();const n=[...q("bk-kb").querySelectorAll("[data-id]")].find(x=>x.dataset.id===b.dataset.id);if(n)n.focus()});
+q("bk-kb").addEventListener("keydown",e=>{if(e.key==="Escape"&&SEL){SEL=null;desenha()}});
+q("bk-busca").addEventListener("input",desenha);
+window.bkAbre=ativa=>{clearInterval(RELOGIO_BK);RELOGIO_BK=null;if(ativa){if(BK)desenha();puxa();RELOGIO_BK=setInterval(puxa,5000)}};
+}
+if((location.hash||"").slice(1)==="backlog")window.bkAbre(true);
+</script></body></html>

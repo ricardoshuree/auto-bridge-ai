@@ -1,0 +1,35 @@
+# bridge.yaml · configuração do auto-bridge deste projeto
+# Este é o do próprio modelo: o auto-bridge usa a sua ponte para se construir.
+# O iniciar deixa este arquivo de fora ao copiar o modelo para um projeto novo.
+
+versao_metodo: 0.1.0            # versão do auto-bridge de onde a cópia veio
+projeto:
+  nome: "auto-bridge"
+  pasta: "."                    # raiz do projeto: "." é o próprio modelo (num projeto, "..")
+  idioma_texto: pt-BR           # texto ao usuário e documentação
+  idioma_codigo: en             # termos técnicos do código
+kanban:
+  nome: "auto-bridge"           # nome do quadro do Backlog.md deste projeto
+  pasta: null                   # o quadro: null, o do auto-bridge (bridge-notes\backlog); senão, o caminho relativo à raiz do projeto
+  etapas:                       # a coluna do quadro de cada etapa do método; null: a etapa não tem coluna
+    especificar: "Especificar"  # o chat especifica o card
+    execucao: "Em execução"     # o Claude Code move no primeiro commit do lote
+    teste: "Em teste"           # o Claude Code move no último commit; revisão do chat e teste do dono
+    entregue: "Entregue"        # só com o sim do dono, pelo chat
+    a_fazer: "A fazer"          # a coluna dos cards novos
+mcp:
+  servidor: "ponte-auto-bridge-ai"  # chave no claude_desktop_config.json; único por projeto
+  prefixo_tools: "ponte_abai_"  # vira ponte_abai_entregar, ponte_abai_andamento...
+execucao:
+  comando_testes: "uv run --project tools-bridge pytest tests -q"
+  timeout_testes_s: 590         # testes sempre em primeiro plano
+  porta_reservada: null         # o modelo não tem app próprio
+  porta_observa: 8799  # porta do observa do modelo; os projetos usam a primeira livre a partir da 8702
+dados:
+  pasta_fora_do_git: null       # o modelo não guarda dados fora do git
+custo:
+  teto_lote_usd: null  # aviso de custo do lote, em US$; null: sem aviso
+  parada_lote_usd: null          # parada automática: null desligada; em US$, para no fim do item ao chegar (aba Configurações)
+  teto_onda_usd: null
+regras_do_dominio:              # a lista "nunca se corta" do projeto
+  - "O método só leva regras genéricas, cada uma com origem declarada."

@@ -1,0 +1,125 @@
+{
+  "execucao": {
+    "id": "20270310-183904-b39211",
+    "etapa": "Fase 26",
+    "lote": "1",
+    "inicio": "2027-03-10T18:39:04-03:00",
+    "fim": "2027-03-10T19:00:12-03:00",
+    "estado": "esperando resposta"
+  },
+  "lote": {
+    "custo_usd_equivalente": 7.861137700000001,
+    "tokens": {
+      "entrada": 202,
+      "saida": 105167,
+      "cache_criado": 275563,
+      "cache_lido": 17761701
+    },
+    "turnos": 107,
+    "duration_ms": 1265477,
+    "duration_api_ms": 872661,
+    "modelo": "claude-opus-5-5",
+    "teto_lote_usd": 8,
+    "acima_do_teto": false
+  },
+  "itens": [
+    {
+      "hash": "7d8dd66",
+      "item": 1,
+      "mensagem": "Fase 26 · Lote 1 · item 1/6: agendador guarda falhas e duração do envio",
+      "arquivos": [
+        "app/agenda/api.py",
+        "app/agenda/cadastro.py",
+        "app/agenda/painel.py",
+        "app/relatorio/relatorio.py",
+        "docs/indicadores.md"
+      ],
+      "linhas_mais": 422,
+      "linhas_menos": 11
+    },
+    {
+      "hash": "4a64d01",
+      "item": 2,
+      "mensagem": "Fase 26 · Lote 1 · item 2/6: relatorio.py monta o relatório da semana",
+      "arquivos": [
+        "app/agenda/cadastro.py",
+        "app/agenda/painel.py",
+        "app/relatorio/relatorio.py",
+        "docs/indicadores.md",
+        "notas/andamento.md",
+        "notas/ponte.md",
+        "tests/agenda/test_agenda.py"
+      ],
+      "linhas_mais": 216,
+      "linhas_menos": 13
+    },
+    {
+      "hash": "438dfb6",
+      "item": 3,
+      "mensagem": "Fase 26 · Lote 1 · item 3/6: o agendador grava o relatório ao fim de toda semana",
+      "arquivos": [
+        "README.md",
+        "app/agenda/painel.py",
+        "app/relatorio/relatorio.py",
+        "docs/indicadores.md",
+        "notas/andamento.md",
+        "notas/ponte.md",
+        "tests/agenda/test_agenda.py",
+        "tests/relatorio/test_relatorio.py"
+      ],
+      "linhas_mais": 253,
+      "linhas_menos": 7
+    },
+    {
+      "hash": "d51f628",
+      "item": 4,
+      "mensagem": "Fase 26 · Lote 1 · item 4/6: ação relatorio na API",
+      "arquivos": [
+        "app/relatorio/relatorio.py",
+        "docs/indicadores.md",
+        "notas/andamento.md",
+        "notas/ponte.md",
+        "tests/agenda/test_agenda.py"
+      ],
+      "linhas_mais": 802,
+      "linhas_menos": 10
+    },
+    {
+      "hash": "aa9f5f6",
+      "item": 6,
+      "mensagem": "Fase 26 · Lote 1 · item 6/6: indicadores.md, suíte e verificador sem ❌",
+      "arquivos": [
+        "README.md",
+        "docs/indicadores.md",
+        "notas/andamento.md",
+        "notas/ponte.md",
+        "tests/agenda/test_agenda.py",
+        "tests/relatorio/test_relatorio.py"
+      ],
+      "linhas_mais": 216,
+      "linhas_menos": 12
+    }
+  ],
+  "testes": [
+    {
+      "comando": "uv run --project app pytest tests/agenda/test_agenda.py -q -k lembrete 2>&1 | tail -2",
+      "resumo": "1 failed, 112 passed, 1 skipped in 38.02s",
+      "erro": false,
+      "hora": "2027-03-10T18:43:15-03:00"
+    },
+    {
+      "comando": "uv run --project app pytest tests/agenda tests/relatorio -q 2>&1 | tail -2",
+      "resumo": "239 passed, 1 skipped in 52.65s",
+      "erro": false,
+      "hora": "2027-03-10T18:49:00-03:00"
+    }
+  ],
+  "fonte": {
+    "execucao": "ponte (estado.json e pedido.json)",
+    "lote": "sdk (estado.json)",
+    "teto": "bridge.yaml (custo.teto_lote_usd)",
+    "itens": "git · commits por hash (commit_inicio..commit_fim do estado.json)",
+    "testes": "eventos (eventos.jsonl)",
+    "versao_esquema": 1
+  }
+}

@@ -1,0 +1,75 @@
+# Roteiro A · projeto sem código
+
+| Campo | Valor |
+|---|---|
+| Versão | 0.1 |
+| Data | 24/12/2026 |
+| Quem lê | O Claude do chat, depois da etapa 8 do `prompt-de-instalacao.md` |
+| Resultado | A concepção aprovada pelo dono, os cards no quadro e o primeiro bilhete entregue e devolvido |
+
+O auto-bridge já está instalado, e a ponte responde. Falta transformar a ideia em algo que o Claude Code possa construir. Siga os passos na ordem, um
+por resposta, abrindo cada uma com a linha `Etapa:`. Nenhum código nasce antes do sim do dono na concepção.
+
+## Passo 1 · Reunir o que já existe
+
+Procure, nesta ordem, e diga o que achou e o que não conseguiu abrir:
+
+1. as instruções e os documentos deste Project;
+2. as conversas anteriores do Project, se você tiver como pesquisá-las;
+3. os arquivos da pasta do projeto (textos, planilhas, apresentações, desenhos).
+
+Mostre um resumo curto: o objetivo, quem vai usar, o que já foi decidido, o que ainda está em aberto e o que se contradiz. Marque cada ponto com a origem
+dele. O que foi sugestão sua numa conversa antiga não é decisão do dono: trate como dúvida. Pergunte se o resumo está certo.
+
+**Sem contexto nenhum:** pule o resumo e comece pelo passo 2.
+
+## Passo 2 · Perguntar o que falta
+
+Uma pergunta por vez, com a sua sugestão. Só o que muda o que será construído:
+
+- Que problema isto resolve, e para quem?
+- Qual é a primeira coisa que precisa funcionar para já ser útil?
+- O que **não** faz parte, agora ou nunca?
+- Que dados entram, e algum deles não pode sair desta máquina nem ir para o git?
+- Alguém já espera uma data, uma tecnologia ou uma integração?
+
+Pare quando as respostas bastarem para a primeira entrega. O resto vira pergunta em aberto na concepção.
+
+## Passo 3 · Escrever a concepção
+
+Use o modelo `auto-bridge\knowledge-bridge\modelos\det.md` e grave em `docs\concepcao.md`, na pasta do projeto. Além do que o modelo pede:
+
+- **a primeira entrega útil**, pequena, e as seguintes em ordem;
+- **a tecnologia proposta**, com o motivo em uma linha e a alternativa que você descartou;
+- **cada decisão com o autor:** `[R]` do dono, `[C]` proposta sua, à espera dele;
+- **o que está em aberto.**
+
+Mostre ao dono um resumo de uma tela, não o documento inteiro, e diga onde ele está. **Espere o sim 1.** Mudanças pedidas entram no documento antes de
+seguir.
+
+## Passo 4 · Encher o quadro
+
+Com o sim, proponha os cards da primeira entrega: título, por que existe e como saber que ficou pronto. Poucos e pequenos: cada um cabe num lote. As
+entregas seguintes viram um card cada, sem detalhar. Os cards entram no quadro pelo primeiro lote, com o `backlog task create`, feito pelo Claude Code.
+
+## Passo 5 · O primeiro bilhete
+
+Escreva o bilhete pelo modelo `auto-bridge\knowledge-bridge\modelos\bilhete.md`, com dois itens só:
+
+1. criar os cards aprovados no quadro e gravar a concepção no git;
+2. o esqueleto do projeto: as pastas, o arquivo de dependências e um teste que passa, com o comando de testes gravado no `auto-bridge\bridge.yaml`.
+
+É pequeno de propósito: prova o caminho inteiro antes do trabalho de verdade. Mostre o bilhete e **espere o sim 2**. Depois grave no fim do `ponte.md`,
+entregue pela ponte e diga ao dono como acompanhar: na pasta `auto-bridge`, o `start.ps1` abre a tela **observa**, com o lote ao vivo, o custo, o quadro
+e o botão Parar.
+
+## Passo 6 · Fechar
+
+Leia o bilhete de volta, confira os arquivos e o git, e diga ao dono o que ficou pronto, quanto custou e o que não foi verificado. Com o **sim 3**, leve os
+cards a "Entregue". Proponha o próximo card. A instalação terminou, e o projeto segue pelo ciclo normal.
+
+## Se algo der errado
+
+- **A ponte não responde:** o Claude Desktop não foi reiniciado pelo ícone perto do relógio, ou o `instalacao.json` tem algo em "falta".
+- **O lote parou no meio:** consulte o andamento e siga `auto-bridge\docs\05-problemas-comuns.md`.
+- **O dono quer desistir:** retire o registro da ponte, reinicie o Claude Desktop e só então tire a pasta `auto-bridge`. A concepção e o código ficam.

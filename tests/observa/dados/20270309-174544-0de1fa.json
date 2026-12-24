@@ -1,0 +1,181 @@
+{
+  "execucao": {
+    "id": "20270309-174544-0de1fa",
+    "etapa": "Fase 22",
+    "lote": "2",
+    "inicio": "2027-03-09T17:45:44-03:00",
+    "fim": "2027-03-09T18:04:11-03:00",
+    "estado": "terminado"
+  },
+  "lote": {
+    "custo_usd_equivalente": 6.8476982,
+    "tokens": {
+      "entrada": 190,
+      "saida": 104873,
+      "cache_criado": 226733,
+      "cache_lido": 14677321
+    },
+    "turnos": 110,
+    "duration_ms": 1103610,
+    "duration_api_ms": 857481,
+    "modelo": "claude-opus-5-5",
+    "teto_lote_usd": null,
+    "acima_do_teto": null
+  },
+  "itens": [
+    {
+      "hash": "c87e696",
+      "item": 1,
+      "mensagem": "Fase 22 · Lote 2 · item 1/8: relatórios pendentes e o bilhete do lote",
+      "arquivos": [
+        "app/agenda/agendador.py",
+        "app/agenda/api.py",
+        "app/agenda/cadastro.py",
+        "app/agenda/painel.py",
+        "app/relatorio/relatorio.py"
+      ],
+      "linhas_mais": 328,
+      "linhas_menos": 11
+    },
+    {
+      "hash": "5949901",
+      "item": 2,
+      "mensagem": "Fase 22 · Lote 2 · item 2/8: agendador guarda falhas e duração do envio",
+      "arquivos": [
+        "app/agenda/api.py",
+        "app/agenda/cadastro.py",
+        "app/agenda/painel.py",
+        "app/relatorio/relatorio.py",
+        "docs/indicadores.md"
+      ],
+      "linhas_mais": 1037,
+      "linhas_menos": 4
+    },
+    {
+      "hash": "5e43f91",
+      "item": 3,
+      "mensagem": "Fase 22 · Lote 2 · item 3/8: relatorio.py monta o relatório da semana",
+      "arquivos": [
+        "app/agenda/cadastro.py",
+        "app/agenda/painel.py",
+        "app/relatorio/relatorio.py",
+        "docs/indicadores.md"
+      ],
+      "linhas_mais": 438,
+      "linhas_menos": 1
+    },
+    {
+      "hash": "21bdf8f",
+      "item": 4,
+      "mensagem": "Fase 22 · Lote 2 · item 4/8: o agendador grava o relatório ao fim de toda semana",
+      "arquivos": [
+        "app/agenda/painel.py",
+        "app/relatorio/relatorio.py",
+        "docs/indicadores.md",
+        "notas/andamento.md"
+      ],
+      "linhas_mais": 301,
+      "linhas_menos": 2
+    },
+    {
+      "hash": "5f9a760",
+      "item": 5,
+      "mensagem": "Fase 22 · Lote 2 · item 5/8: ação relatorio na API",
+      "arquivos": [
+        "README.md",
+        "agenda.yaml",
+        "app/agenda/configuracao.py",
+        "app/relatorio/relatorio.py",
+        "docs/indicadores.md",
+        "notas/andamento.md",
+        "notas/ponte.md",
+        "tests/agenda/test_agenda.py",
+        "tests/relatorio/test_relatorio.py"
+      ],
+      "linhas_mais": 208,
+      "linhas_menos": 17
+    },
+    {
+      "hash": "20aec21",
+      "item": 6,
+      "mensagem": "Fase 22 · Lote 2 · item 6/8: ajustes da revisão: remover sala e sobreposição numa linha só",
+      "arquivos": [
+        "README.md",
+        "agenda.yaml",
+        "app/agenda/configuracao.py",
+        "app/agenda/diagnostico.py",
+        "app/agenda/lembretes.py",
+        "docs/indicadores.md",
+        "docs/licoes.md",
+        "notas/andamento.md",
+        "notas/ponte.md",
+        "tests/agenda/test_agenda.py",
+        "tests/relatorio/test_relatorio.py"
+      ],
+      "linhas_mais": 147,
+      "linhas_menos": 4
+    },
+    {
+      "hash": "2bd5d65",
+      "item": 7,
+      "mensagem": "Fase 22 · Lote 2 · item 7/8: indicadores.md, suíte e verificador sem ❌",
+      "arquivos": [
+        "notas/andamento.md",
+        "notas/ponte.md"
+      ],
+      "linhas_mais": 21,
+      "linhas_menos": 7
+    },
+    {
+      "hash": "9a48814",
+      "item": 8,
+      "mensagem": "Fase 22 · Lote 2 · item 8/8: conferências rodam no próprio lote",
+      "arquivos": [
+        "notas/ponte.md",
+        "tests/agenda/test_agenda.py"
+      ],
+      "linhas_mais": 145,
+      "linhas_menos": 2
+    }
+  ],
+  "testes": [
+    {
+      "comando": "uv run --project app pytest tests/agenda -q 2>&1 | tail -3",
+      "resumo": "14 passed in 0.15s",
+      "erro": false,
+      "hora": "2027-03-09T17:50:45-03:00"
+    },
+    {
+      "comando": "uv run --project app pytest tests/agenda/test_agenda.py -q -k lembrete 2>&1 | tail -2",
+      "resumo": "5 failed, 215 passed, 1 skipped in 43.19s",
+      "erro": false,
+      "hora": "2027-03-09T17:57:26-03:00"
+    },
+    {
+      "comando": "uv run --project app pytest tests/agenda tests/relatorio -q 2>&1 | tail -2",
+      "resumo": "FAILED tests/agenda/test_api.py::test_api_lista_as_acoes",
+      "erro": false,
+      "hora": "2027-03-09T17:57:31-03:00"
+    },
+    {
+      "comando": "uv run --project app pytest tests -q 2>&1 | tail -4",
+      "resumo": "FAILED tests/agenda/test_api.py::test_painel_e_navegador - ValueError: ...",
+      "erro": false,
+      "hora": "2027-03-09T17:57:35-03:00"
+    },
+    {
+      "comando": "uv run --project app pytest tests/agenda -q 2>&1 | tail -3",
+      "resumo": "221 passed, 1 skipped in 40.39s",
+      "erro": false,
+      "hora": "2027-03-09T18:01:40-03:00"
+    }
+  ],
+  "fonte": {
+    "execucao": "ponte (estado.json e pedido.json)",
+    "lote": "sdk (estado.json)",
+    "teto": "bridge.yaml (custo.teto_lote_usd)",
+    "itens": "git · commits por hash (commit_inicio..commit_fim do estado.json)",
+    "testes": "eventos (eventos.jsonl)",
+    "versao_esquema": 1
+  }
+}

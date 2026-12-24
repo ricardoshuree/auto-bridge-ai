@@ -1,0 +1,61 @@
+{
+  "execucao": {
+    "id": "20270310-190631-c27363",
+    "etapa": "Fase 26",
+    "lote": "1",
+    "inicio": "2027-03-10T19:06:31-03:00",
+    "fim": "2027-03-10T19:11:54-03:00",
+    "estado": "esperando resposta"
+  },
+  "lote": {
+    "custo_usd_equivalente": 9.418976500000001,
+    "tokens": {
+      "entrada": 26,
+      "saida": 25448,
+      "cache_criado": 31019,
+      "cache_lido": 4003114
+    },
+    "turnos": 14,
+    "duration_ms": 321097,
+    "duration_api_ms": 1075091,
+    "modelo": "claude-opus-5-5",
+    "teto_lote_usd": 8,
+    "acima_do_teto": true
+  },
+  "itens": [
+    {
+      "hash": "7e267ed",
+      "item": 5,
+      "mensagem": "Fase 26 · Lote 1 · item 5/6: indicadores.md, suíte e verificador sem ❌",
+      "arquivos": [
+        "README.md",
+        "app/agenda/cadastro.py",
+        "app/agenda/painel.py",
+        "app/relatorio/relatorio.py",
+        "docs/indicadores.md",
+        "notas/andamento.md",
+        "notas/ponte.md",
+        "tests/agenda/test_agenda.py",
+        "tests/relatorio/test_relatorio.py"
+      ],
+      "linhas_mais": 474,
+      "linhas_menos": 13
+    }
+  ],
+  "testes": [
+    {
+      "comando": "uv run --project app pytest tests/agenda tests/relatorio -q 2>&1 | tail -2",
+      "resumo": "188 passed in 8.53s",
+      "erro": false,
+      "hora": "2027-03-10T19:08:27-03:00"
+    }
+  ],
+  "fonte": {
+    "execucao": "ponte (estado.json e pedido.json)",
+    "lote": "sdk (estado.json)",
+    "teto": "bridge.yaml (custo.teto_lote_usd)",
+    "itens": "git · commits por hash (commit_inicio..commit_fim do estado.json)",
+    "testes": "eventos (eventos.jsonl)",
+    "versao_esquema": 1
+  }
+}

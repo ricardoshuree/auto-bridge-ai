@@ -1,0 +1,6 @@
+Claude outputs/
+x_backup/
+__pycache__/
+.venv/
+bridge-notes/execucoes/
+tools-bridge/observa/.observa.log

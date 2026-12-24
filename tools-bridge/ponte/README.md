@@ -1,0 +1,180 @@
+# tools-bridge\ponte · a ponte entre o Claude do chat e o Claude Code
+
+## 1. O que é
+
+Um servidor MCP pequeno (stdio) ligado ao Claude Desktop do dono. Com ele, o Claude do chat entrega o bilhete ao
+Claude Code, acompanha o lote, lê o bilhete de volta, responde no meio do lote e interrompe, sem o dono carregar
+bilhetes de uma janela para a outra.
+
+O trabalho roda num **executor destacado** (`executor.py`): um processo à parte, que segue rodando mesmo com o
+Claude Desktop fechado. Ele roda o Claude Code pelo Agent SDK, com o login do dono (assinatura, nunca a API), em
+modo automático, na raiz do projeto, com o `CLAUDE.md`, a memória e as permissões do projeto valendo.
+
+Tudo o que é do projeto vem do **`bridge.yaml`** na raiz do auto-bridge:
+
+| Campo | Para quê |
+|---|---|
+| `projeto.nome` | aparece nas instruções do servidor |
+| `projeto.pasta` | raiz onde o Claude Code roda, a partir da pasta do `bridge.yaml` (`"."` no próprio modelo; `".."` quando o auto-bridge é subpasta do projeto) |
+| `mcp.servidor` | nome do servidor no `claude_desktop_config.json`; único por projeto |
+| `mcp.prefixo_tools` | prefixo das tools (ex.: `ponte_ab_` → `ponte_ab_entregar`); dois projetos no mesmo Desktop não colidem |
+
+Sem `bridge.yaml`, ou com um desses campos faltando, a ponte recusa e diz o arquivo e o campo.
+
+Arquivos:
+
+| Arquivo | Para quê |
+|---|---|
+| `configuracao.py` | lê e confere o `bridge.yaml`; entrega raiz, pasta de notas e nomes |
+| `servidor.py` | o servidor MCP com as sete ações |
+| `ponte.py` | registro das execuções, uma por vez, leitura do bilhete e do andamento |
+| `executor.py` | roda o Claude Code pelo Agent SDK e grava os eventos |
+| `acompanhar.ps1` | a janela ao vivo |
+| `registrar.py` | registra (ou remove) a ponte no Claude Desktop |
+
+## 2. As ações
+
+Os nomes abaixo usam `<p>` para o `mcp.prefixo_tools` do projeto.
+
+| Ação | O que faz |
+|---|---|
+| `<p>entregar(mensagem, liberar, janela)` | Entrega o pedido (ex.: "Leia o último bilhete no fim de bridge-notes/ponte.md e execute o lote 3.") e devolve na hora o id da execução. Recusa se já houver uma rodando. Confere o último bilhete do chat contra o molde e devolve os achados em `avisos_molde` (só avisa, nunca bloqueia). |
+| `<p>andamento()` | Estado da última execução, início, fim, custo, últimos eventos e os itens do lote no `andamento.md`. Acusa **PAROU** quando o processo morreu com o estado "rodando". |
+| `<p>bilhete()` | O último bilhete Claude Code → Claude do chat do `bridge-notes\ponte.md`, inteiro. |
+| `<p>responder(mensagem, liberar, janela)` | Continua a mesma sessão do Claude Code (quando o lote parou esperando o dono). Recusa se a execução ainda estiver rodando. |
+| `<p>parar()` | Interrompe a execução em curso. Devolve a hora da parada, o último item feito e o primeiro sem `[x]` do andamento, e se a trava ficou livre. A sessão continua disponível para o `<p>responder`. |
+| `<p>placar(execucao)` | O placar gravado de uma execução (`bridge-notes\placares\<id>.json`), ou o mais recente sem `execucao`: custo equivalente, tokens, turnos, tempo e modelo do lote; um item por commit, com arquivos e linhas +/-; testes vistos nos eventos. Sem placar gravado, diz isso e o comando que gera. Só lê. |
+| `<p>checar()` | Roda as checagens de `tools-bridge\checagens\` no último par de bilhetes do `ponte.md` e no código versionado: molde, cruzada (itens, tabela, requisitos no DET, bilhete de volta) e atalhos (`shortcut:`). Devolve o relatório com cada achado e a linha. Só lê. |
+
+Parâmetros:
+
+- **`liberar`** (padrão: nada). Tudo o que o lote não usa fica bloqueado: perguntas na tela, planos, agendamentos,
+  busca na web, navegador e os conectores da conta. Com o aval do dono, por lote: `"web"` libera WebSearch e
+  WebFetch; `"navegador"` liga o Claude in Chrome. Sem `liberar`, o `<p>responder` herda o da execução de origem.
+- **`janela`** (padrão falso: a tela padrão é a página Ao vivo do observa). `janela=True` abre também a janela do PowerShell com a
+  execução ao vivo (seção 4). Se a janela não abrir, a entrega segue e a resposta traz o motivo e o comando para
+  abrir à mão.
+- **`pagina`** (na resposta, sempre). Depois de lançar o executor, entregar e responder rodam o `start.ps1` da raiz
+  do auto-bridge: ele sobe o observa se preciso e abre a página **Ao vivo** no navegador; se a página já está
+  aberta (pediu dados nos últimos 90 s), não abre outra, e a própria aba se destaca. O campo traz o endereço
+  (`http://127.0.0.1:<porta>/ · navegador: …`) ou o motivo de não ter aberto. Espera no máximo 15 s, sem herdar o
+  stdout do servidor MCP, e nunca derruba nem atrasa a entrega além disso.
+
+Proteção: se a variável `ANTHROPIC_API_KEY` estiver definida no ambiente, entregar, responder e o executor
+**recusam**, com o motivo: o Claude Code cobraria pela API em vez da assinatura. A ponte nunca apaga a variável.
+
+## 3. Instalar e desfazer
+
+Ambiente (uma vez, na raiz do auto-bridge):
+
+🟢 **Terminal (PowerShell) · copie e cole:**
+```powershell
+uv sync --project tools-bridge
+#pronto
+```
+
+Registrar a ponte no `claude_desktop_config.json` (Python de `tools-bridge\.venv` e `servidor.py` em caminho
+completo, com o nome do `bridge.yaml`), com backup do arquivo antes de mudar. Rodar de novo não duplica nada:
+
+🟢 **Terminal (PowerShell) · copie e cole:**
+```powershell
+tools-bridge\.venv\Scripts\python.exe tools-bridge\ponte\registrar.py
+#pronto
+```
+
+Depois, **reinicie o Claude Desktop** (pela bandeja: Sair, e abra de novo). Toda mudança em `tools-bridge\ponte\`
+só vale depois desse reinício.
+
+Desfazer (tira só este servidor do config, com backup ao lado):
+
+🟢 **Terminal (PowerShell) · copie e cole:**
+```powershell
+tools-bridge\.venv\Scripts\python.exe tools-bridge\ponte\registrar.py --remover
+#pronto
+```
+
+## 4. Acompanhar ao vivo
+
+A tela padrão é a página **Ao vivo** do observa (`.\start.ps1`, campo `pagina` acima). Com `janela=True`, a cada
+entrega e resposta abre também a janela **Ponte ao vivo · Fase N · Lote M** (ou **Onda N · Lote M**) com a
+execução certa. A etapa e o lote vêm da linha `Fase: N · Lote: M` (ou `Onda: N · Lote: M`) logo abaixo do cabeçalho
+do último bilhete do chat no `bridge-notes\ponte.md`, lida na entrega e gravada no `pedido.json` (sem a linha:
+`? · Lote ?`). Toda linha começa com a data e a hora do computador:
+
+```text
+03/05 12:20:04  Início     Fase 2 · Lote 1 · sessão 5f2c…
+03/05 12:20:05  Claude     Vou começar pelo item 1.
+03/05 12:20:07  Leitura    tools-bridge/ponte/ponte.py
+03/05 12:20:31  Edição     tools-bridge/ponte/ponte.py (+42 -10)
+03/05 12:21:02  Comando    uv run --project tools-bridge pytest tests -q
+03/05 12:23:40  Resultado  112 passed
+03/05 12:23:45  Commit     a1b2c3d Fase 2 · Lote 1 · item 1/6: ...
+03/05 12:26:31  ...        ainda rodando · sem novidade há 2 min · último: pytest
+03/05 12:31:10  PAROU      o processo não existe mais · último evento 12:24:31 · item 2 sem [x]
+```
+
+| Linha | O quê |
+|---|---|
+| Início | etapa, lote e sessão do Claude Code, em laranja (#D97757; sem cor de 24 bits no console: amarelo-escuro) |
+| Claude | o que o Claude Code escreveu |
+| Leitura | arquivo lido |
+| Edição | arquivo editado, com linhas acrescentadas e tiradas (+N -M) |
+| Comando | comando rodado (só a primeira linha, cortada em cerca de 100 caracteres) |
+| Resultado | resumo do que o comando devolveu: a linha do pytest ou do ruff só se o comando rodou pytest ou ruff; nos outros, a última linha da saída (em vermelho se deu erro) |
+| Commit | hash e mensagem de cada commit |
+| Ferramenta | as outras ações (busca, agentes…) |
+| ... | batimento: a cada 2 min sem evento novo, confere se o processo está vivo |
+| PAROU | o processo não existe mais com o estado "rodando": último evento e primeiro item sem `[x]` |
+
+No fim: "terminou (custo, duração)" e a janela espera uma tecla. **Fechar a janela não para nada**: o executor segue
+sozinho. Nada de segredo vai para o log (chaves, senhas e tokens viram `***`).
+
+Reabrir a qualquer hora, na raiz do auto-bridge (execução mais recente, ou uma em particular com `-Id`):
+
+🟢 **Terminal (PowerShell) · copie e cole:**
+```powershell
+.\tools-bridge\ponte\acompanhar.ps1
+#pronto
+```
+
+## 5. Regras de uso
+
+- **Só com o "pode mandar" do dono:** o Claude do chat só entrega um lote depois do sim do dono ao escopo.
+- **Uma execução por vez.** Com uma rodando, outra entrega é recusada.
+- **Com a ponte em uso, sem Claude Code à mão** no mesmo projeto.
+- **Um lote por entrega.**
+- **Tudo como sempre:** bilhete de volta no fim do `bridge-notes\ponte.md`, `andamento.md` com a hora real, commit e
+  push a cada item.
+- Dúvida no meio do lote vai num bilhete parcial ("lote N parcial: esperando …"); a resposta volta pelo
+  `<p>responder`, na mesma sessão.
+
+## 6. Onde ficam as coisas
+
+Cada execução tem a sua pasta em `bridge-notes\execucoes\<id>\` (o id começa pela data e hora), **fora do git**:
+
+| Arquivo | Conteúdo |
+|---|---|
+| `pedido.json` | a mensagem, a sessão a continuar, a execução de origem, o que foi liberado, a etapa e o lote |
+| `estado.json` | estado, início, fim, pid, sessão, custo, turnos, erro, hora da parada e o PAROU |
+| `eventos.jsonl` | os eventos resumidos, um por linha (o que a janela mostra) |
+| `saida.md` | o texto final da execução |
+| `stderr.log` | a saída de erro do Claude Code |
+| `parar` | o sinal da ação parar |
+
+Estados: rodando · esperando resposta · terminado · parado · erro.
+
+## 7. Testes
+
+Sem chamar o modelo (cliente falso do SDK, `PONTE_SDK_FALSO=1`) e sem tocar no config real do Desktop nem na janela
+de verdade. Só no modelo: a cópia de um projeto não leva a pasta `tests\`. Na raiz do modelo:
+
+🟢 **Terminal (PowerShell) · copie e cole:**
+```powershell
+uv run --project tools-bridge pytest tests -q
+#pronto
+```
+
+`tests\ponte\test_ponte.py` cobre o registro das execuções, a trava, o executor, o log detalhado, as proteções e o
+servidor pelo stdio; `tests\ponte\test_acompanhar.py` roda o `acompanhar.ps1` com eventos falsos;
+`tests\ponte\test_configuracao.py` cobre o `bridge.yaml`; `tests\ponte\test_registrar.py`, o registro no Desktop
+com um config falso.

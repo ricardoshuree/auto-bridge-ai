@@ -1,0 +1,37 @@
+# bridge.yaml · configuração do auto-bridge deste projeto
+# Fica na raiz da cópia do auto-bridge (<projeto>\auto-bridge\bridge.yaml). O iniciar grava este arquivo a partir
+# do modelo em templates\bridge.yaml e preenche o nome, o quadro e os nomes da ponte. O que estiver entre <sinais>
+# é valor-modelo: troque pelo valor do projeto antes do primeiro bilhete.
+# Os campos obrigatórios para a ponte subir são projeto.nome, projeto.pasta, mcp.servidor e mcp.prefixo_tools.
+
+versao_metodo: <versão do método>   # versão do auto-bridge de onde a cópia veio (o iniciar preenche)
+projeto:
+  nome: "<nome do projeto>"         # aparece nas instruções geradas e nas descrições da ponte
+  pasta: ".."                       # raiz do projeto: o auto-bridge é subpasta dele; o Claude Code roda lá
+  idioma_texto: pt-BR               # texto ao usuário e documentação
+  idioma_codigo: en                 # termos técnicos do código
+kanban:
+  nome: "<nome do quadro>"          # nome do quadro do Backlog.md deste projeto
+  pasta: null                       # o quadro: null, o do auto-bridge (bridge-notes\backlog); senão, o caminho relativo à raiz do projeto
+  etapas:                           # a coluna do quadro de cada etapa do método; null: a etapa não tem coluna
+    especificar: "Especificar"      # o chat especifica o card
+    execucao: "Em execução"         # o Claude Code move no primeiro commit do lote
+    teste: "Em teste"               # o Claude Code move no último commit; revisão do chat e teste do dono
+    entregue: "Entregue"            # só com o sim do dono, pelo chat
+    a_fazer: "A fazer"              # a coluna dos cards novos
+mcp:
+  servidor: "<ponte-nome>"          # chave no claude_desktop_config.json; único por projeto (ex.: ponte-marketing)
+  prefixo_tools: "<ponte_prefixo_>" # vira <prefixo>entregar, <prefixo>andamento... (ex.: ponte_mkt_)
+execucao:
+  comando_testes: "<comando de testes do projeto>"  # ex.: poetry run pytest; roda na raiz do projeto
+  timeout_testes_s: 590             # testes sempre em primeiro plano, com este limite
+  porta_reservada: null             # porta do app do projeto, se houver (ex.: 8700)
+  porta_observa: null               # porta do módulo observa deste projeto, única por máquina (ex.: 8701)
+dados:
+  pasta_fora_do_git: null           # pasta de dados que nunca é versionada (ex.: "dados\\"), se houver
+custo:
+  teto_lote_usd: null               # aviso: o painel avisa ao passar e o placar marca; nunca para o lote (vazio até haver lotes medidos)
+  parada_lote_usd: null             # parada automática, opcional: null desligada (o padrão); em US$, ao chegar no limite o lote para no fim do item em curso (aba Configurações)
+  teto_onda_usd: null
+regras_do_dominio:                  # a lista "nunca se corta" do projeto, escrita pelo dono
+  - "<regra do domínio, escrita pelo dono>"
