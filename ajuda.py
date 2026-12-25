@@ -107,7 +107,7 @@ SCRIPTS = [
                 "Depois das peças da máquina: git init (se faltar), iniciar.py, porta do observa",
                 "(a primeira livre a partir da 8702), uv sync da cópia, registrar.py, doctor da",
                 "cópia e o commit só do que gravou. Pasta com código: sem -ComCodigo, recusa sem",
-                "gravar nada; com -ComCodigo, instala no ramo em que está (sem trocar), avisa o",
+                "gravar nada; com -ComCodigo, instala no branch em que está (sem trocar), avisa o",
                 "trabalho por guardar (fica fora do commit) e para antes de gravar se o CLAUDE.md",
                 "ou o .gitignore têm mudança por guardar ou há merge, rebase ou cherry-pick pela",
                 "metade. Pasta com mais de 20.000 itens sem código achado: recusa sem -ComCodigo.",

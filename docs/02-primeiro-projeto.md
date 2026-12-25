@@ -324,12 +324,15 @@ Sim. Entregue o bilhete pela ponte e me diga o id da execução.
 
 O bilhete de exemplo (1 item; sem push, porque este projeto não tem repositório remoto). A linha `Card: TASK-1` diz o
 card do quadro de onde o bilhete nasce: todo bilhete cita o seu (sem ela, a checagem do molde só avisa, sem impedir a
-entrega). Num projeto novo, peça antes ao chat: "crie o card TASK-1 no quadro: primeiro bilhete pela ponte".
+entrega). Num projeto novo, peça antes ao chat: "crie o card TASK-1 no quadro: primeiro bilhete pela ponte". A linha
+`Branch` diz o branch do card e de onde ele sai: troque `main` pelo nome do branch principal do projeto, que aparece
+com `git branch --show-current` na pasta do projeto.
 
 ```markdown
 🟪 BILHETE · Claude do chat → Claude Code
 Fase: 1 · Lote: 1
 Card: TASK-1
+Branch: task-1-primeiro-bilhete (sai de main)
 
 Assunto: primeiro bilhete do projeto, um arquivo de texto para conferir a ponte.
 Origem: chat, Project "Meu projeto", com o sim do dono.

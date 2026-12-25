@@ -1101,8 +1101,8 @@ def test_entregar_com_bilhete_fora_do_molde_entrega_e_avisa(repo):
 def test_entregar_com_bilhete_no_molde_devolve_lista_vazia(repo):
     shutil.copyfile(AMOSTRA_BILHETES, _ponte_md(repo))
     r = ponte.entregar("execute o lote 2", lancador=_lancador_vivo)
-    # a amostra é de antes da linha Card: o aviso dela é o único
-    assert [a for a in r["avisos_molde"] if "Card:" not in a] == []
+    # a amostra é de antes das linhas Card e Branch: os avisos delas são os únicos
+    assert [a for a in r["avisos_molde"] if "Card:" not in a and "Branch:" not in a] == []
     assert ponte.ler_json(_exec() / r["id"] / "pedido.json")["lote"] == "2"
 
 
@@ -1157,11 +1157,11 @@ def test_checar_devolve_as_tres_checagens_e_so_le(repo):
     antes = _ponte_md(repo).read_bytes()
     r = json.loads(servidor.checar())
     assert r["so_le"] is True and r["ponte_md"] == "bridge-notes/ponte.md"
-    assert [a for a in r["molde"]["achados"] if "Card:" not in a] == [] and etapa_lote in r["molde"]["bilhete"]
+    assert [a for a in r["molde"]["achados"] if "Card:" not in a and "Branch:" not in a] == [] and etapa_lote in r["molde"]["bilhete"]
     assert r["cruzada"]["achados"] == [] and r["cruzada"]["volta"] is None
     assert r["atalhos"]["total"] == 1 and r["atalhos"]["fora_do_formato"] == 1
     assert r["atalhos"]["atalhos"][0]["arquivo"] == "codigo.py"
-    assert r["resumo"] == "molde: 1 achado(s) · cruzada: 0 achado(s) · atalhos: 1 (1 fora do formato)"  # 1: o aviso da linha Card
+    assert r["resumo"] == "molde: 2 achado(s) · cruzada: 0 achado(s) · atalhos: 1 (1 fora do formato)"  # 2: os avisos das linhas Card e Branch
     assert _ponte_md(repo).read_bytes() == antes
 
 

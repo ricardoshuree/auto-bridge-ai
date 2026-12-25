@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.1 |
-| Data | 21/12/2026 |
+| Versão | 0.2 |
+| Data | 24/12/2026 |
 | Repositório | https://github.com/obra/superpowers · licença MIT |
 | Versão fixada | branch `main`, commit `522986dabe61efd8bee711a6ffe30df679cf6195` (de 12/12/2026), consultado em 21/12/2026 |
 
@@ -30,12 +30,13 @@ branch. Skills lidas no benchmark: `brainstorming`, `writing-plans`, `subagent-d
 | R2 | Limite de rodadas e registro do que fica para depois (ledger) | Revisão |
 | — | Playback por parte (200 a 300 palavras) e uma pergunta por vez na especificação | Especificar |
 | — | Paralelismo só de tarefas independentes, sem estado compartilhado; implementadores nunca em paralelo | Leitura em paralelo |
+| — | Branch por tarefa: um branch por card (uma cópia de trabalho do projeto dentro do git), juntado ao principal pelo Claude Code depois do sim do dono, com os testes de novo; só o branch, sem o pedido de junção (PR) | Regra de trabalho, seção 3.1 |
 
 ## O que recusamos, e por quê
 
 | Recusado | Por quê |
 |---|---|
 | O plugin (skills automáticas no Claude Code) | Briga com o bilhete e com "não fazer além do pedido": o agente dispararia fluxos que o dono não aprovou. Anti-objetivo do método. |
-| Branch por tarefa com merge ou PR | O nosso fluxo é commit e push por item na branch principal, com o `andamento.md` marcando onde parou. |
+| Pedido de junção (PR) para levar o branch ao principal | A aprovação é do dono, no chat (Portão 3), e a junção é do Claude Code, pelo git, com os testes de novo; um PR seria uma segunda revisão fora do método. |
 | Pastas fixas `docs/superpowers/...` | Nenhum rito sem casa: cada elemento entra num artefato que já existe. |
 | Telemetria do companheiro visual | A observabilidade do método vem do retorno do SDK e do placar em arquivo. |

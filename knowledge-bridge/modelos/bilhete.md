@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versão do modelo | 0.5 |
+| Versão do modelo | 0.6 |
 | Data | 24/12/2026 |
 | Fonte | `knowledge-bridge\ciclo\ciclo.md`; os primeiros bilhetes do auto-bridge |
 | Origem | Nosso método + Superpowers (D3, D4, D5) + Ponytail (D1, D2, D5) + GitHub Spec Kit (checagem cruzada) |
@@ -14,6 +14,7 @@
 🟪 BILHETE · Claude do chat → Claude Code
 <Fase: F | Onda: N> · Lote: <L>
 Card: <TASK-N[, TASK-M]>
+Branch: <task-N-tema> (sai de <branch de partida>)
 
 Assunto: <assunto em uma frase>
 Origem: <chat, Project "<nome>">, com o sim do dono em <dd/mm hh:mm>.
@@ -26,9 +27,13 @@ LEITURA (inteiros, antes de começar)
 
 ITENS (um commit e push por item; mensagem "<Fase F ou Onda N> · Lote <L> · item k/M: <resumo>")
 
-1. Placares pendentes no git · requisito: <placar versionado no DET>
+1. Pendentes no git<, e a junção do TASK-K> · requisito: <placar versionado no DET>
    - Commit de todo arquivo de bridge-notes\placares\ ainda fora do git (o executor grava o placar do lote anterior
      depois do bilhete de volta). Sem placar pendente: dizer no bilhete de volta e seguir.
+   - <Com um card anterior em "Entregue" e ainda não juntado: juntar o branch <task-K-tema> ao <branch de partida>,
+     como diz knowledge-bridge\regras\trabalho.md §3.1 (pendentes gravados no branch do card, junção sem gravar,
+     testes, commit de junção e push). Conflito ou teste falhando: desfazer a junção, parar e avisar.
+     Card anterior recusado: só os registros de bridge-notes voltam. Sem junção pendente: apagar esta linha.>
 
 <k>. <título do item> · requisito: <R-N ou seção do DET>[ · card: <TASK-N>, quando o lote cita mais de um card]
    - Arquivos: <criar | alterar> <caminho>
@@ -75,6 +80,13 @@ etapa e o lote. A checagem `tools-bridge\checagens\molde.py` confere o cabeçalh
 itens numerados contra o M do padrão de commit e a linha `FIM DO BILHETE`. A ponte roda essa checagem no
 `entregar` e só avisa (campo `avisos_molde`); a tool `<prefixo>checar` traz o relatório com a checagem cruzada.
 
+**O branch do bilhete:** cada card é feito no seu branch (uma cópia de trabalho do projeto dentro do git), e o
+bilhete o diz na linha `Branch: task-7-tema (sai de main)`, logo abaixo da linha Card: o número é o do card, o tema
+tem de 2 a 4 palavras, sem acento, e o branch de partida é o principal do projeto, com o nome que ele tem. A junção ao
+branch principal, depois do sim do dono em "Entregue", vai no item 1 do lote seguinte. Sem a linha Branch, o
+`molde.py` dá um aviso, que nunca impede a entrega. A regra inteira está em `knowledge-bridge\regras\trabalho.md`
+§3.1.
+
 **O card do bilhete:** todo bilhete nasce de um card do quadro do Backlog.md e o cita na
 linha `Card: TASK-7` (ou `Card: TASK-7, TASK-9`), logo abaixo da linha Fase/Lote; com mais de um card, cada item diz o
 seu (`· card: TASK-9` no título). O caminho é card → especificação → bilhete → entrega: o chat leva o card a
@@ -91,6 +103,7 @@ dá um aviso, que nunca impede a entrega; card citado que não existe no quadro 
 |---|---|
 | Cabeçalho, leitura, commit por item | Nosso método |
 | Linha Card e "card:" no item | Nosso método (o quadro faz parte do método) |
+| Linha Branch e a junção no item 1 | Nosso método (um branch por card); a ideia do branch por tarefa é do Superpowers |
 | Item 1 com os placares pendentes | Nosso método (o placar sai depois do bilhete de volta) |
 | Item no molde (arquivos, comando, saída esperada, ponto de parada) | Superpowers, D3 |
 | Escada | Ponytail, D1 |

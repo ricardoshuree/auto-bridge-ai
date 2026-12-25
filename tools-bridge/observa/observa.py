@@ -1171,10 +1171,10 @@ def recusa(hosts: list[str], cliente: str, porta: int, aceitos: set[str]) -> tup
 CABECALHOS = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
-    # A página não carrega nada de fora: só o próprio servidor.
+    # A página não carrega nada de fora: só o próprio servidor. worker-src data:: o relógio do olho da aba (um worker escrito na própria página).
     "Content-Security-Policy": (
         "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-        "connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+        "connect-src 'self'; img-src 'self' data:; worker-src data:; base-uri 'none'; form-action 'none'"
     ),
 }
 

@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.6 |
-| Data | 24/12/2026 |
+| Versão | 0.7 |
+| Data | 25/12/2026 |
 | Serve para | Qualquer projeto no Claude Desktop, com ou sem código, com ou sem conversas anteriores |
 
 **Como usar**
@@ -46,7 +46,7 @@ Proponha, para eu confirmar de uma vez: o nome do projeto; o nome da ponte ("pon
 Com código, diga também que comando roda os testes do projeto. Se não houver testes, diga que eles nascem com os primeiros trabalhos.
 
 ETAPA 4 · O que vai acontecer
-Antes de qualquer mudança, mostre três listas: o que ENTRA, o que é SUBSTITUÍDO e o que NÃO MUDA, com os nomes dos arquivos. Entra a pasta auto-bridge dentro do projeto; o CLAUDE.md e o .gitignore da raiz só ganham linhas no fim, com cópia do original guardada; um quadro de tarefas que já exista é usado onde está. O Claude Desktop ganha o registro da ponte, também com cópia guardada. Se a pasta ainda não tiver git, ele é iniciado, e no fim um commit guarda só a instalação, neste computador, sem enviar nada para a internet; se já houver git, diga em que ramo (a linha de trabalho do git) a pasta está, porque o commit fica nele. Fora dos nomes que você viu na pasta, use só o que está descrito aqui: não invente arquivos. Com código, se já houver outra ponte ou regras que se choquem com as do auto-bridge, mostre as duas e me pergunte qual vale. Avise também que trabalho ainda não guardado no git não atrapalha, salvo se estiver no CLAUDE.md ou no .gitignore: nesse caso, me dê antes a caixa para guardá-lo. Espere o meu sim.
+Antes de qualquer mudança, mostre três listas: o que ENTRA, o que é SUBSTITUÍDO e o que NÃO MUDA, com os nomes dos arquivos. Entra a pasta auto-bridge dentro do projeto; o CLAUDE.md e o .gitignore da raiz só ganham linhas no fim, com cópia do original guardada; um quadro de tarefas que já exista é usado onde está. O Claude Desktop ganha o registro da ponte, também com cópia guardada. Se a pasta ainda não tiver git, ele é iniciado, e no fim um commit guarda só a instalação, neste computador, sem enviar nada para a internet; se já houver git, diga em que branch (a linha de trabalho do git) a pasta está, porque o commit fica nele. Fora dos nomes que você viu na pasta, use só o que está descrito aqui: não invente arquivos. Com código, se já houver outra ponte ou regras que se choquem com as do auto-bridge, mostre as duas e me pergunte qual vale. Avise também que trabalho ainda não guardado no git não atrapalha, salvo se estiver no CLAUDE.md ou no .gitignore: nesse caso, me dê antes a caixa para guardá-lo. Espere o meu sim.
 
 ETAPA 5 · O comando
 Me dê esta caixa para o Windows PowerShell, com os valores entre aspas simples já preenchidos (aspas simples dentro de um valor se escrevem dobradas; aspas duplas não podem). A pasta vai sem barra no fim. Uma regra não pode conter o sinal |. Sem nenhuma regra, tire o -Regra inteiro.

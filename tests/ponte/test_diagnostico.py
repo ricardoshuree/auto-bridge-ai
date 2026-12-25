@@ -316,6 +316,7 @@ PONTE_COM_BILHETE = """# ponte
 🟪 BILHETE · Claude do chat → Claude Code
 Fase: 1 · Lote: 1
 Card: TASK-1
+Branch: task-1-primeiro-bilhete (sai de main)
 
 LEITURA
 - nada
@@ -427,24 +428,61 @@ def test_doctor_ps1_sem_erro_de_sintaxe_no_powershell_5_1():
     assert r.returncode == 0 and r.stdout.strip() == "0", r.stdout + r.stderr
 
 
-def _doctor_fora_do_path(doctor: Path, tmp_path: Path) -> list[str]:
-    """Roda uma cópia do doctor.ps1 numa pasta temporária (sem .venv nem bridge.yaml: as conferências em
-    Python ficam de fora) com o PATH sem uv e sem claude e um USERPROFILE falso cujo .local\\bin tem
-    uv.exe e claude.exe vazios (nunca executados)."""
-    pasta = tmp_path / "ab"
-    pasta.mkdir()
-    shutil.copy(doctor, pasta / "doctor.ps1")
+def _ambiente_fora_do_path(tmp_path: Path) -> dict[str, str]:
+    """O ambiente do doctor fora do PATH: o PATH sem uv e sem claude e um USERPROFILE falso cujo
+    .local\\bin tem uv.exe e claude.exe vazios (nunca executados). O perfil falso tem AppData\\Local:
+    sem ela, o Windows não acha a pasta LocalApplicationData, o PowerShell grava o cache de módulos
+    (Microsoft\\Windows\\PowerShell\\ModuleAnalysisCache) na pasta de trabalho, e a raiz da oficina
+    ganhava uma pasta Microsoft\\ (24/12/2026, 22:47)."""
     perfil = tmp_path / "perfil"
     (perfil / ".local" / "bin").mkdir(parents=True)
+    (perfil / "AppData" / "Local").mkdir(parents=True)
     for exe in ("uv.exe", "claude.exe"):
         (perfil / ".local" / "bin" / exe).write_bytes(b"")
     nomes = ("uv.exe", "uv", "claude.exe", "claude.cmd", "claude.ps1", "claude")
     path = [p for p in os.environ.get("PATH", "").split(os.pathsep)
             if p and not any((Path(p) / n).is_file() for n in nomes)]  # fmt: skip
-    env = {**os.environ, "PATH": os.pathsep.join(path), "USERPROFILE": str(perfil)}
+    return {**os.environ, "PATH": os.pathsep.join(path), "USERPROFILE": str(perfil)}
+
+
+def _doctor_fora_do_path(doctor: Path, tmp_path: Path) -> list[str]:
+    """Roda uma cópia do doctor.ps1 numa pasta temporária (sem .venv nem bridge.yaml: as conferências em
+    Python ficam de fora) no ambiente de _ambiente_fora_do_path."""
+    pasta = tmp_path / "ab"
+    pasta.mkdir()
+    shutil.copy(doctor, pasta / "doctor.ps1")
+    env = _ambiente_fora_do_path(tmp_path)
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(pasta / "doctor.ps1")],
                        capture_output=True, env=env, timeout=120, check=False)  # fmt: skip
     return r.stdout.decode("utf-8", "replace").splitlines()
+
+
+# O cache de módulos do PowerShell: para onde ele iria e a gravação forçada (sem esperar a gravação atrasada,
+# que só acontece quando o processo demora).
+FORCA_CACHE = r"""
+$a = [System.Management.Automation.PSObject].Assembly
+$f = [Reflection.BindingFlags]'NonPublic,Static'
+$t = $a.GetType('System.Management.Automation.AnalysisCacheData')
+$local = $t.GetField('cacheStoreLocation', $f).GetValue($null)
+$dados = $a.GetType('System.Management.Automation.AnalysisCache').GetField('cacheData', $f).GetValue($null)
+$t.GetMethod('Serialize', [Reflection.BindingFlags]'NonPublic,Instance').Invoke($dados, @($local)) | Out-Null
+'LOCAL=' + $local
+"""
+
+
+@pytest.mark.skipif(shutil.which("powershell") is None, reason="Windows PowerShell 5.1 não encontrado")
+def test_powershell_do_doctor_fora_do_path_nao_grava_o_cache_de_modulos_na_pasta_de_trabalho(tmp_path):
+    """Falhava antes: com o USERPROFILE falso sem AppData\\Local, o cache ia para
+    Microsoft\\Windows\\PowerShell\\ModuleAnalysisCache na pasta de trabalho (no pytest, a raiz da oficina)."""
+    env = _ambiente_fora_do_path(tmp_path)
+    trabalho = tmp_path / "trabalho"
+    trabalho.mkdir()
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", FORCA_CACHE], cwd=trabalho, capture_output=True,
+                       text=True, timeout=120, check=False, env=env)  # fmt: skip
+    local = next((x[6:] for x in r.stdout.splitlines() if x.startswith("LOCAL=")), "")
+    assert list(trabalho.iterdir()) == [], (r.stdout + r.stderr, [str(p) for p in trabalho.iterdir()])
+    assert Path(local).is_absolute() and Path(local).is_relative_to(tmp_path / "perfil"), r.stdout + r.stderr
+    assert Path(local).is_file(), local
 
 
 @pytest.mark.skipif(shutil.which("powershell") is None, reason="Windows PowerShell 5.1 não encontrado")
@@ -551,7 +589,7 @@ def test_quadro_sem_configuracao_e_aviso(projeto):
 
 def test_checagens_com_card_que_nao_existe_no_quadro_e_aviso(projeto):
     """O doctor passa o quadro de kanban.pasta para a cruzada."""
-    _crlf(projeto / "bridge-notes" / "ponte.md", PONTE_COM_BILHETE.replace("Card: TASK-1", "Card: TASK-99"))
+    _crlf(projeto / "bridge-notes" / "ponte.md", PONTE_COM_BILHETE.replace("Card: TASK-1", "Card: TASK-99").replace("task-1-", "task-99-"))
     [c] = _checagens(projeto)
     assert c.nivel == AVISO and "molde 0 · cruzada 1" in c.texto
 

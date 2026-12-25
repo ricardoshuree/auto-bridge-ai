@@ -180,7 +180,10 @@ def test_bilhete_de_exemplo_do_docs02_sem_achado_no_molde_nem_na_cruzada():
     blocos = re.findall(r"(?s)```markdown\r?\n(.*?FIM DO BILHETE)", guia)
     assert len(blocos) == 1
     bilhete, achados = molde.conferir_texto(blocos[0])
+    # o exemplo tem a linha Branch (sai de main; o guia diz como trocar pelo branch principal do projeto):
+    # nenhum achado, nem aviso
     assert bilhete.ida and achados == [], [str(a) for a in achados]
+    assert "Branch: task-1-primeiro-bilhete (sai de main)" in blocos[0]
     assert len(molde.itens(bilhete)) == 1 and molde.m_do_padrao(bilhete)[0] == 1
     r = cruzada.conferir_texto(blocos[0], RAIZ)
     assert r["achados"] == [], [str(a) for a in r["achados"]]
@@ -193,8 +196,10 @@ def test_bilhete_de_exemplo_do_docs02_sem_achado_no_molde_nem_na_cruzada():
 
 def _com_card(linha_card: str | None, item_extra: str = "") -> str:
     """O bilhete da amostra da Fase 22 · Lote 1 com a linha Card (ou sem ela) e, se pedido, um texto a mais
-    no título do item 1."""
+    no título do item 1. A linha Branch vai sempre, com o número do TASK-7 (sem card citado, o número dela
+    não é conferido)."""
     linhas = list(_do_chat("Fase 22", "1").linhas)
+    linhas.insert(2, "Branch: task-7-tela-de-login (sai de main)")
     if linha_card is not None:
         linhas.insert(2, linha_card)
     if item_extra:

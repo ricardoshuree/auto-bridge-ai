@@ -41,8 +41,8 @@
 # -Regra '<regra 1>|<regra 2>' [-ComCodigo] [-Testes '<comando de testes>']. Sem -Projeto, faz o que
 # está acima. Ordem: confere os valores; confere a pasta (com código e sem -ComCodigo: recusa antes de
 # gravar, com os arquivos que provam; a varredura que chega a 20.000 itens sem achar código também
-# recusa, salvo com -ComCodigo); com -ComCodigo, o git do projeto: instala no ramo em
-# que a pasta está, sem trocar de ramo; trabalho por guardar vira aviso; para antes de gravar se o
+# recusa, salvo com -ComCodigo); com -ComCodigo, o git do projeto: instala no branch em
+# que a pasta está, sem trocar de branch; trabalho por guardar vira aviso; para antes de gravar se o
 # CLAUDE.md ou o .gitignore da raiz têm mudanças por guardar (as linhas que a própria instalação
 # acrescentou numa rodada interrompida não contam) ou com merge, rebase ou cherry-pick pela metade;
 # sem -ComCodigo, numa pasta que já tem git, o CLAUDE.md e o .gitignore por guardar também param;
@@ -582,7 +582,7 @@ function Test-SoLinhasDaInstalacao([string]$Pasta, [string]$Arquivo) {
 }
 
 function Get-EstadoGit([string]$Pasta) {
-    # Só lê. O ramo (ou o commit, com o HEAD solto), o trabalho por guardar fora da instalação e o
+    # Só lê. O branch (ou o commit, com o HEAD solto), o trabalho por guardar fora da instalação e o
     # que impede a instalação de gravar: mudança por guardar no CLAUDE.md ou no .gitignore da raiz
     # que não é da instalação, e merge, rebase ou cherry-pick pela metade.
     $estado = [pscustomobject]@{ Ramo = $null; Solto = $null; Pendentes = @(); Bloqueios = @() }
@@ -741,10 +741,10 @@ function Get-LinhaDeErro($Resultado) {
 function Confirm-GitDoProjeto([string]$Proj, [switch]$SoArquivos) {
     # Com -ComCodigo, antes de gravar: $script:GitLiberado = $false (com o passo 'git' em falta) se
     # algo impede (as linhas da saída saem pelo pipeline; por isso o resultado vai na variável); senão
-    # guarda o ramo para o passo do git e avisa o trabalho por guardar. Pasta sem git: segue (o git
+    # guarda o branch para o passo do git e avisa o trabalho por guardar. Pasta sem git: segue (o git
     # init vem no passo do git). -SoArquivos (sem -ComCodigo, numa pasta que já tem git): só o
     # CLAUDE.md e o .gitignore da raiz com mudança por guardar impedem, porque iriam junto no commit
-    # da instalação; nada de ramo nem de aviso.
+    # da instalação; nada de branch nem de aviso.
     $script:GitLiberado = $true
     if (-not (Get-GitTopo $Proj)) { return }
     $e = Get-EstadoGit $Proj
@@ -755,10 +755,10 @@ function Confirm-GitDoProjeto([string]$Proj, [switch]$SoArquivos) {
         return
     }
     if ($SoArquivos) { return }
-    if ($e.Ramo) { $script:RamoDoProjeto = "no ramo $($e.Ramo) (a instalação fica nele; nenhum ramo é trocado)" }
+    if ($e.Ramo) { $script:RamoDoProjeto = "no branch $($e.Ramo) (a instalação fica nele; nenhum branch é trocado)" }
     elseif ($e.Solto) {
-        $script:RamoDoProjeto = "fora de um ramo (HEAD solto no commit $($e.Solto))"
-        Add-Aviso "o git está fora de um ramo (HEAD solto no commit $($e.Solto)): o commit da instalação fica fora de qualquer ramo" 'para guardá-lo num ramo, depois da instalação: git switch -c <nome do ramo>'
+        $script:RamoDoProjeto = "fora de um branch (HEAD solto no commit $($e.Solto))"
+        Add-Aviso "o git está fora de um branch (HEAD solto no commit $($e.Solto)): o commit da instalação fica fora de qualquer branch" 'para guardá-lo num branch, depois da instalação: git switch -c <nome do branch>'
     }
     if (@($e.Pendentes).Count -gt 0) {
         Add-Aviso "trabalho por guardar no git ($(@($e.Pendentes).Count)): $(Get-ListaCurta $e.Pendentes); fica fora do commit da instalação, que leva só auto-bridge, CLAUDE.md e .gitignore" 'nada a fazer agora; guarde o seu trabalho quando quiser, como sempre'
@@ -1001,7 +1001,7 @@ function Invoke-InstalacaoProjeto($V) {
         else {
             $r = Invoke-ProjetoCommit $proj
             $ramo = Get-PrimeiraLinha (& git -C $proj symbolic-ref --short -q HEAD 2>$null)
-            $noRamo = if ($ramo) { " · no ramo $ramo" } else { '' }
+            $noRamo = if ($ramo) { " · no branch $ramo" } else { '' }
             if ($r.Codigo -eq 0) { Add-Passo 'commit' 'o commit da instalação' 'feito' "auto-bridge, CLAUDE.md e .gitignore ($MensagemCommit)$noRamo" }
             else { Write-Linhas $r; Add-Passo 'commit' 'o commit da instalação' 'falta' (Get-LinhaDeErro $r) "rode à mão, na pasta do projeto: git add -A -- auto-bridge CLAUDE.md .gitignore ; git commit -m `"$MensagemCommit`"" }
         }

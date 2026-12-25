@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.4 |
+| Versão | 0.5 |
 | Data | 24/12/2026 |
 | Fonte | `knowledge-bridge\principios\principios.md` |
 | Escopo | Genérico. O detalhe dos indicadores O0 a O6 (escopo, cuidados, o que fica de fora) está em `knowledge-bridge\observabilidade\indicadores.md`. |
@@ -35,7 +35,7 @@ O O6 de uma onda alimenta o O0 e o O2 da seguinte: o teto de custo do próximo l
 |---|---|---|---|
 | Portão 1 | Especificar → Desenhar o lote | O DET (ou a ficha curta, na trilha curta) | Nenhum bilhete é escrito |
 | Portão 2 | Desenhar o lote → Executar | O bilhete, mostrado no bloco 🟪 | Nada é entregue pela ponte |
-| Portão 3 | Revisar → Fechar | A entrega revisada; o cartão vai para Entregue | O lote fica em teste |
+| Portão 3 | Revisar → Fechar | A entrega revisada; o cartão vai para Entregue, e o branch do card pode ser juntado ao principal | O lote fica em teste; o branch principal fica como estava |
 
 Os três portões valem sempre, nas duas trilhas.
 
@@ -46,15 +46,20 @@ bilhete cita o seu card (linha `Card: TASK-N`), e o card anda pelas colunas assi
 
 | Coluna | Etapa do ciclo | Quem move | Quando |
 |---|---|---|---|
-| A fazer | 0 · Entrada | O chat ou o dono, ao criar o card | Card novo |
+| A fazer | 0 · Entrada | O chat ou o dono, ao criar o card; o chat, no card recusado | Card novo; card recusado volta, com o motivo escrito no card |
 | Especificar | 1 · Especificar | O chat, sem lote rodando (só a linha do status do card, com backup) | Ao começar a especificação |
-| Em execução | 3 · Executar | O Claude Code, pelo comando do Backlog.md | No primeiro commit do lote |
+| Em execução | 3 · Executar | O Claude Code, pelo comando do Backlog.md | No primeiro commit do lote, já no branch do card (com junção no item 1, no commit dos pendentes, que a junção leva) |
 | Em teste | 4 e 5 · Bilhete de volta e revisar | O Claude Code, pelo comando do Backlog.md | No último commit do lote; depois, revisão do chat e teste do dono |
-| Entregue | Portão 3 | O chat, só com o sim do dono | Entrega aprovada |
+| Entregue | Portão 3 | O chat, só com o sim do dono | Entrega aprovada; a junção do branch ao principal é o item 1 do lote seguinte |
 
 Num quadro que já tinha as suas colunas, o nome de cada uma está em `kanban.etapas` do `bridge.yaml`. O chat abre
 cada resposta dizendo a etapa em que está (ex.: "Etapa: Especificar · TASK-7"). Os testes automáticos aparecem no
 card pela aba Backlog do observa; "Em teste" é a revisão do chat e o teste do dono.
+
+**Um branch por card.** Cada card é feito no seu branch (uma cópia de trabalho do projeto dentro do git), dito no
+bilhete na linha `Branch: task-N-tema (sai de <branch>)`; um card aberto por vez. Com o sim do Portão 3, o Claude
+Code junta o branch ao principal, com os testes de novo; com conflito ou teste falhando, desfaz, para e avisa. Card
+recusado: só os registros voltam. A regra inteira está em `knowledge-bridge\regras\trabalho.md` §3.1.
 
 ---
 

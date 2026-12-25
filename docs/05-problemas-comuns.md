@@ -21,6 +21,7 @@ prefixo das tools do projeto.
 | O doctor mostra `❌ bridge.yaml: custo.parada_lote_usd inválido …` | A linha da parada automática foi escrita à mão com texto, booleano, zero, negativo ou infinito. O lote seguiria sem parada automática, com um aviso | Troque no `bridge.yaml` por um número em dólares maior que zero (ex.: 12) ou `null` para desligar. Enquanto o valor for inválido, a aba Configurações mostra o erro e não salva. |
 | O doctor mostra `⚠️ bridge.yaml: custo.parada_lote_usd (…) menor ou igual ao aviso` | A parada está igual ou abaixo do aviso: o lote para antes de o painel avisar | Se é o que você quer, deixe. Senão, suba a parada acima do aviso (ou baixe o aviso) na aba Configurações. |
 | O doctor mostra `⚠️ bridge.yaml: custo.freio_lote_usd: … não tem efeito: o campo foi aposentado` | Uma cópia antiga ainda tem a linha do freio automático, que saiu do método; ela não para nada | Guia 04, bloco "Uma cópia antiga com `custo.freio_lote_usd`". |
+| O bilhete de volta diz que **a junção parou**: o item 1 está `BLOCKED`, com "conflito em …" ou "teste falhando: …" | Ao juntar o branch do card aprovado ao branch principal, o git achou a mesma parte mudada nos dois (conflito), ou um teste falhou com os dois juntos. O Claude Code desfez a junção: o branch principal está como antes, o branch do card está intacto, e nada se perdeu | Nada a desfazer à mão. Leia no bilhete de volta os arquivos em conflito ou o teste que falhou e peça ao chat um lote de correção no branch do card (bloco "A junção parou"; só pessoa, no chat). Nunca junte à mão. |
 | O lote parou esperando você (bilhete parcial: "esperando …") | O bilhete pediu uma decisão ou uma rodada real do dono | Responda no chat; o chat continua a **mesma** sessão com `<prefixo>responder`. |
 | O iniciar ou o `registrar.py` recusa: servidor ou prefixo já usados; ou o doctor mostra `❌ colisão` | Dois projetos com o mesmo `mcp.servidor` (colisão no Claude Desktop) ou o mesmo `mcp.prefixo_tools` (o chat confundiria as tools) | Antes do primeiro bilhete: veja o bloco "Trocar o servidor ou o prefixo". O nome do modelo (`ponte-auto-bridge-ai`, `ponte_abai_`, os do bridge.yaml dele) o iniciar já recusa. |
 | `⚠️ porta_observa (ou porta_reservada) … ocupada por <processo>` no doctor, ou `ERRO  porta … ocupada por …` no `start.ps1` | Outro programa, ou o observa de outro projeto, usa a porta (o `start.ps1` nunca encerra nada que não seja o observa deste projeto; com o observa deste projeto no ar, o doctor mostra ✅) | Troque `execucao.porta_observa` no `bridge.yaml` da cópia (uma porta por projeto, ex.: 8702) e rode `powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1` de novo; ou feche você mesmo o programa citado (pessoa). |
@@ -29,8 +30,8 @@ prefixo das tools do projeto.
 | O `install.ps1 -Projeto` termina com `❌ a pasta do projeto: falta · pasta com código (…): projeto com código só instala com -ComCodigo` | A pasta já tem código (dependências, fontes ou commits com eles) e a caixa veio sem `-ComCodigo`: o caso é o roteiro B, que o chat combina antes (etapa 4 do prompt). Nada foi gravado | Volte ao chat; com o seu sim na etapa 4, ele põe `-ComCodigo` (e `-Testes`, se houver testes) na caixa da etapa 5 (pessoa, no chat). |
 | `❌ a pasta do projeto: falta · a pasta tem mais de 20000 itens, e a procura por código parou antes de ver tudo` | A procura por código chegou ao limite sem achar nenhum: sem ver a pasta inteira, não dá para dizer que ela não tem código. Nada foi gravado | Confira se `$projeto` é mesmo a pasta do projeto (e não uma pasta de cima, como a do usuário). Se for, e tiver código, volte ao chat para combinar o roteiro B (pessoa). |
 | `❌ o repositório git do projeto: falta · o CLAUDE.md (ou o .gitignore) da raiz tem mudanças por guardar` | Com `-ComCodigo`, o commit da instalação leva o `CLAUDE.md` e o `.gitignore`: uma mudança sua neles, ainda sem commit, iria junto. Nada foi gravado. As linhas que a própria instalação acrescentou numa rodada interrompida não contam | Guarde a mudança num commit seu (`git add CLAUDE.md ; git commit -m "..."`) ou desfaça; depois cole a caixa de novo (pessoa ou Claude Code). |
-| `❌ o repositório git do projeto: falta · há um merge (rebase, cherry-pick) pela metade no git` | Uma junção de ramos, um rebase ou um cherry-pick começou e não terminou (talvez com conflito). Nada foi gravado | Termine (`git merge --continue`, `git rebase --continue`, `git cherry-pick --continue`) ou desfaça (`--abort`); depois cole a caixa de novo (pessoa ou Claude Code). |
-| `⚠️ trabalho por guardar no git (N): …` no `install.ps1 -Projeto` | Há arquivos mudados ou novos fora da instalação | Nada a fazer: eles ficam fora do commit da instalação, como estavam. A instalação fica no ramo em que a pasta está e nunca troca de ramo. |
+| `❌ o repositório git do projeto: falta · há um merge (rebase, cherry-pick) pela metade no git` | Uma junção de branches, um rebase ou um cherry-pick começou e não terminou (talvez com conflito). Nada foi gravado | Termine (`git merge --continue`, `git rebase --continue`, `git cherry-pick --continue`) ou desfaça (`--abort`); depois cole a caixa de novo (pessoa ou Claude Code). |
+| `⚠️ trabalho por guardar no git (N): …` no `install.ps1 -Projeto` | Há arquivos mudados ou novos fora da instalação | Nada a fazer: eles ficam fora do commit da instalação, como estavam. A instalação fica no branch em que a pasta está e nunca troca de branch. |
 | `❌ o commit da instalação: falta` com uma saída do projeto (lint, formatador) logo acima | Um gancho do git do projeto (`pre-commit`) recusou o commit. A instalação nunca pula o gancho | Leia a saída do gancho; ajuste o que ele pede (ou peça ao chat) e cole a caixa de novo: o resto não é refeito (pessoa ou Claude Code). |
 | Conferir instalação (aba Configurações) diz **Não deu para conferir** | O doctor não respondeu em 90 s, a saída veio sem a linha `Resumo:`, ou outra conferência estava em curso | Espere a outra terminar e clique de novo; se repetir, rode no terminal, na pasta `auto-bridge`: `powershell -NoProfile -ExecutionPolicy Bypass -File .\doctor.ps1` (pessoa ou Claude Code). |
 | Qualquer ❌ ou ⚠️ do doctor ou do `install.ps1` | Varia: cada linha traz embaixo (`→ …`) o comando ou a ação | Tabelas do guia 01 ("O que fazer com cada ❌ e ⚠️"). |
@@ -53,6 +54,18 @@ Select-String -Path (Join-Path $projeto 'auto-bridge\bridge-notes\andamento.md')
 
 ```text
 A execução parou (PAROU). Entregue pela ponte um pedido para continuar o mesmo lote a partir do primeiro item sem [x] do andamento.md, partindo do git status.
+```
+
+## A junção parou
+
+- **Quem faz:** a mensagem no chat, **só pessoa**. **Onde:** chat.
+
+O que você vê: no bilhete de volta, o item 1 com `BLOCKED` e a linha `Branch: … · junção: parou: …`, com os arquivos
+em conflito ou o nome do teste que falhou. O card continua aprovado, o trabalho dele continua no branch do card, e o
+branch principal está igual ao de antes da tentativa. Daí, no chat:
+
+```text
+A junção do branch do card parou. Leia o bilhete de volta, explique em linguagem simples o conflito ou o teste que falhou e proponha um lote de correção no branch do card; depois dele, a junção de novo.
 ```
 
 ## Trocar o servidor ou o prefixo

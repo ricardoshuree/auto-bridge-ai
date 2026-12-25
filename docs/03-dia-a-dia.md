@@ -30,7 +30,7 @@ O ciclo tem 7 fases e **3 portões**; nos portões, só o dono decide (`knowledg
 | Executar | Claude Code | O chat entrega pela `<prefixo>entregar`; o Claude Code faz os itens, com commit e push por item, e marca cada um no `andamento.md`. |
 | Bilhete de volta | Claude Code | Gravado no fim do `ponte.md`; ao terminar a execução, a ponte grava o placar. |
 | Revisar | Chat | O chat lê o bilhete de volta (`<prefixo>bilhete`), o placar (`<prefixo>placar`) e o repositório, e mostra a revisão. |
-| **Portão 3** | Dono | Você aprova a entrega revisada. Sem o sim, o lote fica em teste. |
+| **Portão 3** | Dono | Você aprova a entrega revisada. Sem o sim, o lote fica em teste. Com o sim, o trabalho do card entra no branch principal no lote seguinte (abaixo). |
 
 **O card no quadro.** Todo pedido vira um card do quadro do Backlog.md, e o caminho é sempre card → especificação →
 bilhete → entrega. O bilhete cita o seu card na linha `Card: TASK-N`. O card anda pelas colunas assim: **A fazer**
@@ -39,6 +39,15 @@ primeiro commit do lote) → **Em teste** (o Claude Code, no último commit; aqu
 → **Entregue** (o chat, só com o seu sim). O chat abre cada resposta dizendo a etapa (ex.: `Etapa: Especificar ·
 TASK-7`). Num quadro que já tinha as suas colunas, os nomes estão em `kanban.etapas` do `bridge.yaml`. Bilhete sem a
 linha `Card` ou com um card que não existe no quadro: as checagens avisam, sem impedir a entrega.
+
+**O branch do card.** Um branch é uma cópia de trabalho do projeto dentro do git: o que se grava nele não muda o
+branch principal (o `main`, na maioria dos projetos) até alguém juntar os dois. Cada card é feito no seu branch, que o
+bilhete diz na linha `Branch: task-N-tema (sai de main)`. Enquanto o card não é aprovado, o branch principal fica
+como estava. Com o seu sim em "Entregue", o Claude Code junta o branch do card ao principal no item 1 do lote seguinte
+(sem lote à vista, o chat manda um bilhete curto só para isso), rodando os testes de novo antes de gravar. Se der
+conflito ou um teste falhar, ele desfaz a junção, para e avisa (guia 05). Um card aberto por vez: o próximo só começa
+depois de o anterior ser juntado ou recusado. Card recusado: o código fica no branch dele, e só os registros do método
+voltam ao principal. A regra inteira está em `knowledge-bridge\regras\trabalho.md`, seção 3.1.
 
 Mensagens prontas para colar no chat, nesta ordem (uma por momento):
 
@@ -99,8 +108,9 @@ faixa medida e, por agente, o que está fazendo, a última fala e o passo a pass
 os 3 portões), **Trilha** (as execuções, as durações medidas e a projeção), **Placar** (o placar de cada lote, com o custo de cada item e o do fechamento), **Backlog** (o quadro do
 projeto, só leitura) e **Configurações** (o aviso de custo por lote, o único valor que a página grava). Na
 entrega de um bilhete, a ponte já roda o `start.ps1` sozinha e abre a aba Ao vivo; se a página já está aberta, não
-abre outra: a aba se destaca (título com o item em curso, ícone com a cor do estado e, se você permitir no botão
-**Avisar neste navegador**, uma notificação quando o lote espera você, para ou termina).
+abre outra: a aba se destaca (título com o item em curso; no ícone, um olho que pisca e olha para os lados, na cor
+do estado; e, se você permitir no botão **Avisar neste navegador**, uma notificação quando o lote espera você, para
+ou termina).
 
 **De onde vem `$projeto`:** é a pasta do projeto, definida no bloco do guia 02, passo 1. Num terminal novo, cole
 aquele bloco antes; ou troque `(Join-Path $projeto 'auto-bridge')` pelo caminho da cópia (ex.:
@@ -274,7 +284,7 @@ A conversa ficou longa: escreva o handoff para um chat novo, no modelo de handof
   (lição L-07). Antes de qualquer reinício, confira as pontes de todos os projetos (guia 02, passo 8a).
 - **Não gravar no repositório do projeto**: nem você, nem o chat. Um de cada vez: enquanto o Claude Code trabalha, o
   chat só lê (`knowledge-bridge\regras\trabalho.md`, seção 3).
-- **Não trabalhar na mesma branch em outra máquina.** Uma máquina por vez; a outra faz `git pull` antes de começar.
+- **Não trabalhar no mesmo branch em outra máquina.** Uma máquina por vez; a outra faz `git pull` antes de começar.
 - **Não entregar outro bilhete** no mesmo projeto: a ponte recusa enquanto houver um rodando.
 - Para interromper de propósito, peça ao chat a `<prefixo>parar`: ela devolve o último item feito e o primeiro sem
   `[x]`.

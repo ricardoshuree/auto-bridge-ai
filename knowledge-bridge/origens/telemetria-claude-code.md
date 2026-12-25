@@ -5,7 +5,7 @@
 | Versão | 0.1 |
 | Data | 21/12/2026 |
 | Documentação | https://code.claude.com/docs/en/agent-sdk/observability · https://code.claude.com/docs/en/monitoring-usage · https://code.claude.com/docs/en/worktrees |
-| Versão fixada | links da documentação conforme lidos no benchmark de 20 e 21/12/2026 (documentação viva, sem versão) |
+| Versão fixada | links da documentação consultada em 21/12/2026 (documentação viva, sem versão) |
 
 ## O que é
 

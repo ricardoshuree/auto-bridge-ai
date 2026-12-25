@@ -118,7 +118,7 @@ def test_com_codigo_instala_no_ramo_atual_sem_tocar_no_que_ja_existia(tmp_path, 
     assert _git(p, git_global, "branch", "--show-current").strip() == "trabalho/cupom"
     assert sorted(_git(p, git_global, "branch", "--format=%(refname:short)").split()) == ["main", "trabalho/cupom"]
     d = _json(p)
-    assert "no ramo trabalho/cupom" in d["passos"][3]["detalhe"] and "no ramo trabalho/cupom" in d["passos"][-1]["detalhe"]
+    assert "no branch trabalho/cupom" in d["passos"][3]["detalhe"] and "no branch trabalho/cupom" in d["passos"][-1]["detalhe"]
     assert d["passos"][1]["detalhe"].startswith("com código (")
     # o trabalho por guardar: aviso com a lista, fora do commit, ainda por guardar
     aviso = next(x for x in r["linhas"] if x.startswith(AVISO + " trabalho por guardar"))
@@ -341,7 +341,7 @@ def test_worktree_com_git_em_arquivo_instala_no_ramo_dele(tmp_path, git_global):
     assert (wt / ".git").is_file()
     r = rodar(wt, git_global, valores=_valores(wt))
     assert r["ultima"] == "INSTALAÇÃO PRONTA", r["saida"]
-    assert "no ramo trabalho/cupom" in _json(wt)["passos"][3]["detalhe"]
+    assert "no branch trabalho/cupom" in _json(wt)["passos"][3]["detalhe"]
     assert _commits(wt, git_global)[0] == "auto-bridge: instalação do método"
     assert _git(base, git_global, "branch", "--show-current").strip() == "main"
 

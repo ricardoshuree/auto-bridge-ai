@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.7 |
+| Versão | 0.8 |
 | Data | 24/12/2026 |
 | Fonte | `knowledge-bridge\principios\principios.md`; método de parceria do projeto de origem (seções 1 e 3.3) |
 | Origem | Nosso método, salvo onde indicado |
@@ -39,14 +39,14 @@ segue com o que não depende dele.
 
 ## 3. Git é do Claude Code
 
-- O Claude Code faz **commit e push a cada item** do lote, com a mensagem no padrão
+- O Claude Code faz **commit e push a cada item** do lote, no branch do card (abaixo), com a mensagem no padrão
   `<Fase F ou Onda N> · Lote L · item k/M: <resumo>` (ex.: `Fase 1 · Lote 2 · item 3/6: modelos`).
 - No começo do lote, o Claude Code lista os itens no `andamento.md`; a cada item terminado, marca `- [x]` com hora e
   testes. Se a sessão cair, a próxima continua do primeiro item sem `[x]`.
 - O chat **não faz commit**: o que ele gravar sobe no commit seguinte do Claude Code, citado no bilhete.
 - **Um de cada vez no repositório:** enquanto o Claude Code trabalha, o chat só lê. Ninguém grava no repositório com
   uma execução em curso.
-- **Uma máquina por vez** na branch principal; a outra faz `git pull` antes de começar.
+- **Uma máquina por vez** no mesmo branch; a outra faz `git pull` antes de começar.
 - **Placares pendentes no item 1:** o executor grava o placar do lote (`bridge-notes\placares\<id>.json`, versionado)
   depois do bilhete de volta, quando o Claude Code já terminou e não pode mais fazer o commit. Por isso o **item 1 de
   todo lote** faz o commit dos placares que ficaram fora do git; sem placar pendente, o bilhete de volta diz isso.
@@ -58,7 +58,58 @@ segue com o que não depende dele.
   "Especificar" e, com o sim do dono, para "Entregue", sem lote rodando: só a linha do status do card, com backup.
   O chat abre cada resposta dizendo a etapa em que está.
 
-- **Origem:** nosso método (o placar versionado, o item 1 e o card no bilhete).
+### 3.1 Um branch por card
+
+Um **branch** é uma cópia de trabalho do projeto dentro do git: o que se grava nele não muda o branch principal até
+alguém juntar os dois. No método, **cada card tem o seu branch**, e o branch principal só recebe o trabalho de um card
+depois do sim do dono em "Entregue".
+
+- **O nome:** `task-N-tema`, com o número do card e um tema de 2 a 4 palavras, em minúsculas, sem acento e sem
+  espaço, separadas por hífen (ex.: `task-26-olho-animado`).
+- **A linha do bilhete:** logo abaixo da linha `Card`, o bilhete diz `Branch: task-N-tema (sai de <branch>)`. O
+  branch de partida é o principal do projeto, com o nome que ele tem (`main`, `master` ou outro: vale o que o bilhete
+  diz, nunca um nome suposto); num projeto que já estava em andamento, aquele em que a instalação ficou.
+- **No começo do lote:** o Claude Code confere o branch em que está (`git branch --show-current`). Primeiro lote do
+  card: sai do branch de partida com `git switch -c task-N-tema` e envia com `git push -u origin task-N-tema`. Lote
+  seguinte do mesmo card: `git switch task-N-tema`. Um card pode levar mais de um lote no mesmo branch. Todos os
+  commits e pushes do lote vão para o branch do card. O que está sem commit (o placar pendente, o card, o bilhete e
+  o andamento do lote) vai junto para o branch novo no `git switch -c` e entra no commit do item 1.
+- **Um card aberto por vez:** o próximo card só começa depois de o anterior ser juntado ou recusado. Os bilhetes, o
+  andamento e os placares também estão no git: dois branches abertos mudariam o fim do mesmo `ponte.md`, e toda junção
+  daria conflito.
+- **Quem junta:** o Claude Code, porque o git é dele. O chat e o dono nunca juntam à mão.
+- **Quando juntar:** o sim do dono em "Entregue" autoriza; sem o sim, o branch principal fica como estava. Depois do
+  sim, a junção é o **item 1 do lote seguinte**, antes de qualquer outra coisa. Sem lote à vista, o chat manda um
+  bilhete curto, só para juntar.
+- **Como juntar**, nesta ordem:
+  1. No branch do card, gravar os pendentes (placar, card em "Entregue", textos do chat e o andamento do lote novo)
+     num commit, com push. O card do bilhete novo vai neste commit para "Em execução": é o primeiro commit do lote,
+     e o card chega ao branch novo pela junção. Arquivos fora do git (o estado e o custo da execução, em
+     `bridge-notes\execucoes\`) não entram e atravessam a troca de branch sem mudar.
+  2. Voltar ao branch de partida (`git switch <branch>`), trazer o que houver no remoto (`git pull`, se o projeto tem
+     remoto) e anotar onde ele está (`git rev-parse HEAD`).
+  3. Juntar sem gravar: `git merge --no-ff --no-commit task-N-tema`.
+  4. Rodar os testes do projeto (o comando do `bridge.yaml`), com a junção ainda sem gravar.
+  5. Tudo certo: gravar o commit de junção (`git commit`, com a mensagem do item) e enviar (`git push`). Daí o lote
+     segue: o branch do card do bilhete sai do branch de partida, já com a junção. O `[x]` do item 1 no
+     `andamento.md` vai num commit à parte, já no branch novo: o commit de junção leva só o que veio do branch do
+     card.
+  6. **Conflito ou teste falhando:** desfazer a junção (`git merge --abort`), conferir que o branch de partida voltou
+     ao que era (o mesmo `git rev-parse HEAD` do passo 2, `git status` sem mudança), **parar e avisar** no bilhete de
+     volta parcial, com o item `BLOCKED`, os arquivos em conflito ou o teste que falhou. Nada se resolve sem o chat;
+     nenhum teste muda para passar. A correção vem num lote do mesmo card, no branch dele: com conflito, esse lote
+     começa trazendo o branch de partida para o branch do card (`git merge <branch>`) e resolve o conflito ali; depois,
+     a junção de novo, do passo 1.
+  7. O branch do card **não se apaga**, nem nesta máquina nem no GitHub.
+- **Card recusado:** o card volta para a coluna "A fazer" (o nome vem de `kanban.etapas.a_fazer` do `bridge.yaml`),
+  com o motivo escrito no card; quem move é o chat, como nas outras colunas dele. O código fica no branch dele, que
+  não se apaga e não se junta. Só os registros voltam ao branch de partida, também no item 1 do lote seguinte:
+  primeiro, os pendentes gravados no branch do card (como no passo 1 da junção); depois, no branch de partida,
+  `git checkout task-N-tema -- <pasta bridge-notes>` (no modelo, `bridge-notes`; num projeto,
+  `auto-bridge/bridge-notes`), um commit e push. Nenhum outro arquivo do branch volta.
+
+- **Origem:** nosso método (o placar versionado, o item 1, o card no bilhete e o branch por card); a ideia de um
+  branch por tarefa é do Superpowers, sem o pedido de junção (PR).
 
 ## 4. Conduta antes de executar
 

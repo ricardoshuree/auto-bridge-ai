@@ -660,6 +660,7 @@ def test_a_caixa_copiar_do_guia_e_igual_ao_bloco_do_prompt():
 
 
 ENDERECO_PUBLICO = "https://github.com/ricardoshuree/auto-bridge-ai.git"
+PREFIXO_GITHUB = "'https://github.com/'"  # só no script do fim: monta, na página pública, o link do texto no GitHub
 
 
 def test_todo_link_do_guia_abre_um_arquivo_que_existe_e_nada_vem_da_internet(copia_instalada):
@@ -667,7 +668,9 @@ def test_todo_link_do_guia_abre_um_arquivo_que_existe_e_nada_vem_da_internet(cop
     # O endereço público do modelo aparece só como texto do comando da etapa 5 (de onde o install baixa),
     # nunca como link nem como algo que a página carrega.
     assert not re.search(r"(?:href|src)=[\"']?https?:", pagina, re.IGNORECASE)
-    sem_origem = pagina.replace(ENDERECO_PUBLICO, "")
+    script = re.search(r"(?s)<script>(.*?)</script>", pagina).group(1)
+    assert pagina.count(PREFIXO_GITHUB) == script.count(PREFIXO_GITHUB) == 1
+    sem_origem = pagina.replace(ENDERECO_PUBLICO, "").replace(PREFIXO_GITHUB, "")
     assert not re.search(r"https?://|//[a-z0-9.-]+\.[a-z]{2,}/", sem_origem, re.IGNORECASE), "endereço da internet no guia"
     assert not re.search(r"(?i)@import|<link\b|<script\b[^>]*\bsrc=|<img\b|<iframe\b", pagina)
     ids = set(re.findall(r'\bid="([^"]+)"', pagina))
@@ -688,7 +691,9 @@ const els = { cp: el(), tx: el(), msg: el(), rt: el(), rd: el(), rp: el() };
 const vals = { cod: 'n', con: 's', maq: 'n' };
 els.dec = { elements: { cod: { get value() { return vals.cod } }, con: { get value() { return vals.con } },
                         maq: { get value() { return vals.maq } } } };
-global.document = { getElementById: i => els[i], createElement: () => ({ textContent: '' }), createRange: () => ({ selectNodeContents() {} }) };
+global.document = { getElementById: i => els[i], createElement: () => ({ textContent: '' }), createRange: () => ({ selectNodeContents() {} }),
+                    querySelectorAll: () => [] };
+global.location = { hostname: '', pathname: '/C:/guia/docs/instalacao/guia-ilustrado.html', href: 'file:///C:/guia/docs/instalacao/guia-ilustrado.html' };
 global.getSelection = () => ({ removeAllRanges() {}, addRange() {} });
 (0, eval)(src);
 const saida = [];
@@ -720,6 +725,72 @@ def test_as_tres_perguntas_do_guia_levam_ao_roteiro_certo_nas_quatro_combinacoes
         assert any(("Nada a instalar" in x) == (c["maq"] == "s") for x in c["rp"][-1:]), c
         textos.add((c["cod"], c["con"], c["rd"]))
     assert len({t[2] for t in textos}) == 4  # um texto para cada combinação de código e conversas
+
+
+JS_DOS_LINKS = r"""
+const entrada = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+function el() { return { textContent: '', innerHTML: '', replaceChildren() {} } }
+const els = { cp: el(), tx: el(), msg: el(), rt: el(), rd: el(), rp: el() };
+els.dec = { elements: { cod: { value: 'n' }, con: { value: 's' }, maq: { value: 'n' } } };
+const links = entrada.hrefs.map(h => ({ h, href: h, getAttribute(n) { return n === 'href' ? this.h : null } }));
+global.document = { getElementById: i => els[i], createElement: () => ({ textContent: '' }),
+                    createRange: () => ({ selectNodeContents() {} }), querySelectorAll: () => links };
+global.getSelection = () => ({ removeAllRanges() {}, addRange() {} });
+const u = new URL(entrada.endereco);
+global.location = { hostname: u.hostname, pathname: u.pathname, href: u.href };
+(0, eval)(entrada.script);
+console.log(JSON.stringify(links.map(l => [l.h, l.href])));
+"""
+
+PAGINA_PUBLICA = "https://ricardoshuree.github.io/auto-bridge-ai/docs/instalacao/guia-ilustrado.html"
+
+
+def _links_no_endereco(endereco: str) -> dict[str, str]:
+    """{href escrito no HTML: href depois do script} com a página aberta em `endereco` (Node)."""
+    pagina = (INSTALACAO / "guia-ilustrado.html").read_text(encoding="utf-8")
+    script = re.search(r"(?s)<script>(.*?)</script>", pagina).group(1)
+    hrefs = re.findall(r'\bhref="([^"]+)"', pagina)
+    entrada = json.dumps({"script": script, "hrefs": hrefs, "endereco": endereco})
+    r = subprocess.run(["node", "-e", JS_DOS_LINKS], input=entrada, capture_output=True, text=True, encoding="utf-8",
+                       timeout=60, check=False)  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    return dict(json.loads(r.stdout))
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="sem Node nesta máquina")
+def test_na_pagina_publica_os_links_dos_textos_md_abrem_no_github():
+    """Falhava antes: na página pública, os 8 textos .md do guia abriam como texto cru do Pages."""
+    links = _links_no_endereco(PAGINA_PUBLICA)
+    md = {h: novo for h, novo in links.items() if h.endswith(".md")}
+    assert len(md) == 8
+    base = "https://github.com/ricardoshuree/auto-bridge-ai/blob/HEAD/"
+    for h, novo in md.items():
+        caminho = h[3:] if h.startswith("../") else "instalacao/" + h
+        assert novo == base + "docs/" + caminho, (h, novo)
+    assert md["../05-problemas-comuns.md"] == base + "docs/05-problemas-comuns.md"
+    assert md["prompt-de-instalacao.md"] == base + "docs/instalacao/prompt-de-instalacao.md"
+    # as âncoras da própria página não mudam
+    assert all(novo == h for h, novo in links.items() if h.startswith("#"))
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="sem Node nesta máquina")
+@pytest.mark.parametrize("endereco", [
+    "file:///C:/project-claude/auto-bridge-ai/docs/instalacao/guia-ilustrado.html",
+    "http://localhost:8000/docs/instalacao/guia-ilustrado.html",
+    "http://127.0.0.1:8701/docs/instalacao/guia-ilustrado.html",
+    "https://exemplo.com/auto-bridge-ai/docs/instalacao/guia-ilustrado.html",
+    "https://github.io.exemplo.com/auto-bridge-ai/docs/instalacao/guia-ilustrado.html",
+])  # fmt: skip
+def test_do_disco_ou_de_outro_endereco_nenhum_link_muda(endereco):
+    assert all(novo == h for h, novo in _links_no_endereco(endereco).items())
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="sem Node nesta máquina")
+def test_github_io_de_outro_dono_aponta_para_o_repositorio_dele():
+    links = _links_no_endereco("https://outra-pessoa.github.io/copia-do-metodo/docs/instalacao/guia-ilustrado.html")
+    assert links["a-projeto-novo.md"] == "https://github.com/outra-pessoa/copia-do-metodo/blob/HEAD/docs/instalacao/a-projeto-novo.md"
+    assert links["../03-dia-a-dia.md"] == "https://github.com/outra-pessoa/copia-do-metodo/blob/HEAD/docs/03-dia-a-dia.md"
+    assert not any("ricardoshuree" in novo for novo in links.values())
 
 
 def test_o_prompt_tem_as_opcoes_do_caso_com_codigo_e_o_guia_nao_tem_mais_o_aviso_da_recusa(tmp_path):

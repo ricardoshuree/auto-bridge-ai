@@ -467,7 +467,26 @@ const vLocal=()=>["127.0.0.1","localhost"].includes(location.hostname)&&"Notific
 function vBotao(){const b=$("avisar"),s=$("avisado");if(!vLocal()){b.hidden=true;s.textContent="";return}const p=Notification.permission;b.hidden=p!=="default";s.textContent=p==="granted"?"Avisos ligados neste navegador":p==="denied"?"Avisos bloqueados neste navegador (libere nas permissões do site)":""}
 $("avisar").onclick=()=>{Notification.requestPermission().then(vBotao,vBotao)};
 function vNotifica(a){if(!vLocal()||Notification.permission!=="granted")return;try{const n=new Notification(a.titulo,{body:a.corpo});n.onclick=()=>{window.focus();location.hash="#ao-vivo";n.close()}}catch(e){}}
-function vIconeAba(cor){const cv=document.createElement("canvas");cv.width=cv.height=32;const g=cv.getContext("2d");g.fillStyle={run:"#2d6fd6",warn:"#c98a14",err:"#cf3b3b",ok:"#2f9e5b"}[cor]||"#8a90a0";g.beginPath();g.arc(16,16,13,0,2*Math.PI);g.fill();$("icone").href=cv.toDataURL("image/png")}
+// o ícone da aba: o olho do desenho aprovado (docs\planejamento\olho_rascunho.html). vIconeAba só troca a cor; a animação roda à parte, uma vez por
+// página (olhoVive), com um canvas só e um worker só. Sempre em movimento, também com o Windows pedindo menos animações. OLHO.ritmo: 1 na página; os testes aceleram o relógio por ele.
+const OLHO={cor:null,abre:1,olha:0,ritmo:1,ciclos:0,workers:0,w:null,cv:document.createElement("canvas")},OLHO_COR={run:"#2d6fd6",warn:"#d9920f",err:"#cf3b3b",ok:"#2f9e5b",none:"#7d8496"};OLHO.cv.width=OLHO.cv.height=32;
+function olhoPinta(){try{const g=OLHO.cv.getContext("2d"),c=OLHO_COR[OLHO.cor]||OLHO_COR.none,abre=OLHO.abre,h=12.5*abre,cy=16.5+(1-abre)*3;g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,32,32);
+ const forma=()=>{g.beginPath();g.moveTo(1.5,cy);g.quadraticCurveTo(16,cy-h*2,30.5,cy);g.quadraticCurveTo(16,cy+h*1.7,1.5,cy);g.closePath()};
+ if(abre>.12){g.save();forma();g.fillStyle="#fff";g.fill();g.clip();const x=16+OLHO.olha*4.6;g.fillStyle=c;g.beginPath();g.arc(x,16,8,0,7);g.fill();g.fillStyle="#10182b";g.beginPath();g.arc(x,16,3.9,0,7);g.fill();g.fillStyle="#fff";g.beginPath();g.arc(x+2.6,13.2,1.7,0,7);g.fill();g.restore();forma();g.strokeStyle=c;g.lineWidth=2;g.lineJoin="round";g.stroke()}
+ else{g.strokeStyle=c;g.lineWidth=3.4;g.lineCap="round";g.beginPath();g.moveTo(3,cy-1);g.quadraticCurveTo(16,cy+7,29,cy-1);g.stroke()}
+ $("icone").href=OLHO.cv.toDataURL("image/png")}catch(e){}}
+function vIconeAba(cor){if(OLHO.cor===cor)return;OLHO.cor=cor;olhoPinta()}
+// o relógio: o da página e, quando o navegador deixa, o worker (o relógio de uma aba em segundo plano atrasa). Uma tentativa só; worker recusado ou
+// mudo: segue no relógio da página. Uma espera por vez: a resposta atrasada de um worker trocado não adianta a espera seguinte.
+let OLHO_PRONTO=null,OLHO_VENCE=0;
+const olhoChega=()=>{const f=OLHO_PRONTO;OLHO_PRONTO=null;clearTimeout(OLHO_VENCE);f&&f()},olhoEntre=(a,b)=>a+Math.random()*(b-a);
+function olhoWorker(){try{const x=new Worker("data:text/javascript,"+encodeURIComponent('onmessage=e=>e.data<0?postMessage("ok"):setTimeout(()=>postMessage(0),e.data)'));OLHO.workers++;
+ x.onerror=e=>{e.preventDefault();if(OLHO.w===x)OLHO.w=null;x.terminate()};x.onmessage=e=>{if(e.data==="ok")OLHO.w=x;else if(OLHO.w===x)olhoChega()};x.postMessage(-1)}catch(e){}}
+const olhoEspera=ms=>new Promise(r=>{ms*=OLHO.ritmo;OLHO_PRONTO=r;const w=OLHO.w;OLHO_VENCE=setTimeout(()=>{if(w&&OLHO.w===w){OLHO.w=null;w.terminate()}olhoChega()},ms+(w?1500:0));if(w)w.postMessage(ms)});
+async function olhoPisca(){for(const[a,t]of[[.55,55],[0,olhoEntre(90,170)],[.55,60],[1,0]]){OLHO.abre=a;olhoPinta();if(t)await olhoEspera(t)}}
+async function olhoVive(){if(OLHO.ciclos)return;OLHO.ciclos++;for(;;){const calmo=OLHO.cor!=="run";await olhoEspera(calmo?olhoEntre(5000,12000):olhoEntre(1400,6000));const s=Math.random();
+ if(!calmo&&s<.35){OLHO.olha=s<.175?-1:1;olhoPinta();await olhoEspera(olhoEntre(500,1600));if(Math.random()<.4){OLHO.olha=-OLHO.olha;olhoPinta();await olhoEspera(olhoEntre(400,1100))}OLHO.olha=0;olhoPinta();if(Math.random()<.5)await olhoPisca()}
+ else{await olhoPisca();if(Math.random()<.22){await olhoEspera(130);await olhoPisca()}}}}
 // o painel: estado da tela só aqui (a escolha aberta, o pedido em envio, a recusa); a atualização nunca dispara pedido
 const UI={escolha:false,enviando:null,enviado:null,erro:""};let PCHAVE=null;
 function vDesenhaPainel(){const sec=$("pn"),p=VD&&!VFORA?vCusto(VD,UI):null;if(!p){sec.hidden=true;PCHAVE=null;return}
@@ -489,10 +508,10 @@ const VPASSOU=new Set(JSON.parse(sessionStorage.getItem("observa-passou")||"[]")
 function vAvisoDeCusto(d){const x=d&&d.execucao;if(!vRodando(x)||!d.custo||d.custo.passou!==true||VPASSOU.has(x.id))return;VPASSOU.add(x.id);
  try{sessionStorage.setItem("observa-passou",JSON.stringify([...VPASSOU]))}catch(e){}
  vNotifica({titulo:"Passou do aviso · "+(x.etapa||"?")+" · Lote "+(x.lote??"?"),corpo:"O lote passou do aviso de US$ "+vUs2(d.custo.aviso)+" e continua rodando. Você decide se ele segue ou para."})}
-function vDesenha(){const t=$("vivo"),ab=new Set([...t.querySelectorAll("details[open]")].map(x=>x.dataset.k)),y=window.scrollY;vDesenhaPainel();t.innerHTML=telaVivo(VD,{abertos:ab,fora:VFORA,ultimo:VULT});window.scrollTo(window.scrollX,y);document.title=ABA==="backlog"&&window.bkTitulo?bkTitulo():vTitulo(VD,PROJ,VFORA);vIconeAba(vCor(VD,VFORA))}
+function vDesenha(){const t=$("vivo"),ab=new Set([...t.querySelectorAll("details[open]")].map(x=>x.dataset.k)),y=window.scrollY;vDesenhaPainel();t.innerHTML=telaVivo(VD,{abertos:ab,fora:VFORA,ultimo:VULT});window.scrollTo(window.scrollX,y);document.title=ABA==="backlog"&&window.bkTitulo?bkTitulo():vTitulo(VD,PROJ,VFORA);try{vIconeAba(vCor(VD,VFORA))}catch(e){}}
 async function vPuxa(){try{const d=await api("/api/ao-vivo");VD=d;VFORA=null;VULT=new Date().toTimeString().slice(0,8);vSincroniza(d);const a=vAviso(VMARCO,d);VMARCO=vMarco(d);if(a)vNotifica(a);vAvisoDeCusto(d)}catch(e){if(!VFORA)VFORA={desde:new Date().toTimeString().slice(0,8),erro:e.message}}vDesenha();setTimeout(vPuxa,2000)}
 const tip=$("tip");document.addEventListener("pointermove",v=>{const q=v.target.closest("[data-tip]");tip.hidden=!q;if(q){tip.textContent=q.dataset.tip;tip.style.left=Math.min(v.clientX+12,innerWidth-tip.offsetWidth-8)+"px";tip.style.top=Math.min(v.clientY+14,innerHeight-tip.offsetHeight-8)+"px"}});
-inicia();aba();vBotao();vPuxa();
+inicia();aba();vBotao();vPuxa();olhoWorker();olhoVive();
 // ── Aba Configurações (rota /api/configuracoes) ──
 {
 const q=i=>document.getElementById(i),us=v=>"US$ "+v.toFixed(2).replace(".",","),cu=v=>String(v).replace(".",",");

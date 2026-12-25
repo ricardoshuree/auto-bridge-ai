@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Versão do modelo | 0.2 |
-| Data | 22/12/2026 |
+| Versão do modelo | 0.3 |
+| Data | 24/12/2026 |
 | Fonte | `knowledge-bridge\regras\formato-de-resposta.md` §3 |
 | Origem | Nosso método + Superpowers (X1 status) + Ponytail (X1 "não verificado") |
 | Uso | Fim de **toda** resposta do Claude Code, no bloco 🟪, também parcial. Gravado no fim do `ponte.md`, depois de uma linha `---`. Copiar e trocar cada `<campo>`. A ponte e a `cruzada.py` acham a volta pelo cabeçalho e pela linha Fase/Lote exatamente como abaixo; a hora vem do relógio da máquina. |
@@ -15,6 +15,7 @@
 <Fase: F | Onda: N> · Lote: <L> · <completo | parcial: motivo>
 
 Recebi o bilhete inteiro, até a linha "FIM DO BILHETE".
+Branch: <task-N-tema> (saiu de <branch de partida>) · junção: <commit de junção <hash> no <branch de partida> | parou: <conflito em … | teste falhando: …>, desfeita | sem junção neste lote>
 
 STATUS POR ITEM
 | Item | Status | Arquivo | Commit |
@@ -55,6 +56,7 @@ FIM DO BILHETE
 | Seção | Origem |
 |---|---|
 | Bilhete sempre, mesmo parcial | Nosso método (lição: resposta sem bilhete para o fluxo) |
+| Linha Branch, com a junção | Nosso método (um branch por card): onde o lote foi gravado e, se houve, a junção ao branch principal |
 | Cabeçalho, linha Fase/Lote e FIM DO BILHETE | Nosso método: o formato que a ponte grava e a `cruzada.py` lê |
 | Status por item | Superpowers, X1 |
 | Testes e conferências medidos | Nosso método (número medido, nunca estimado) |

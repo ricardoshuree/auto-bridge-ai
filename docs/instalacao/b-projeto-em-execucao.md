@@ -60,13 +60,14 @@ e passam a valer em todo bilhete.
 Escolha com o dono uma mudança pequena, já desejada e fácil de desfazer. Escreva a especificação curta, com o card, e o bilhete com até dois itens: as
 regras do passo 3 no `bridge.yaml` e a mudança. O bilhete cita o ponto de partida dos testes: nenhum teste que passava pode falhar.
 
-Mostre os dois, diga em que ramo do git o trabalho fica e se ele vai para o GitHub, e **espere o sim 3**. Entregue e diga ao dono como acompanhar: na pasta `auto-bridge`, o `start.ps1` abre a tela **observa**, com o lote
+Mostre os dois, diga em que branch do git o trabalho fica (um branch é uma cópia de trabalho do projeto dentro do git: cada card tem o seu,
+`task-N-tema`, saindo do branch em que a instalação ficou, e só entra nele depois do sim 4) e se ele vai para o GitHub, e **espere o sim 3**. Entregue e diga ao dono como acompanhar: na pasta `auto-bridge`, o `start.ps1` abre a tela **observa**, com o lote
 ao vivo, o custo, o quadro e o botão Parar.
 
 ## Passo 6 · Fechar
 
 Leia o bilhete de volta, confira os arquivos e o git, e compare os testes com o ponto de partida. Diga o que ficou pronto, quanto custou e o que não foi
-verificado. Com o **sim 4**, leve o card a "Entregue" e proponha o próximo. A instalação terminou, e o projeto segue pelo ciclo normal.
+verificado. Com o **sim 4**, leve o card a "Entregue" e proponha o próximo; a junção do branch do card vai no item 1 do lote seguinte. A instalação terminou, e o projeto segue pelo ciclo normal.
 
 ## Se algo der errado
 

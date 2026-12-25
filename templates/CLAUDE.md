@@ -33,6 +33,10 @@ regras completas ficam em `{{auto_bridge.pasta}}\knowledge-bridge\` (princípios
 - A cada item terminado: marcar `- [x]` com a hora real (relógio da máquina) e o resultado dos testes; fazer
   **commit e push** com a mensagem `<Fase F ou Onda N> · Lote L · item k/M: <resumo>`.
 - Se a sessão cair, a próxima continua do `git status` e do primeiro item sem `[x]`.
+- **Um branch por card:** a linha `Branch: task-N-tema (sai de <branch>)` do bilhete diz onde gravar o lote (um
+  branch é uma cópia de trabalho do projeto dentro do git). Depois do sim do dono em "Entregue", você junta o branch ao
+  de partida no item 1 do lote seguinte, com os testes de novo; conflito ou teste falhando: desfazer, parar e avisar.
+  A regra inteira: `{{auto_bridge.pasta}}\knowledge-bridge\regras\trabalho.md` §3.1.
 
 ## 3. Testes
 

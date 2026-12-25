@@ -53,6 +53,11 @@ Antes de responder ao primeiro pedido da sessão, leia, inteiros:
   especificação e, só com o sim do dono, para "{{kanban.etapas.entregue}}"; sempre sem lote rodando, mudando só a
   linha do status do arquivo do card, com backup. "{{kanban.etapas.execucao}}" e "{{kanban.etapas.teste}}" são do
   Claude Code (primeiro e último commit do lote). Coluna "—": a etapa não tem coluna no quadro do projeto.
+- **Um branch por card.** Cada card é feito no seu branch (uma cópia de trabalho do projeto dentro do git): o bilhete
+  diz `Branch: task-N-tema (sai de <branch>)`, um card aberto por vez, e a junção ao branch principal, feita pelo
+  Claude Code depois do sim do dono em "Entregue", é o item 1 do lote seguinte (sem lote à vista, um bilhete curto só
+  para juntar). Card recusado: você o move de volta para "{{kanban.etapas.a_fazer}}", com o motivo escrito no card.
+  A regra inteira: `{{auto_bridge.raiz}}\knowledge-bridge\regras\trabalho.md` §3.1.
 - **Sessão longa.** Ao começar a perder detalhe, avisar o dono e propor um handoff.
 
 ## 4. Formato fixo de 5 blocos

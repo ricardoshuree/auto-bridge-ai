@@ -18,9 +18,9 @@ AMOSTRA = Path(__file__).resolve().parent / "dados" / "ponte_amostra.md"
 
 
 def _sem_card(achados):
-    """Os bilhetes da amostra não têm a linha Card: o aviso dela fica de fora nas conferências do resto
-    do molde."""
-    return [a for a in achados if not (a.tipo == molde.AVISO and "Card:" in a.texto)]
+    """Os bilhetes da amostra não têm as linhas Card e Branch: os avisos delas ficam de fora nas
+    conferências do resto do molde."""
+    return [a for a in achados if not (a.tipo == molde.AVISO and ("Card:" in a.texto or "Branch:" in a.texto))]
 
 
 def _texto() -> str:
@@ -133,7 +133,8 @@ def test_modelo_do_bilhete_usa_o_cabecalho_da_ponte():
     bloco = modelo.split("```markdown", 1)[1].replace("\r\n", "\n").split("\n")
     assert bloco[1] == molde.CABECALHO_IDA
     assert bloco[2].startswith("<Fase: F | Onda: N> · Lote:")
-    assert any(t.startswith("Assunto:") for t in bloco[3:6])
+    assert any(t.startswith("Assunto:") for t in bloco[3:7])  # Card e Branch vêm antes
+    assert bloco[3].startswith("Card:") and bloco[4].startswith("Branch:") and "(sai de " in bloco[4]
     nomes = [n for n, _ in molde.secoes(molde.Bilhete(tuple(bloco[1:]), 1))]
     assert nomes == list(molde.SECOES)
 
@@ -166,3 +167,114 @@ def test_linhas_dentro_de_bloco_de_codigo_nao_sao_secao():
     sem_secao[k:k] = ["```", "REGRA DE PARADA", "```", ""]
     textos = [a.texto for a in molde.conferir_texto("\n".join(sem_secao))[1]]
     assert "seção REGRA DE PARADA" in textos
+
+
+# ── A linha Branch (um branch por card) ──────────────────────────────────────
+
+
+def _com_branch(branch: str | None, card: str | None = "Card: TASK-26", item_extra: str = "") -> molde.Bilhete:
+    """O bilhete da Fase 22 · Lote 1 da amostra com as linhas Card e Branch pedidas (None: sem a linha)
+    logo abaixo da linha Fase/Lote e, se pedido, um texto a mais no título do item 1."""
+    linhas = list(_do_chat("Fase 22", "1").linhas)
+    linhas[2:2] = [x for x in (card, branch) if x is not None]
+    if item_extra:
+        i = next(k for k, t in enumerate(linhas) if t.startswith("1. "))
+        linhas[i] += item_extra
+    return molde.bilhete_do_texto("\n".join(linhas) + "\n")
+
+
+def test_sem_a_linha_branch_e_aviso_que_nao_impede(tmp_path, capsys):
+    """Falhava antes: o bilhete com Card e sem Branch passava sem nenhum aviso."""
+    b = _com_branch(None)
+    achados = molde.conferir(b)
+    assert [a.tipo for a in achados] == [molde.AVISO], [str(a) for a in achados]
+    assert "Branch: task-N-tema (sai de <branch>)" in achados[0].texto and achados[0].linha is not None
+    arq = tmp_path / "b.md"
+    arq.write_text("\n".join(b.linhas) + "\n", encoding="utf-8")
+    assert molde.main(["--arquivo", str(arq)]) == 0  # só aviso: saída 0
+    assert "AVISO  linha" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("linha", [
+    "Branch: task-26-olho-animado (sai de main)",
+    "Branch: task-26-olho-na-aba-animado (sai de master).",
+    "  Branch:   task-26-olho-animado   (sai de trabalho/cupom)  ",
+    "Branch: task-26-olho-v2 (sai de develop)",
+])  # fmt: skip
+def test_linha_branch_certa_sem_achado(linha):
+    b = _com_branch(linha)
+    assert molde.branch_do_cabecalho(b)[1] == 3
+    assert molde.conferir(b) == [], [str(a) for a in molde.conferir(b)]
+
+
+def test_numero_de_outro_card_e_fora_do_molde():
+    achados = molde.conferir(_com_branch("Branch: task-25-olho-animado (sai de main)"))
+    assert [a.tipo for a in achados] == [molde.FORA]
+    assert "task-25-olho-animado não é de um card citado (TASK-26)" in achados[0].texto and achados[0].linha
+
+
+def test_numero_de_um_card_citado_num_item_vale():
+    b = _com_branch("Branch: task-9-tela-de-login (sai de main)", "Card: TASK-7", " · card: TASK-9")
+    assert molde.conferir(b) == [], [str(a) for a in molde.conferir(b)]
+
+
+@pytest.mark.parametrize("nome", [
+    "task-26-olho-animação",   # acento
+    "task-26 olho animado",    # espaço
+    "Task-26-Olho-Animado",    # maiúsculas
+    "task-26-olho",            # uma palavra só
+    "task-26-a-b-c-d-e",       # cinco palavras
+    "task-olho-animado",       # sem o número
+    "task-26-olho_animado",    # sublinhado
+])  # fmt: skip
+def test_nome_fora_do_formato_e_um_achado(nome):
+    achados = molde.conferir(_com_branch(f"Branch: {nome} (sai de main)"))
+    assert [a.tipo for a in achados] == [molde.FORA], [str(a) for a in achados]
+    assert f'o nome "{nome}" não segue task-N-tema' in achados[0].texto
+
+
+@pytest.mark.parametrize("linha", [
+    "Branch: task-26-olho-animado",
+    "Branch: task-26-olho-animado (de main)",
+    "Branch: task-26-olho-animado (sai de minha main)",
+    "Branch: task-26-olho-animado (sai de )",
+])  # fmt: skip
+def test_sem_o_sai_de_e_um_achado(linha):
+    achados = molde.conferir(_com_branch(linha))
+    assert [a.tipo for a in achados] == [molde.FORA], [str(a) for a in achados]
+    assert 'sem "(sai de <branch>)"' in achados[0].texto
+
+
+def test_linha_branch_vazia_da_os_dois_achados():
+    achados = molde.conferir(_com_branch("Branch:"))
+    assert sorted(a.texto.split(":")[0] for a in achados) == ["linha Branch", "linha Branch sem \"(sai de <branch>)\""]
+
+
+def test_bilhete_antigo_sem_card_nem_branch_so_avisa(tmp_path):
+    b = _com_branch(None, None)
+    achados = molde.conferir(b)
+    assert [a.tipo for a in achados] == [molde.AVISO, molde.AVISO]
+    assert any("Card: TASK-N" in a.texto for a in achados) and any("Branch: task-N" in a.texto for a in achados)
+    arq = tmp_path / "b.md"
+    arq.write_text("\n".join(b.linhas) + "\n", encoding="utf-8")
+    assert molde.main(["--arquivo", str(arq)]) == 0
+
+
+def test_branch_sem_card_citado_nao_confere_o_numero():
+    achados = molde.conferir(_com_branch("Branch: task-26-olho-animado (sai de main)", None))
+    assert [(a.tipo, "Card: TASK-N" in a.texto) for a in achados] == [(molde.AVISO, True)]
+
+
+def test_linha_branch_dentro_de_uma_secao_nao_vale_como_cabecalho():
+    b = _com_branch(None)
+    linhas = list(b.linhas)
+    k = linhas.index("TETO DE CUSTO")
+    linhas.insert(k + 1, "Branch: task-26-olho-animado (sai de main)")
+    b2 = molde.bilhete_do_texto("\n".join(linhas))
+    assert molde.branch_do_cabecalho(b2) is None
+    assert [a.tipo for a in molde.conferir(b2)] == [molde.AVISO]
+
+
+def test_bilhete_de_volta_nao_e_conferido_pela_linha_branch():
+    volta = "\n".join([molde.CABECALHO_VOLTA, "Fase: 22 · Lote: 1 · completo", "", "texto", "", molde.FIM])
+    assert not [a for a in molde.conferir(molde.Bilhete(tuple(volta.split("\n")), 1)) if "Branch" in a.texto]

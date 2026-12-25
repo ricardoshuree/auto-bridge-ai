@@ -16,7 +16,13 @@ Lê o último bilhete do chat do ponte.md (ou o de um arquivo dado; arquivo sem 
   - a linha "Card: TASK-7" (ou "Card: TASK-7, TASK-9") no cabeçalho, antes da primeira seção:
     sem ela, o achado é do tipo aviso, que nunca impede a entrega. Um item pode
     citar o seu card no título ("· card: TASK-9"; no corpo do item não vale: ali o texto pode só dar
-    um exemplo); a cruzada.py confere se cada card citado existe no quadro.
+    um exemplo); a cruzada.py confere se cada card citado existe no quadro;
+  - a linha "Branch: task-N-tema (sai de <branch>)" no cabeçalho, antes da primeira seção (um
+    branch por card, knowledge-bridge\regras\trabalho.md §3.1): sem ela, aviso, como a linha Card.
+    Com ela, o nome tem de ser task-N seguido de um tema de 2 a 4 palavras em minúsculas, sem acento
+    nem espaço, separadas por hífen; o "(sai de <branch>)" tem de estar lá, com um nome sem espaço; e
+    o N tem de ser o número de um card citado (linha Card ou "card:" num item). Sem card citado, o
+    número não é conferido (o aviso da linha Card já diz o que falta).
 
 Cada achado tem o tipo (falta, sobra, fora do molde ou aviso), a linha (a do arquivo lido) e o texto.
 Só o último bilhete do chat é conferido: bilhete antigo não é acusado.
@@ -56,7 +62,7 @@ SECOES = (
 FALTA = "falta"
 SOBRA = "sobra"
 FORA = "fora do molde"
-AVISO = "aviso"  # o que falta e não impede nada (a linha Card)
+AVISO = "aviso"  # o que falta e não impede nada (as linhas Card e Branch)
 
 # Título de seção: no começo da linha, palavras só em maiúsculas (a primeira com 2 letras ou
 # mais); depois, fim da linha, "(" ou texto comum. "DET:" e "Fase:" não são seção.
@@ -70,6 +76,10 @@ _RX_PADRAO_COMMIT = re.compile(r"\bitem k/(\d+)\b")
 _ID_CARD = r"[A-Za-z][A-Za-z0-9]*-\d+"  # TASK-7, PROJ-12: o prefixo é o do quadro (task_prefix)
 _RX_CARD_CABECALHO = re.compile(rf"^\s*Card:\s*({_ID_CARD}(?:\s*,\s*{_ID_CARD})*)\s*\.?\s*$")
 _RX_CARD_ITEM = re.compile(rf"(?<![\w-])card:\s*({_ID_CARD}(?:\s*,\s*{_ID_CARD})*)", re.IGNORECASE)
+_RX_BRANCH_CABECALHO = re.compile(r"^\s*Branch:\s*(.*?)\s*$")
+_RX_BRANCH_PARTIDA = re.compile(r"^(.*?)\s*\(sai de\s+([^\s()]+)\)\s*\.?$")
+_RX_BRANCH_NOME = re.compile(r"^task-(\d+)(?:-[a-z0-9]+){2,4}$")  # task-26-olho-animado
+_FORMATO_BRANCH = "task-N-tema, com o tema de 2 a 4 palavras em minúsculas, sem acento nem espaço, separadas por hífen"
 
 
 @dataclass(frozen=True)
@@ -222,6 +232,44 @@ def cards_dos_itens(b: Bilhete) -> list[tuple[int, list[str], int]]:
     return achados
 
 
+def branch_do_cabecalho(b: Bilhete) -> tuple[str, int] | None:
+    """(o texto depois de "Branch:", índice) da linha Branch do cabeçalho, antes da primeira seção;
+    sem ela, None."""
+    primeira = (secoes(b) or [("", len(b.linhas))])[0][1]
+    for i in range(1, primeira):
+        m = _RX_BRANCH_CABECALHO.match(b.linhas[i])
+        if m:
+            return m.group(1), i
+    return None
+
+
+def conferir_branch(b: Bilhete) -> list[Achado]:
+    """Os achados da linha Branch: aviso sem ela; fora do molde com o nome, o "(sai de …)" ou o número
+    do card errados."""
+    linha = branch_do_cabecalho(b)
+    if linha is None:
+        primeira = (secoes(b) or [("", 1)])[0][1]
+        return [Achado(AVISO, b.linha(max(primeira - 1, 1)),
+                       'linha "Branch: task-N-tema (sai de <branch>)" no cabeçalho (o branch do card deste bilhete; nunca impede a entrega)')]  # fmt: skip
+    texto, i = linha
+    achados = []
+    m = _RX_BRANCH_PARTIDA.match(texto)
+    nome = m.group(1).strip() if m else texto.split("(")[0].strip()
+    if m is None:
+        achados.append(Achado(FORA, b.linha(i), f'linha Branch sem "(sai de <branch>)": "{texto}"'))
+    mn = _RX_BRANCH_NOME.match(nome)
+    if mn is None:
+        achados.append(Achado(FORA, b.linha(i), f'linha Branch: o nome "{nome}" não segue {_FORMATO_BRANCH}'))
+        return achados
+    citados = list((cards_do_cabecalho(b) or ([], 0))[0])
+    for _, cards, _ in cards_dos_itens(b):
+        citados += cards
+    if citados and int(mn.group(1)) not in {int(c.rsplit("-", 1)[1]) for c in citados}:
+        achados.append(Achado(FORA, b.linha(i),
+                              f"linha Branch: {nome} não é de um card citado ({', '.join(dict.fromkeys(citados))})"))  # fmt: skip
+    return achados
+
+
 def m_do_padrao(b: Bilhete) -> tuple[int, int] | None:
     """(M, índice da linha) do padrão de commit "item k/M" do título ou do corpo de ITENS."""
     trecho = trecho_da_secao(b, "ITENS")
@@ -289,6 +337,8 @@ def conferir(b: Bilhete) -> list[Achado]:
         primeira = (secoes(b) or [("", 1)])[0][1]
         achados.append(Achado(AVISO, b.linha(max(primeira - 1, 1)),
                               'linha "Card: TASK-N" no cabeçalho (o card do quadro deste bilhete; nunca impede a entrega)'))  # fmt: skip
+    if b.ida:
+        achados += conferir_branch(b)
 
     finais = [i for i, t in enumerate(b.linhas) if t.strip() == FIM]
     if not finais:
