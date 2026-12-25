@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.10 |
-| Data | 24/12/2026 |
+| Versão | 0.12 |
+| Data | 25/12/2026 |
 | Origem | Nosso método: lições do primeiro projeto que usou o método, escritas de forma genérica |
 | Uso | Cada lição nova entra no fim, com "o que aconteceu" e "a regra que nasceu". Nada se apaga: lição superada ganha uma linha "superada por <lição N>". |
 
@@ -209,3 +209,17 @@
   nasce desligada, liga-se na aba Configurações com um limite em dólares, e ao chegar nele faz o mesmo caminho do botão
   Parar no fim do item (termina o item, grava no git, bilhete parcial). Nunca corta o lote no meio; sem número do
   contador, avisa e não age.
+
+## L-28 · O chat entregou e não voltou
+
+- **O que aconteceu:** num projeto novo, o primeiro lote terminou em poucos minutos, mas o chat não voltou para buscar
+  o bilhete de volta: o dono precisou perguntar. O método dizia "entregar e consultar depois", sem dizer quem nem
+  quando, e o Claude Code não consegue chamar o chat.
+- **A regra que nasceu:** o chat acompanha o lote até o fim. Ao entregar, agenda na mesma resposta uma volta à
+  conversa e diz a hora ao dono; na volta, consulta o andamento e, terminado, lê o bilhete, confere e responde sem
+  esperar a pergunta. Sem como agendar, diz isso e o dono escreve "terminou". A regra vem pronta nas instruções de
+  toda instalação e a ponte a lembra em cada resposta (`knowledge-bridge\regras\trabalho.md` §9).
+- **O que se somou depois:** uma volta agendada mandava publicar, com base num sim dado antes, e o modo automático do
+  Claude a barrou. A volta passou a só conferir e contar: a mensagem agendada pede só isso, e na volta o chat não
+  entrega outro lote, não junta branch e não publica, mesmo com um sim dado antes. O que depende do dono fica
+  preparado, à espera da resposta dele.

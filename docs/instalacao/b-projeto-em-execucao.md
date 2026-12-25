@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.2 |
-| Data | 24/12/2026 |
+| Versão | 0.4 |
+| Data | 25/12/2026 |
 | Quem lê | O Claude do chat, depois da etapa 8 do `prompt-de-instalacao.md` |
 | Resultado | O retrato do projeto conferido pelo dono, as regras dele no método, o quadro em dia e a primeira mudança pequena entregue |
 
@@ -29,7 +29,8 @@ projeto e grava um único arquivo novo, `docs\raio-x-do-projeto.md`. O raio-X tr
 - **o ponto de partida dos testes:** quantos passam, falham e são pulados hoje, antes de qualquer mudança; sem testes, dizer isso e propor os
   primeiros, para as partes mais importantes;
 - as partes do sistema, o que cada uma faz e quem depende de quem;
-- os dados que entram e saem, e onde ficam;
+- os dados que entram e saem, e onde ficam (a pasta de dados que não vai para o git, se houver);
+- a porta em que o programa roda, se houver;
 - o que parece frágil, com o arquivo e a linha;
 - senha ou chave guardada no código: só o caminho do arquivo, nunca o valor.
 
@@ -37,10 +38,13 @@ Rodar os testes pode gravar dados, gastar dinheiro ou chamar sistemas de verdade
 
 Mostre o bilhete e **espere o sim 1**. Depois grave no fim do `ponte.md` e entregue pela ponte (a
 ferramenta que começa com o prefixo do projeto e termina em `entregar`).
+Na mesma resposta da entrega, agende uma volta a esta conversa para daqui a 10 minutos e diga a hora ao dono; sem
+como agendar, diga isso e peça para ele escrever "terminou" quando o observa mostrar o fim.
 
 ## Passo 3 · Conferir o retrato
 
-Leia o raio-X inteiro e confira por amostra contra os arquivos. Mostre ao dono, em linguagem simples:
+Na volta agendada, sem esperar o dono perguntar, consulte o andamento; ainda rodando, uma linha ao dono e outra volta. Terminado,
+leia o raio-X inteiro e confira por amostra contra os arquivos. Mostre ao dono, em linguagem simples:
 
 - o que o projeto é hoje, e o ponto de partida dos testes;
 - **o que não pode ser quebrado:** as regras do negócio que você encontrou, uma por linha, para ele confirmar, corrigir ou acrescentar;
@@ -58,15 +62,20 @@ e passam a valer em todo bilhete.
 ## Passo 5 · A primeira mudança
 
 Escolha com o dono uma mudança pequena, já desejada e fácil de desfazer. Escreva a especificação curta, com o card, e o bilhete com até dois itens: as
-regras do passo 3 no `bridge.yaml` e a mudança. O bilhete cita o ponto de partida dos testes: nenhum teste que passava pode falhar.
+regras do passo 3 no `bridge.yaml` e a mudança. No mesmo item das regras, quando o raio-X as mostrar, a `porta_reservada` (a porta do programa) e a
+`pasta_fora_do_git` (a pasta de dados que não vai para o git) também entram no `bridge.yaml`. O bilhete cita o ponto de partida dos testes: nenhum
+teste que passava pode falhar.
 
 Mostre os dois, diga em que branch do git o trabalho fica (um branch é uma cópia de trabalho do projeto dentro do git: cada card tem o seu,
 `task-N-tema`, saindo do branch em que a instalação ficou, e só entra nele depois do sim 4) e se ele vai para o GitHub, e **espere o sim 3**. Entregue e diga ao dono como acompanhar: na pasta `auto-bridge`, o `start.ps1` abre a tela **observa**, com o lote
 ao vivo, o custo, o quadro e o botão Parar.
+Na mesma resposta da entrega, agende uma volta a esta conversa para daqui a 10 minutos e diga a hora ao dono; sem
+como agendar, diga isso e peça para ele escrever "terminou" quando o observa mostrar o fim.
 
 ## Passo 6 · Fechar
 
-Leia o bilhete de volta, confira os arquivos e o git, e compare os testes com o ponto de partida. Diga o que ficou pronto, quanto custou e o que não foi
+Na volta agendada, sem esperar o dono perguntar, consulte o andamento; ainda rodando, uma linha ao dono e outra volta.
+Terminado, leia o bilhete de volta, confira os arquivos e o git, e compare os testes com o ponto de partida. Diga o que ficou pronto, quanto custou e o que não foi
 verificado. Com o **sim 4**, leve o card a "Entregue" e proponha o próximo; a junção do branch do card vai no item 1 do lote seguinte. A instalação terminou, e o projeto segue pelo ciclo normal.
 
 ## Se algo der errado

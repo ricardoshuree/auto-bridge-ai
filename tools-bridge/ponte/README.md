@@ -38,10 +38,10 @@ Os nomes abaixo usam `<p>` para o `mcp.prefixo_tools` do projeto.
 
 | Ação | O que faz |
 |---|---|
-| `<p>entregar(mensagem, liberar, janela)` | Entrega o pedido (ex.: "Leia o último bilhete no fim de bridge-notes/ponte.md e execute o lote 3.") e devolve na hora o id da execução. Recusa se já houver uma rodando. Confere o último bilhete do chat contra o molde e devolve os achados em `avisos_molde` (só avisa, nunca bloqueia). |
-| `<p>andamento()` | Estado da última execução, início, fim, custo, últimos eventos e os itens do lote no `andamento.md`. Acusa **PAROU** quando o processo morreu com o estado "rodando". |
+| `<p>entregar(mensagem, liberar, janela)` | Entrega o pedido (ex.: "Leia o último bilhete no fim de bridge-notes/ponte.md e execute o lote 3.") e devolve na hora o id da execução. Recusa se já houver uma rodando. Confere o último bilhete do chat contra o molde e devolve os achados em `avisos_molde` (só avisa, nunca bloqueia). O campo `proximo` diz ao chat o que fazer em seguida (seção 2.1). |
+| `<p>andamento()` | Estado da última execução, início, fim, custo, últimos eventos e os itens do lote no `andamento.md`. Acusa **PAROU** quando o processo morreu com o estado "rodando". O campo `proximo` muda com o estado (seção 2.1). |
 | `<p>bilhete()` | O último bilhete Claude Code → Claude do chat do `bridge-notes\ponte.md`, inteiro. |
-| `<p>responder(mensagem, liberar, janela)` | Continua a mesma sessão do Claude Code (quando o lote parou esperando o dono). Recusa se a execução ainda estiver rodando. |
+| `<p>responder(mensagem, liberar, janela)` | Continua a mesma sessão do Claude Code (quando o lote parou esperando o dono). Recusa se a execução ainda estiver rodando. O `proximo` é o mesmo do `<p>entregar`. |
 | `<p>parar()` | Interrompe a execução em curso. Devolve a hora da parada, o último item feito e o primeiro sem `[x]` do andamento, e se a trava ficou livre. A sessão continua disponível para o `<p>responder`. |
 | `<p>placar(execucao)` | O placar gravado de uma execução (`bridge-notes\placares\<id>.json`), ou o mais recente sem `execucao`: custo equivalente, tokens, turnos, tempo e modelo do lote; um item por commit, com arquivos e linhas +/-; testes vistos nos eventos. Sem placar gravado, diz isso e o comando que gera. Só lê. |
 | `<p>checar()` | Roda as checagens de `tools-bridge\checagens\` no último par de bilhetes do `ponte.md` e no código versionado: molde, cruzada (itens, tabela, requisitos no DET, bilhete de volta) e atalhos (`shortcut:`). Devolve o relatório com cada achado e a linha. Só lê. |
@@ -62,6 +62,32 @@ Parâmetros:
 
 Proteção: se a variável `ANTHROPIC_API_KEY` estiver definida no ambiente, entregar, responder e o executor
 **recusam**, com o motivo: o Claude Code cobraria pela API em vez da assinatura. A ponte nunca apaga a variável.
+
+### 2.1 O chat volta sozinho (`proximo`)
+
+O Claude Code não consegue chamar o chat: quem volta para buscar o resultado é o chat. Por isso a resposta do
+`<p>entregar` e do `<p>responder` traz, no campo `proximo`, nesta ordem: agende agora, nesta mesma resposta, uma volta a
+esta conversa para daqui a 10 minutos e diga a hora ao dono, e a mensagem agendada pede só conferir e contar o
+resultado; na volta, `<p>andamento`; terminado, `<p>bilhete`, confira e responda sem esperar a pergunta; na volta, o
+chat não entrega outro lote, não junta branch e não publica, mesmo com um sim dado antes (o que depende do dono fica
+preparado, à espera da resposta dele); sem ferramenta de agendar, diga isso e peça ao dono para escrever
+"terminou" quando o observa mostrar o fim. O texto nunca cita o nome de uma ferramenta de agendar: ele muda com a
+versão do Claude Desktop.
+
+O `proximo` do `<p>andamento`, conforme o estado:
+
+| Estado | `proximo` |
+|---|---|
+| rodando | uma linha ao dono e outra volta agendada, para daqui a 10 minutos, com a hora |
+| terminado | ler o bilhete com `<p>bilhete`, conferir os arquivos e o git e responder sem esperar a pergunta; voltar não é aprovar: nada de outro lote, junção ou publicação |
+| esperando resposta | ler o bilhete parcial, explicar o que ele pede e dizer o que o dono decide; a resposta vai com `<p>responder` |
+| parado | explicar onde parou e dizer o que o dono decide |
+| PAROU | explicar o último evento e o primeiro item sem `[x]` e dizer o que o dono decide |
+| erro | explicar o motivo e dizer o que o dono decide |
+| sem execução | nada a acompanhar |
+
+As instruções do servidor e a descrição do `<p>entregar` dizem o mesmo em uma frase, com "a volta só confere e conta
+o resultado".
 
 ## 3. Instalar e desfazer
 
@@ -143,6 +169,7 @@ Reabrir a qualquer hora, na raiz do auto-bridge (execução mais recente, ou uma
 - **Uma execução por vez.** Com uma rodando, outra entrega é recusada.
 - **Com a ponte em uso, sem Claude Code à mão** no mesmo projeto.
 - **Um lote por entrega.**
+- **O chat acompanha até o fim:** ao entregar, agenda a volta e diz a hora ao dono; na volta, segue o `proximo`.
 - **Tudo como sempre:** bilhete de volta no fim do `bridge-notes\ponte.md`, `andamento.md` com a hora real, commit e
   push a cada item.
 - Dúvida no meio do lote vai num bilhete parcial ("lote N parcial: esperando …"); a resposta volta pelo

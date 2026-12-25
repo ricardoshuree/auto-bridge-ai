@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.5 |
-| Data | 24/12/2026 |
+| Versão | 0.6 |
+| Data | 25/12/2026 |
 | Fonte | `knowledge-bridge\principios\principios.md` |
 | Escopo | Genérico. O detalhe dos indicadores O0 a O6 (escopo, cuidados, o que fica de fora) está em `knowledge-bridge\observabilidade\indicadores.md`. |
 
@@ -21,13 +21,19 @@ sustentam estão em `knowledge-bridge\principios\principios.md`.
 | **Portão 1** | Dono | Sim do DET | — | — |
 | 2 · Desenhar o lote | Chat · bilhete | Itens; regra de parada; trava de custo | D1 escada; D2 pontos tocados; D3 molde do item; D4 onde pode quebrar; D5 teste por risco; checagem cruzada | O2 · Orçamento do lote |
 | **Portão 2** | Dono | Sim do bilhete → entrega pela ponte | — | — |
-| 3 · Executar | Claude Code pela ponte | Commit e push por item | Teste que falha antes e passa depois; X2 `shortcut:`; X3 bug pela causa raiz | O3 · Ao vivo, por item |
-| 4 · Bilhete de volta | Ponte | Resumo; perguntas | X1 status por item e "não verificado" | O4 · Placar do lote |
+| 3 · Executar | Claude Code pela ponte | Commit e push por item; o chat agenda a volta e acompanha | Teste que falha antes e passa depois; X2 `shortcut:`; X3 bug pela causa raiz | O3 · Ao vivo, por item |
+| 4 · Bilhete de volta | Ponte | Resumo; perguntas; no último commit do lote; o chat volta sozinho para ler | X1 status por item e "não verificado" | O4 · Placar do lote |
 | 5 · Revisar | Chat · repositório | Arquivo inteiro; sha256; CRLF; testes | R1 dois veredictos e formato Must/Should/Nice; R2 limite de rodadas e dívida | O5 · Qualidade da entrega |
 | **Portão 3** | Dono | Aprovado → Entregue | — | — |
 | 6 · Fechar a onda | Chat · handoff | Handoff; lições; pendências | F1 auditoria de excesso; registro de dívida; F2 método medido; arquivar o delta | O6 · Board da onda |
 
 O O6 de uma onda alimenta o O0 e o O2 da seguinte: o teto de custo do próximo lote nasce de custo medido.
+
+**O chat acompanha o lote até o fim (fases 3 e 4).** O Claude Code não consegue chamar o chat. Ao entregar, o chat
+agenda na mesma resposta uma volta à conversa e diz a hora ao dono; na volta, consulta o andamento: rodando, uma
+linha e nova volta; terminado, lê o bilhete de volta (gravado no último commit do lote), confere e responde sem
+esperar a pergunta; esperando, parado, PAROU ou erro, explica e diz o que o dono decide. Sem como agendar, o dono
+escreve "terminou". Voltar não é aprovar. A regra inteira está em `knowledge-bridge\regras\trabalho.md` §9.
 
 ### Os três portões
 

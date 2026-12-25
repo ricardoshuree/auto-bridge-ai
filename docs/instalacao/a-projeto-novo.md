@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.1 |
-| Data | 24/12/2026 |
+| Versão | 0.2 |
+| Data | 25/12/2026 |
 | Quem lê | O Claude do chat, depois da etapa 8 do `prompt-de-instalacao.md` |
 | Resultado | A concepção aprovada pelo dono, os cards no quadro e o primeiro bilhete entregue e devolvido |
 
@@ -57,15 +57,20 @@ entregas seguintes viram um card cada, sem detalhar. Os cards entram no quadro p
 Escreva o bilhete pelo modelo `auto-bridge\knowledge-bridge\modelos\bilhete.md`, com dois itens só:
 
 1. criar os cards aprovados no quadro e gravar a concepção no git;
-2. o esqueleto do projeto: as pastas, o arquivo de dependências e um teste que passa, com o comando de testes gravado no `auto-bridge\bridge.yaml`.
+2. o esqueleto do projeto: as pastas, o arquivo de dependências e um teste que passa, com o comando de testes gravado no `auto-bridge\bridge.yaml`;
+   no mesmo arquivo, quando a concepção as definir, a `porta_reservada` (a porta do programa) e a `pasta_fora_do_git` (a pasta de dados que
+   não vai para o git).
 
 É pequeno de propósito: prova o caminho inteiro antes do trabalho de verdade. Mostre o bilhete e **espere o sim 2**. Depois grave no fim do `ponte.md`,
 entregue pela ponte e diga ao dono como acompanhar: na pasta `auto-bridge`, o `start.ps1` abre a tela **observa**, com o lote ao vivo, o custo, o quadro
 e o botão Parar.
+Na mesma resposta da entrega, agende uma volta a esta conversa para daqui a 10 minutos e diga a hora ao dono; sem
+como agendar, diga isso e peça para ele escrever "terminou" quando o observa mostrar o fim.
 
 ## Passo 6 · Fechar
 
-Leia o bilhete de volta, confira os arquivos e o git, e diga ao dono o que ficou pronto, quanto custou e o que não foi verificado. Com o **sim 3**, leve os
+Na volta agendada, sem esperar o dono perguntar, consulte o andamento. Ainda rodando: uma linha ao dono e outra volta,
+com a hora. Terminado: leia o bilhete de volta, confira os arquivos e o git, e diga ao dono o que ficou pronto, quanto custou e o que não foi verificado. Com o **sim 3**, leve os
 cards a "Entregue". Proponha o próximo card. A instalação terminou, e o projeto segue pelo ciclo normal.
 
 ## Se algo der errado

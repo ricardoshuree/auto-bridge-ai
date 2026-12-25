@@ -66,6 +66,8 @@ bloco do projeto, abaixo. Sair delas é decisão do dono.
   tomadas; sugestões; perguntas; linha "não verificado".
 - Gravado também no fim de `{{auto_bridge.pasta}}\bridge-notes\ponte.md`, com o cabeçalho
   "🟪 BILHETE · Claude Code → Claude do chat" e, na linha de baixo, a etapa e o lote.
+- O bilhete de volta vai no **último commit do lote**, com o `[x]` do último item e o card em
+  "{{kanban.etapas.teste}}"; só o placar, gravado depois, fica para o item 1 do lote seguinte.
 - Número só medido: sem medição, "—".
 
 ## 7. Idioma

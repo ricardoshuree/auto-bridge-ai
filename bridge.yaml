@@ -2,7 +2,7 @@
 # Este é o do próprio modelo: o auto-bridge usa a sua ponte para se construir.
 # O iniciar deixa este arquivo de fora ao copiar o modelo para um projeto novo.
 
-versao_metodo: 0.2.0            # versão do auto-bridge de onde a cópia veio
+versao_metodo: 0.3.0            # versão do auto-bridge de onde a cópia veio
 projeto:
   nome: "auto-bridge"
   pasta: "."                    # raiz do projeto: "." é o próprio modelo (num projeto, "..")

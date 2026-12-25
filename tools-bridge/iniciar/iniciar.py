@@ -89,7 +89,7 @@ PASTA_COPIA = "auto-bridge"
 
 SERVIDOR_DO_MODELO = "ponte-autobridge"
 PREFIXO_DO_MODELO = "ponte_ab_"
-VERSAO_PADRAO = "0.2.0"
+VERSAO_PADRAO = "0.3.0"
 
 # Caminhos (relativos à raiz do modelo, barra normal) que a cópia deixa de fora; __pycache__ em
 # qualquer nível.
@@ -179,11 +179,13 @@ def portas_dos_outros(config: Path | None, propria: Path | None = None) -> dict[
 
 
 def escolher_porta(valor: str | None, config: Path | None, propria: Path | None = None,
-                   em_uso=porta_em_uso) -> int | None:  # fmt: skip
+                   em_uso=None) -> int | None:  # fmt: skip
     """--porta-observa: None → None (fica null); "auto" → a primeira livre a partir da 8702 que
-    nenhum outro projeto registrado usa; número → ele, recusado se for de outro projeto."""
+    nenhum outro projeto registrado usa; número → ele, recusado se for de outro projeto.
+    em_uso: sem valor, porta_em_uso, lida na hora da chamada (não no valor padrão do argumento)."""
     if valor is None:
         return None
+    em_uso = em_uso or porta_em_uso
     outros = portas_dos_outros(config, propria)
     if valor.strip().lower() == "auto":
         for porta in range(PORTA_INICIAL, PORTA_FINAL + 1):

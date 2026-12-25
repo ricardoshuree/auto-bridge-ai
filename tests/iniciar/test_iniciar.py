@@ -860,6 +860,12 @@ def test_main_com_porta_auto_e_pelo_install(projeto, tmp_path, monkeypatch, caps
     assert "uv sync" not in saida
 
 
+def test_escolher_porta_le_a_porta_em_uso_na_hora_da_chamada(monkeypatch):
+    """A troca do porta_em_uso chega à função: o teste não depende da porta real da máquina."""
+    monkeypatch.setattr(iniciar, "porta_em_uso", lambda p: p != 8710)
+    assert iniciar.escolher_porta("auto", None) == 8710
+
+
 def test_main_recusa_porta_invalida_sem_gravar(projeto, tmp_path, capsys):
     codigo = iniciar.main(["--destino", str(projeto), "--nome", "P", "--servidor", "ponte-p", "--prefixo", "ponte_p_",
                            "--porta-observa", "x", "--sem-perguntas"], config_desktop=_desktop_com(tmp_path, {}))  # fmt: skip

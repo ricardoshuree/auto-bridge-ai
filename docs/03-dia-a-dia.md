@@ -27,8 +27,8 @@ O ciclo tem 7 fases e **3 portões**; nos portões, só o dono decide (`knowledg
 | **Portão 1** | Dono | Você aprova o DET. Sem o sim, nenhum bilhete é escrito. |
 | Desenhar o lote | Chat | O chat grava o bilhete no fim de `auto-bridge\bridge-notes\ponte.md` e mostra no bloco 🟪. |
 | **Portão 2** | Dono | Você aprova o bilhete. Sem o sim, nada é entregue pela ponte. |
-| Executar | Claude Code | O chat entrega pela `<prefixo>entregar`; o Claude Code faz os itens, com commit e push por item, e marca cada um no `andamento.md`. |
-| Bilhete de volta | Claude Code | Gravado no fim do `ponte.md`; ao terminar a execução, a ponte grava o placar. |
+| Executar | Claude Code | O chat entrega pela `<prefixo>entregar`; o Claude Code faz os itens, com commit e push por item, e marca cada um no `andamento.md`. Na mesma resposta da entrega, o chat agenda uma volta à conversa e diz a hora. |
+| Bilhete de volta | Claude Code | Gravado no fim do `ponte.md`, no último commit do lote; ao terminar a execução, a ponte grava o placar. O chat volta sozinho, sem você perguntar. |
 | Revisar | Chat | O chat lê o bilhete de volta (`<prefixo>bilhete`), o placar (`<prefixo>placar`) e o repositório, e mostra a revisão. |
 | **Portão 3** | Dono | Você aprova a entrega revisada. Sem o sim, o lote fica em teste. Com o sim, o trabalho do card entra no branch principal no lote seguinte (abaixo). |
 
@@ -49,6 +49,14 @@ conflito ou um teste falhar, ele desfaz a junção, para e avisa (guia 05). Um c
 depois de o anterior ser juntado ou recusado. Card recusado: o código fica no branch dele, e só os registros do método
 voltam ao principal. A regra inteira está em `knowledge-bridge\regras\trabalho.md`, seção 3.1.
 
+**O chat volta sozinho.** O Claude Code não consegue chamar o chat. Por isso, na resposta da entrega, o chat agenda
+uma volta a esta conversa para daqui a 10 minutos e diz a hora. Na volta, ele consulta o andamento: se o lote ainda
+roda, diz em uma linha onde está e agenda outra volta; se terminou, lê o bilhete de volta, confere e responde sem
+você perguntar; se parou ou espera você, explica e diz o que você decide. Se ele disser que não consegue agendar,
+escreva `terminou` no chat quando o observa mostrar o fim. A volta só confere e conta: nela, o chat não entrega outro
+lote, não junta branch e não publica, mesmo que você já tenha dito sim; o que depende de você fica preparado, à espera
+da sua resposta. A volta não aprova nada: os portões continuam seus.
+
 Mensagens prontas para colar no chat, nesta ordem (uma por momento):
 
 ```text
@@ -65,6 +73,12 @@ Como está o andamento da ponte?
 
 ```text
 O lote terminou: leia o bilhete de volta e o placar e faça a revisão.
+```
+
+Sem volta agendada (o chat disse que não consegue agendar), quando o observa mostrar o fim:
+
+```text
+terminou
 ```
 
 - **Se der errado:** a ponte recusa a entrega porque já há uma execução rodando → espere ela terminar (andamento); a

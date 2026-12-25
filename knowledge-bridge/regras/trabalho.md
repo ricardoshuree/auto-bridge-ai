@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.8 |
-| Data | 24/12/2026 |
+| Versão | 0.10 |
+| Data | 25/12/2026 |
 | Fonte | `knowledge-bridge\principios\principios.md`; método de parceria do projeto de origem (seções 1 e 3.3) |
 | Origem | Nosso método, salvo onde indicado |
 | Escopo | Genérico. Caminhos e comandos do projeto (pasta, comando de testes, timeout) vêm do `bridge.yaml`. |
@@ -50,6 +50,8 @@ segue com o que não depende dele.
 - **Placares pendentes no item 1:** o executor grava o placar do lote (`bridge-notes\placares\<id>.json`, versionado)
   depois do bilhete de volta, quando o Claude Code já terminou e não pode mais fazer o commit. Por isso o **item 1 de
   todo lote** faz o commit dos placares que ficaram fora do git; sem placar pendente, o bilhete de volta diz isso.
+- **O bilhete de volta vai no último commit do lote**, junto com o `[x]` do último item e o card em "Em teste": o
+  chat lê no git o que o Claude Code entregou. Só o placar, gravado depois, fica para o item 1 do lote seguinte.
 
 - **O card anda com o lote:** todo bilhete cita o seu card do quadro do Backlog.md (linha `Card: TASK-N`; com mais
   de um, `· card: TASK-N` em cada item). O caminho é card → especificação → bilhete → entrega. O Claude Code move o
@@ -101,6 +103,10 @@ depois do sim do dono em "Entregue".
      começa trazendo o branch de partida para o branch do card (`git merge <branch>`) e resolve o conflito ali; depois,
      a junção de novo, do passo 1.
   7. O branch do card **não se apaga**, nem nesta máquina nem no GitHub.
+- **Bilhete só de junção** (o bilhete curto, sem lote à vista): o card juntado já está em "Entregue" e não se move;
+  a linha `Branch` do bilhete repete a do card juntado. Não nasce branch novo: depois da junção, o andamento e o
+  bilhete de volta vão num commit no próprio branch de partida, onde a pasta fica até o próximo card. O placar desse
+  lote segue fora do git e entra no item 1 do próximo card, já no branch dele.
 - **Card recusado:** o card volta para a coluna "A fazer" (o nome vem de `kanban.etapas.a_fazer` do `bridge.yaml`),
   com o motivo escrito no card; quem move é o chat, como nas outras colunas dele. O código fica no branch dele, que
   não se apaga e não se junta. Só os registros voltam ao branch de partida, também no item 1 do lote seguinte:
@@ -169,3 +175,29 @@ escondida. Vai numa **linha de comentário** própria, com o motivo e o cartão 
   marca os que estão fora do formato; a revisão leva cada um para "Para depois" (modelo de revisão).
 
 - **Origem:** Ponytail, R2 (registro de dívida); o formato do marcador é do nosso método.
+
+## 9. O chat acompanha o lote até o fim
+
+O Claude Code não consegue chamar o chat: quando o lote termina, ninguém avisa a conversa. Por isso **quem volta para
+buscar o resultado é o chat**, sem esperar o dono perguntar.
+
+1. **Ao entregar** (a tool de entregar, ou a de responder, que continua o lote), o chat agenda, na mesma resposta, uma
+   volta a esta conversa para daqui a 10 minutos e diz a hora ao dono.
+2. **Na volta**, consulta o andamento:
+   - **rodando:** uma linha ao dono (em que item está) e uma nova volta agendada, com a hora;
+   - **terminado:** lê o bilhete de volta, confere os arquivos e o git e responde ao dono, na revisão de sempre;
+   - **esperando, parado, PAROU ou erro:** explica o que aconteceu e diz o que o dono decide.
+3. **Sem como agendar** uma volta (a versão do Claude Desktop não oferece), o chat diz isso ao dono na entrega e pede
+   para ele escrever "terminou" quando o observa mostrar o fim.
+4. **A volta só confere e conta.** A mensagem agendada pede só isso: conferir e contar o resultado. Na volta, o chat
+   não entrega outro lote, não junta branch e não publica, **mesmo com um sim dado antes**; o que depende do dono fica
+   preparado, à espera da resposta dele. Motivo: a volta chega sem o dono na conversa, e um passo sem volta (uma
+   entrega, uma junção, um envio ao GitHub público) precisa do dono presente. Voltar não é aprovar: os portões
+   continuam com o dono.
+
+A própria ponte lembra o chat: a resposta da entrega e da continuação traz o passo a passo no campo `proximo`, e o
+andamento traz o `proximo` conforme o estado. O texto nunca cita o nome de uma ferramenta de agendar: ele muda com a
+versão do Claude Desktop.
+
+- **Origem:** nosso método (lição L-28: o chat entregou e não voltou; e uma volta que mandava publicar foi barrada
+  pelo modo automático do Claude).

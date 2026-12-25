@@ -35,18 +35,64 @@ except ponte.ErroPonte as e:
 NOME = CFG.servidor
 T = CFG.tools  # ação → nome da tool
 
+# O Claude Code não consegue chamar o chat: quem volta para buscar o resultado é o chat. O
+# texto nunca cita o nome de uma ferramenta de agendar (ele muda com a versão do Claude Desktop).
+VOLTA = (
+    f"Depois de entregar, agende na mesma resposta uma volta a esta conversa, diga a hora ao dono "
+    f"e, na volta, acompanhe com {T['andamento']} até o fim, sem esperar a pergunta: a volta só confere "
+    "e conta o resultado."
+)
+
 mcp = FastMCP(
     NOME,
     instructions=(
         f"Ponte entre o Claude do chat e o Claude Code no projeto {CFG.nome_projeto}. "
-        f"Entregue o pedido com {T['entregar']}, acompanhe com {T['andamento']} (lote longo: "
-        f"manda e consulta depois), leia o bilhete de volta com {T['bilhete']}, responda no meio "
+        f"Entregue o pedido com {T['entregar']}, acompanhe com {T['andamento']}, leia o bilhete "
+        f"de volta com {T['bilhete']}, responda no meio "
         f"do lote com {T['responder']}, interrompa com {T['parar']}, veja os números de uma "
         f"execução com {T['placar']} e confira o último par de bilhetes com {T['checar']}. "
+        f"{VOLTA} "
         "Uma execução por vez. "
         "Aprovações continuam com o dono, no chat."
     ),
 )
+
+PROXIMO_ENTREGA = (
+    "Agende agora, nesta mesma resposta, uma volta a esta conversa para daqui a 10 minutos e diga "
+    "a hora ao dono; a mensagem agendada pede só conferir e contar o resultado. Na volta, "
+    f"{T['andamento']}; terminado, {T['bilhete']}, confira e responda sem esperar a pergunta. Na "
+    "volta, o chat não entrega outro lote, não junta branch e não publica, mesmo com um sim dado "
+    "antes: o que depende do dono fica preparado, à espera da resposta dele. Sem ferramenta de "
+    "agendar, diga isso ao dono e peça a ele para "
+    'escrever "terminou" quando o observa mostrar o fim.'
+)
+
+DECIDE = "e diga o que o dono decide"
+PROXIMO_ANDAMENTO = {
+    ponte.RODANDO: (
+        "Ainda rodando: diga ao dono, em uma linha, em que item está, agende outra volta a esta "
+        "conversa para daqui a 10 minutos e diga a hora ao dono."
+    ),
+    ponte.TERMINADO: (
+        f"Terminado: leia o bilhete com {T['bilhete']}, confira os arquivos e o git e responda ao "
+        "dono sem esperar a pergunta. Voltar não é aprovar: não entregue outro lote, não junte "
+        "branch e não publique; o que depende do dono fica preparado, à espera da resposta dele."
+    ),
+    ponte.ESPERANDO: (
+        f"Esperando o dono: leia o bilhete parcial com {T['bilhete']}, explique o que ele pede "
+        f"{DECIDE}; a resposta dele vai com {T['responder']}."
+    ),
+    ponte.PARADO: (
+        "Lote interrompido: explique ao dono onde parou (o último item feito e o primeiro sem [x]) "
+        f"{DECIDE}; continuar é com {T['responder']}."
+    ),
+    ponte.ERRO: f"A execução terminou com erro: explique ao dono o motivo (campo erro) {DECIDE}.",
+}
+PROXIMO_PAROU = (
+    "PAROU: o processo morreu no meio do lote. Explique ao dono o último evento e o primeiro item "
+    f"sem [x] {DECIDE}."
+)
+PROXIMO_SEM_EXECUCAO = "Nenhuma execução para acompanhar."
 
 PONTE_MD = CFG.relativo(CFG.ponte_md)
 ANDAMENTO_MD = CFG.relativo(CFG.andamento_md)
@@ -58,14 +104,26 @@ def _json(dados) -> str:
 
 def entregar(mensagem: str, liberar: list[str] | None = None, janela: bool = False) -> str:
     r = ponte.entregar(mensagem, liberar=liberar, janela=janela)
-    r["proximo"] = f"Acompanhe com {T['andamento']}; no fim, leia o bilhete com {T['bilhete']}."
+    r["proximo"] = PROXIMO_ENTREGA
     if r.get("avisos_molde"):
         r["proximo"] += f" O bilhete tem avisos do molde (avisos_molde); o relatório completo sai em {T['checar']}."
     return _json(r)
 
 
+def proximo_do_andamento(resumo: dict) -> str:
+    """O que o chat faz depois de ler o andamento, conforme o estado da última execução."""
+    execucao = resumo.get("execucao")
+    if not execucao:
+        return PROXIMO_SEM_EXECUCAO
+    if resumo.get("PAROU"):
+        return PROXIMO_PAROU
+    return PROXIMO_ANDAMENTO.get(execucao.get("estado"), f"Estado desconhecido: explique ao dono {DECIDE}.")
+
+
 def andamento() -> str:
-    return _json(ponte.resumo_andamento())
+    r = ponte.resumo_andamento()
+    r["proximo"] = proximo_do_andamento(r)
+    return _json(r)
 
 
 def bilhete() -> str:
@@ -77,7 +135,7 @@ def bilhete() -> str:
 
 def responder(mensagem: str, liberar: list[str] | None = None, janela: bool = False) -> str:
     r = ponte.responder(mensagem, liberar=liberar, janela=janela)
-    r["proximo"] = f"Acompanhe com {T['andamento']}."
+    r["proximo"] = PROXIMO_ENTREGA
     return _json(r)
 
 
@@ -98,6 +156,7 @@ DESCRICOES = {
         f'Entrega um pedido ao Claude Code (ex.: "Leia o último bilhete no fim de {PONTE_MD} e '
         'execute o lote 3."). Inicia um executor que segue rodando mesmo com o Claude Desktop '
         "fechado e devolve na hora o id da execução. Recusa se já houver uma execução em curso.\n\n"
+        f"{VOLTA} O passo a passo vem no campo proximo.\n\n"
         "liberar (opcional, por lote, com o aval do dono): \"web\" tira WebSearch e WebFetch dos "
         'bloqueados; "navegador" liga o Claude in Chrome. Padrão: tudo bloqueado.\n\n'
         "Confere o último bilhete do chat contra o molde e devolve os achados em avisos_molde "
@@ -114,7 +173,9 @@ DESCRICOES = {
         "Estado da última execução (rodando, esperando resposta, terminado, parado ou erro), "
         f"início, fim, últimos eventos resumidos e os itens do lote atual no {ANDAMENTO_MD}. Se "
         'o processo morreu com o estado "rodando", acusa PAROU (último evento e primeiro item sem '
-        "[x]) e grava no estado."
+        "[x]) e grava no estado. O campo proximo diz o que fazer conforme o estado: rodando, "
+        "outra volta agendada; terminado, ler o bilhete, conferir e responder; esperando, parado, "
+        "PAROU ou erro, explicar e dizer o que o dono decide."
     ),
     "bilhete": f"O último bilhete Claude Code → Claude do chat do {PONTE_MD}, inteiro.",
     "responder": (

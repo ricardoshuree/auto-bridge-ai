@@ -372,6 +372,100 @@ def test_servidor_bilhete_e_erro_visivel(repo):
     assert json.loads(servidor.andamento())["execucao"] is None
 
 
+# ── O "proximo": o chat volta sozinho para buscar o resultado ────────────────
+
+# nomes de ferramenta de agendar mudam com a versão do Claude Desktop: o texto nunca cita um
+NOMES_DE_AGENDAR = ("schedule", "cron", "timer", "remind", "lembrete", "mcp__")
+
+
+def _sem_nome_de_agendar(texto: str) -> None:
+    assert not [n for n in NOMES_DE_AGENDAR if n in texto.lower()], texto
+
+
+def test_proximo_da_entrega_e_da_resposta_manda_agendar_a_volta(repo, monkeypatch):
+    monkeypatch.setattr(ponte, "entregar", lambda m, **k: {"id": "x", "avisos_molde": []})
+    monkeypatch.setattr(ponte, "responder", lambda m, **k: {"id": "y"})
+    for texto in (json.loads(servidor.entregar("lote"))["proximo"],
+                  json.loads(servidor.responder("segue"))["proximo"]):  # fmt: skip
+        agendar = texto.index("Agende agora, nesta mesma resposta, uma volta a esta conversa")
+        volta = texto.index("ponte_teste_andamento")
+        fim = texto.index("ponte_teste_bilhete")
+        sem = texto.index('"terminou"')
+        assert agendar < volta < fim < sem, texto  # nesta ordem
+        assert "daqui a 10 minutos" in texto and "diga a hora ao dono" in texto
+        assert "sem esperar a pergunta" in texto and "observa" in texto
+        _sem_nome_de_agendar(texto)
+
+
+def test_proximo_da_entrega_diz_que_a_volta_so_confere(repo, monkeypatch):
+    """A mensagem agendada só confere e conta: na volta, nada de lote novo, junção ou publicação."""
+    monkeypatch.setattr(ponte, "entregar", lambda m, **k: {"id": "x", "avisos_molde": []})
+    monkeypatch.setattr(ponte, "responder", lambda m, **k: {"id": "y"})
+    for texto in (json.loads(servidor.entregar("lote"))["proximo"],
+                  json.loads(servidor.responder("segue"))["proximo"]):  # fmt: skip
+        assert "só conferir e contar o resultado" in texto, texto
+        for t in ("não entrega outro lote", "não junta branch", "não publica", "mesmo com um sim dado antes",
+                  "à espera da resposta dele"):  # fmt: skip
+            assert t in texto, (t, texto)
+        assert texto.index("não publica") < texto.index('"terminou"'), texto
+
+
+def test_proximo_do_andamento_terminado_diz_que_a_volta_so_confere(repo):
+    resp = _andamento_no_estado(repo, ponte.TERMINADO)
+    for t in ("não entregue outro lote", "não junte branch", "não publique"):
+        assert t in resp["proximo"], (t, resp["proximo"])
+
+
+def test_proximo_da_entrega_com_avisos_do_molde_continua_com_a_volta(repo, monkeypatch):
+    monkeypatch.setattr(ponte, "entregar", lambda m, **k: {"id": "x", "avisos_molde": ["sem FIM"]})
+    texto = json.loads(servidor.entregar("lote"))["proximo"]
+    assert "Agende agora" in texto and "ponte_teste_checar" in texto
+
+
+def _andamento_no_estado(repo, estado: str | None, lancador=lambda p: os.getpid()) -> dict:
+    r = ponte.entregar("lote", lancador=lancador)
+    if estado is not None:
+        ponte.atualizar_estado(_exec() / r["id"], estado=estado)
+    return json.loads(servidor.andamento())
+
+
+@pytest.mark.parametrize(
+    ("estado", "trechos"),
+    [
+        (ponte.RODANDO, ("agende outra volta", "10 minutos", "diga a hora ao dono")),
+        (ponte.TERMINADO, ("ponte_teste_bilhete", "confira", "sem esperar a pergunta", "Voltar não é aprovar")),
+        (ponte.ESPERANDO, ("ponte_teste_bilhete", "explique", "o que o dono decide", "ponte_teste_responder")),
+        (ponte.PARADO, ("interrompido", "explique", "o que o dono decide")),
+        (ponte.ERRO, ("erro", "explique", "o que o dono decide")),
+    ],
+)
+def test_proximo_do_andamento_em_cada_estado(repo, estado, trechos):
+    resp = _andamento_no_estado(repo, estado)
+    assert resp["execucao"]["estado"] == estado
+    for t in trechos:
+        assert t in resp["proximo"], (estado, resp["proximo"])
+    _sem_nome_de_agendar(resp["proximo"])
+
+
+def test_proximo_do_andamento_com_parou(repo):
+    resp = _andamento_no_estado(repo, None, lancador=lambda p: 999_999_999)
+    assert "PAROU" in resp and resp["proximo"].startswith("PAROU")
+    assert "explique" in resp["proximo"].lower() and "o que o dono decide" in resp["proximo"]
+
+
+def test_proximo_do_andamento_sem_execucao_nenhuma_nao_da_erro(repo):
+    resp = json.loads(servidor.andamento())
+    assert resp["execucao"] is None and "Nenhuma execução" in resp["proximo"]
+    assert "agende" not in resp["proximo"].lower()
+
+
+def test_instrucoes_e_descricao_da_entrega_falam_da_volta():
+    entregar = next(t for t in asyncio.run(servidor.mcp.list_tools()) if t.name == "ponte_teste_entregar")
+    for texto in (servidor.mcp.instructions, entregar.description):
+        assert "agende" in texto.lower() and "volta a esta conversa" in texto, texto
+        _sem_nome_de_agendar(texto)
+
+
 # ── Executor destacado de verdade (processo à parte, cliente falso) ──────────
 
 

@@ -83,12 +83,22 @@ A ponte deste projeto é o servidor MCP `{{mcp.servidor}}`. As tools têm o pref
 | Tool | Quando usar |
 |---|---|
 | `{{mcp.prefixo_tools}}entregar` | depois do "sim" do dono, com o bilhete já gravado por você no fim do `ponte.md`: entrega o pedido ao Claude Code |
-| `{{mcp.prefixo_tools}}andamento` | para acompanhar a execução (lote longo: entregar e consultar depois) |
+| `{{mcp.prefixo_tools}}andamento` | para acompanhar a execução, na volta agendada depois da entrega (regra abaixo) |
 | `{{mcp.prefixo_tools}}bilhete` | para ler o bilhete de volta quando a execução terminar |
 | `{{mcp.prefixo_tools}}responder` | quando o lote parou esperando o dono e ele respondeu |
 | `{{mcp.prefixo_tools}}parar` | para interromper a execução em curso, a pedido do dono |
 | `{{mcp.prefixo_tools}}placar` | para ver os números de uma execução (custo equivalente, tokens, turnos, tempo, commits, linhas, testes) |
 | `{{mcp.prefixo_tools}}checar` | para conferir o último par de bilhetes (molde, checagem cruzada) e os atalhos `shortcut:` do código; só lê |
+
+**Você acompanha o lote até o fim.** O Claude Code não consegue chamar você: quem volta para buscar o resultado é
+você, sem esperar o dono perguntar. Ao entregar (`{{mcp.prefixo_tools}}entregar` ou `{{mcp.prefixo_tools}}responder`),
+agende na mesma resposta uma volta a esta conversa para daqui a 10 minutos e diga a hora ao dono. Na volta,
+`{{mcp.prefixo_tools}}andamento`: rodando, uma linha ao dono e outra volta agendada, com a hora; terminado, leia o
+bilhete com `{{mcp.prefixo_tools}}bilhete`, confira os arquivos e o git e responda; esperando, parado, PAROU ou erro,
+explique e diga o que o dono decide. Sem como agendar, diga isso ao dono e peça para ele escrever "terminou" quando
+o observa mostrar o fim. **A volta só confere e conta** (a mensagem agendada pede só isso): não entregue outro lote,
+não junte branch e não publique, mesmo com um sim dado antes; o que depende do dono fica preparado, à espera da
+resposta dele. Voltar não é aprovar: os portões continuam com o dono.
 
 Uma execução por vez. Enquanto o Claude Code trabalha, você só lê o repositório. Aprovações continuam com o dono, no
 chat. Use só as tools com o prefixo deste projeto: outro projeto pode ter a sua ponte no mesmo Claude Desktop.
