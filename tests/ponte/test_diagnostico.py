@@ -91,6 +91,17 @@ def _com(conferencias, nivel: str, trecho: str) -> list:
     return [c for c in conferencias if c.nivel == nivel and trecho in c.texto]
 
 
+CONFERIR_PONTE = diagnostico.conferir_ponte  # a de verdade, para os casos test_ponte_*
+
+
+@pytest.fixture(autouse=True)
+def _ponte_falsa(monkeypatch, request):
+    """Fora dos casos test_ponte_*, a conferência da ponte vira um ✅: o servidor.py do projeto falso
+    é só um texto."""
+    if not request.node.name.startswith("test_ponte_"):
+        monkeypatch.setattr(diagnostico, "conferir_ponte", lambda cfg, **k: [diagnostico.Conferencia(OK, "a ponte responde (falsa)")])
+
+
 # ── Tudo em dia ──────────────────────────────────────────────────────────────
 
 
@@ -526,6 +537,27 @@ def test_parada_desligada_no_doctor_nao_diz_nada(projeto, tmp_path, linha):
     assert not [c for c in r if "parada_lote_usd" in c.texto or "parada automática" in c.texto] and set(_niveis(r)) == {OK}
 
 
+
+@pytest.mark.parametrize(("linha", "valor", "motivo"), [
+    ("oito", "'oito'", "não é um número"),
+    ("true", "True", "é um booleano, não um número"),
+    ("0", "0", "precisa ser maior que zero"),
+    ("-2", "-2", "precisa ser maior que zero"),
+    (".inf", "inf", "não é um número finito"),
+])  # fmt: skip
+def test_aviso_de_custo_invalido_no_doctor_e_erro_com_campo_valor_e_motivo(projeto, tmp_path, linha, valor, motivo):
+    """custo.teto_lote_usd inválido → ❌ com o campo, o valor e o motivo, pela regra única da entrega
+    (antes deste lote, o doctor não dizia nada e o problema só aparecia com o lote rodando)."""
+    texto = BRIDGE_YAML.format(comando="pytest -q", regra="Nada se apaga.") + f"custo:\n  teto_lote_usd: {linha}\n"
+    _crlf(projeto / "bridge.yaml", texto)
+    r = diagnostico.diagnosticar(projeto, _desktop(tmp_path, {"ponte-falso": _registrado(projeto)}))
+    (erro,) = [c for c in r if c.nivel == ERRO]
+    assert "custo.teto_lote_usd" in erro.texto and f"inválido: {valor} ({motivo})" in erro.texto
+    assert "custo.teto_lote_usd" in erro.acao and "Configurações" in erro.acao
+    assert diagnostico.conferir_teto({"custo": {"teto_lote_usd": 8}}, projeto / "bridge.yaml") == []
+    assert diagnostico.conferir_teto({"custo": {"teto_lote_usd": None}}, projeto / "bridge.yaml") == []
+    assert diagnostico.conferir_teto({}, projeto / "bridge.yaml") == []
+
 # ── O quadro do Backlog.md ───────────────────────────────────────────────────
 
 
@@ -631,3 +663,99 @@ def test_porta_so_deste_projeto_nao_gera_linha(projeto, tmp_path):
     config = _desktop(tmp_path, {"ponte-falso": _registrado(projeto), "ponte-vz": _outro(tmp_path, "ponte-vz", "8702")})
     assert diagnostico.conferir_porta_observa(cfg, config) == []
     assert diagnostico.conferir_porta_observa(cfg, None) == []
+
+
+# ── A ponte responde (o servidor.py pelo stdio) ─────────────────────────────
+
+
+def _servidor_falso(ab: Path, prefixo: str = "ponte_fx_", modo: str = "ok") -> Path:
+    """Um servidor MCP de mentira no lugar do servidor.py da cópia: ok, mudo (não responde), cai (sai
+    na subida com o motivo na saída de erro) ou erro (o andamento falha)."""
+    texto = f'''import sys, time
+from mcp.server.fastmcp import FastMCP
+if {modo!r} == "mudo":
+    time.sleep(120)
+if {modo!r} == "cai":
+    print("ponte: não subi. campo obrigatório ausente no bridge.yaml: mcp.servidor", file=sys.stderr)
+    raise SystemExit(2)
+mcp = FastMCP("falso")
+def _fazer(acao):
+    def f() -> str:
+        if acao == "andamento" and {modo!r} == "erro":
+            raise RuntimeError("andamento quebrado de propósito")
+        return '{{"andamento": []}}'
+    return f
+for acao in ("entregar", "andamento", "bilhete", "responder", "parar", "placar", "checar"):
+    mcp.tool(name={prefixo!r} + acao)(_fazer(acao))
+mcp.run()
+'''
+    arq = ab / "tools-bridge" / "ponte" / "servidor.py"
+    arq.write_text(texto, encoding="utf-8")
+    return arq
+
+
+def _cfg(ab: Path):
+    return configuracao.carregar(ab / "bridge.yaml")
+
+
+def test_ponte_que_nao_sobe_e_erro_no_doctor(projeto, tmp_path):
+    _servidor_falso(projeto, modo="cai")
+    r = diagnostico.diagnosticar(projeto, _desktop(tmp_path, {"ponte-falso": _registrado(projeto)}))
+    (c,) = _com(r, ERRO, "a ponte não subiu pelo stdio")
+    assert "campo obrigatório ausente no bridge.yaml: mcp.servidor" in c.texto
+    assert "reinicie o Claude Desktop" in c.acao
+
+
+def test_ponte_com_as_sete_ferramentas_e_ok_com_o_numero(projeto):
+    _servidor_falso(projeto)
+    (c,) = CONFERIR_PONTE(_cfg(projeto))
+    assert c.nivel == OK and "7 ferramentas com o prefixo ponte_fx_" in c.texto, c.linhas()
+
+
+def test_ponte_com_prefixo_trocado_e_erro(projeto):
+    _servidor_falso(projeto, prefixo="ponte_xx_")
+    (c,) = CONFERIR_PONTE(_cfg(projeto))
+    assert c.nivel == ERRO and "sem as ferramentas ponte_fx_andamento" in c.texto and "ponte_xx_entregar" in c.texto, c.linhas()
+
+
+def test_ponte_muda_e_erro_no_limite_e_o_processo_sai(projeto):
+    import psutil
+
+    arq = _servidor_falso(projeto, modo="mudo")
+    inicio = __import__("time").monotonic()
+    (c,) = CONFERIR_PONTE(_cfg(projeto), limite_s=3)
+    assert c.nivel == ERRO and "não respondeu em 3 s" in c.texto, c.linhas()
+    assert __import__("time").monotonic() - inicio < 15
+
+    def vivos():
+        achados = []
+        for p in psutil.process_iter(["cmdline"]):
+            try:
+                if str(arq) in " ".join(p.info["cmdline"] or []):
+                    achados.append(p.pid)
+            except (psutil.Error, TypeError):
+                continue
+        return achados
+
+    for _ in range(20):
+        if not vivos():
+            break
+        __import__("time").sleep(0.25)
+    assert vivos() == []
+
+
+def test_ponte_com_o_andamento_em_erro_e_erro(projeto):
+    _servidor_falso(projeto, modo="erro")
+    (c,) = CONFERIR_PONTE(_cfg(projeto))
+    assert c.nivel == ERRO and "ponte_fx_andamento deu erro" in c.texto and "andamento quebrado de propósito" in c.texto, c.linhas()
+
+
+def test_ponte_de_verdade_responde_e_nao_grava_nada(projeto):
+    for arq in (RAIZ_MODELO / "tools-bridge" / "ponte").glob("*.py"):
+        shutil.copy2(arq, projeto / "tools-bridge" / "ponte" / arq.name)
+    pasta = projeto.parent
+    antes = {x: x.read_bytes() for x in pasta.rglob("*") if x.is_file() and ".git" not in x.parts}
+    (c,) = CONFERIR_PONTE(_cfg(projeto))
+    assert c.nivel == OK and "7 ferramentas com o prefixo ponte_fx_" in c.texto and "ponte_fx_andamento respondeu" in c.texto, c.linhas()
+    depois = {x: x.read_bytes() for x in pasta.rglob("*") if x.is_file() and ".git" not in x.parts}
+    assert depois == antes

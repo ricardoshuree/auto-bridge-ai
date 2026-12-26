@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.10 |
+| Versão | 0.11 |
 | Data | 25/12/2026 |
 | Fonte | `knowledge-bridge\principios\principios.md`; método de parceria do projeto de origem (seções 1 e 3.3) |
 | Origem | Nosso método, salvo onde indicado |
@@ -106,7 +106,8 @@ depois do sim do dono em "Entregue".
 - **Bilhete só de junção** (o bilhete curto, sem lote à vista): o card juntado já está em "Entregue" e não se move;
   a linha `Branch` do bilhete repete a do card juntado. Não nasce branch novo: depois da junção, o andamento e o
   bilhete de volta vão num commit no próprio branch de partida, onde a pasta fica até o próximo card. O placar desse
-  lote segue fora do git e entra no item 1 do próximo card, já no branch dele.
+  lote segue fora do git e entra no item 1 do próximo card, já no branch dele. O bilhete de volta dele também traz a
+  seção STATUS POR ITEM, com uma linha só: a da junção.
 - **Card recusado:** o card volta para a coluna "A fazer" (o nome vem de `kanban.etapas.a_fazer` do `bridge.yaml`),
   com o motivo escrito no card; quem move é o chat, como nas outras colunas dele. O código fica no branch dele, que
   não se apaga e não se junta. Só os registros voltam ao branch de partida, também no item 1 do lote seguinte:
@@ -201,3 +202,18 @@ versão do Claude Desktop.
 
 - **Origem:** nosso método (lição L-28: o chat entregou e não voltou; e uma volta que mandava publicar foi barrada
   pelo modo automático do Claude).
+
+## 10. Testes que cabem no tempo de um comando
+
+Cada comando do Claude Code tem um limite de tempo (`execucao.timeout_testes_s` do `bridge.yaml`). A suíte que não
+cabe nesse tempo **se divide**, e cada parte roda **em primeiro plano**:
+
+1. Uma pasta de testes por comando. Uma pasta que sozinha passa do limite vai um arquivo por comando; um arquivo que
+   passa do limite vai em partes, escolhidas pelo nome dos testes, de modo que as partes somadas deem o arquivo
+   inteiro.
+2. O tempo de cada comando é medido e anotado. O que chega perto do limite se divide antes de passar dele.
+3. O `execucao.comando_testes` do `bridge.yaml` diz como dividir, quando a suíte não cabe num comando só.
+4. **O turno nunca termina com um comando em segundo plano.** Numa execução pela ponte, o aviso de que o comando
+   terminou não chega: o turno acaba, o lote para sem bilhete de volta, e o que o comando provaria se perde.
+
+- **Origem:** nosso método (lições L-09 e L-29).

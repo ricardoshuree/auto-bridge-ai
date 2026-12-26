@@ -115,14 +115,52 @@ def test_dois_projetos_convivem_no_mesmo_desktop(tmp_path, cfg_desktop):
 def test_remover_com_backup_e_sem_registro_nao_grava(tools, cfg_desktop):
     outro = {"command": "x.exe"}
     cfg_desktop.parent.mkdir(parents=True)
-    cfg_desktop.write_text(json.dumps({"mcpServers": {"ponte-x": {"command": "p"}, "outro": outro}, "a": 1}),
+    cfg_desktop.write_text(json.dumps({"mcpServers": {"ponte-x": registrar.entrada_desktop(tools), "outro": outro}, "a": 1}),
                            encoding="utf-8")  # fmt: skip
-    r = registrar.remover_do_desktop(cfg_desktop, "ponte-x")
+    r = registrar.remover_do_desktop(cfg_desktop, "ponte-x", tools)
     assert r["mudou"] is True and "ponte-x" in r["backup"].read_text(encoding="utf-8")
     assert json.loads(cfg_desktop.read_text(encoding="utf-8")) == {"mcpServers": {"outro": outro}, "a": 1}
     antes = cfg_desktop.read_bytes()
-    assert registrar.remover_do_desktop(cfg_desktop, "ponte-x") == {"mudou": False, "backup": None}
+    assert registrar.remover_do_desktop(cfg_desktop, "ponte-x", tools) == {"mudou": False, "backup": None}
     assert cfg_desktop.read_bytes() == antes
+
+
+@pytest.mark.parametrize("alheio", [
+    {"command": "p.exe", "args": ["C:/outra pasta/auto-bridge/tools-bridge/ponte/servidor.py"]},
+    {"command": "p.exe"},  # sem servidor.py: não dá para dizer que é desta cópia
+])  # fmt: skip
+def test_remover_so_tira_o_registro_desta_copia(tools, cfg_desktop, alheio):
+    """O mesmo projeto em duas pastas da máquina (o mesmo nome de ponte): tirar uma não tira o registro
+    da outra."""
+    cfg_desktop.parent.mkdir(parents=True)
+    cfg_desktop.write_text(json.dumps({"mcpServers": {"ponte-x": alheio}}), encoding="utf-8")
+    antes = cfg_desktop.read_bytes()
+    r = registrar.remover_do_desktop(cfg_desktop, "ponte-x", tools)
+    assert r == {"mudou": False, "backup": None, "outro": (alheio.get("args") or ["?"])[0]}
+    assert cfg_desktop.read_bytes() == antes and not list(cfg_desktop.parent.glob("*.backup_*"))
+
+
+def test_main_remover_com_raiz_tira_a_copia_indicada_e_deixa_a_de_outra_pasta(tmp_path, cfg_desktop, capsys):
+    """--remover --raiz <cópia>: o bridge.yaml e o tools-bridge são os da cópia (o uninstall roda o
+    registrar.py do modelo, que já tem a regra, mesmo numa cópia antiga)."""
+    copia = tmp_path / "projeto" / "auto-bridge"
+    escrever_bridge_yaml(copia, servidor="ponte-loja", pasta="..")
+    outra = tmp_path / "outra" / "auto-bridge"
+    cfg_desktop.parent.mkdir(parents=True)
+    cfg_desktop.write_text(json.dumps({"mcpServers": {"ponte-loja": registrar.entrada_desktop(outra / "tools-bridge")}}),
+                           encoding="utf-8")  # fmt: skip
+    antes = cfg_desktop.read_bytes()
+    assert registrar.main(["--remover", "--raiz", str(copia)], config=cfg_desktop) == 0
+    saida = capsys.readouterr().out
+    assert saida.startswith("AVISO ponte-loja") and "aponta para outro servidor.py" in saida and "ficou como está" in saida
+    assert str(outra / "tools-bridge" / "ponte" / "servidor.py") in saida
+    assert cfg_desktop.read_bytes() == antes
+    cfg_desktop.write_text(json.dumps({"mcpServers": {"ponte-loja": registrar.entrada_desktop(copia / "tools-bridge")}}),
+                           encoding="utf-8")  # fmt: skip
+    assert registrar.main(["--remover", "--raiz", str(copia)], config=cfg_desktop) == 0
+    assert "OK    ponte-loja removido de" in capsys.readouterr().out
+    assert json.loads(cfg_desktop.read_text(encoding="utf-8"))["mcpServers"] == {}
+    assert registrar.main(["--raiz", str(copia)], config=cfg_desktop) == 2  # --raiz só com --remover (ou --outros)
 
 
 def test_main_usa_o_nome_do_bridge_yaml(tmp_path, monkeypatch, cfg_desktop, tools, capsys):

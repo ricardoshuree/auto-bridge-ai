@@ -16,7 +16,8 @@
 # %USERPROFILE%\.local\bin (onde os instaladores oficiais os põem): ⚠️ com o comando que acrescenta a
 # pasta ao PATH do usuário, em vez do ❌ "não encontrado".
 # Com o .venv, chama tools-bridge\ponte\diagnostico.py (bridge.yaml, <sinais>, {{ }} nas
-# instruções, projeto do cliente, registro e colisão no Claude Desktop, porta_observa igual à de outro
+# instruções, projeto do cliente, registro e colisão no Claude Desktop, a ponte que responde (o servidor.py
+# pelo stdio, as sete ferramentas com o prefixo e o andamento), porta_observa igual à de outro
 # projeto registrado (⚠️), CRLF) e a linha com o resumo das
 # checagens (molde e cruzada do último par de bilhetes; atalhos): ✅ sem achado, ⚠️ com achado, nunca ❌.
 

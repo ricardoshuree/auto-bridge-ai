@@ -157,6 +157,129 @@ def test_parar_sem_execucao(repo):
         ponte.parar()
 
 
+
+# ── A configuração é conferida antes da entrega ─────────────────────────────
+# O bridge.yaml do disco é lido de novo na hora da entrega; o servidor que já subiu segue com o que
+# leu (ponte._config não muda).
+
+INVALIDOS = [
+    ("oito", "'oito'", "não é um número"),
+    ("true", "True", "é um booleano, não um número"),
+    ("0", "0", "precisa ser maior que zero"),
+    ("-2", "-2", "precisa ser maior que zero"),
+    (".inf", "inf", "não é um número finito"),
+]
+
+
+def _so_custo(repo, linhas: str) -> None:
+    """Troca a seção custo do bridge.yaml no disco, sem recarregar a configuração da ponte."""
+    arq = repo / "bridge.yaml"
+    base = arq.read_text(encoding="utf-8").split("custo:")[0]
+    arq.write_text(base + "custo:\n" + linhas, encoding="utf-8")
+
+
+class _Lancador:
+    def __init__(self):
+        self.chamadas = []
+
+    def __call__(self, pasta):
+        self.chamadas.append(pasta)
+        return os.getpid()
+
+
+def _nada_criado(lancador) -> None:
+    assert lancador.chamadas == []
+    assert not _exec().exists() or not any(p.is_dir() for p in _exec().iterdir())
+
+
+def test_entregar_com_bridge_yaml_quebrado_nao_cria_a_pasta(repo):
+    cfg = ponte.config()
+    for quebrado, trecho in (("projeto: [\n", "ilegível"), ('projeto:\n  nome: "x"\n', "mcp.servidor"), ("- uma lista\n", "não é um mapa")):
+        (repo / "bridge.yaml").write_text(quebrado, encoding="utf-8")
+        lancador = _Lancador()
+        with pytest.raises(ponte.ErroPonte) as e:
+            ponte.entregar("execute o lote", lancador=lancador)
+        texto = str(e.value)
+        assert texto.startswith("Entrega recusada, nada foi criado nem lançado:") and "não carrega" in texto
+        assert trecho in texto and "Corrija o bridge.yaml (o doctor.ps1 mostra o mesmo motivo) e entregue de novo" in texto
+        assert texto.endswith("o Claude Desktop não precisa reiniciar.") and texto.count("Corrija") == 1
+        _nada_criado(lancador)
+        assert ponte.config() is cfg  # o servidor que já subiu segue com o que leu
+
+
+@pytest.mark.parametrize(("linha", "valor", "motivo"), INVALIDOS)
+def test_parada_automatica_invalida_recusa_a_entrega_com_campo_valor_e_motivo(repo, linha, valor, motivo):
+    _so_custo(repo, f"  teto_lote_usd: 8\n  parada_lote_usd: {linha}\n")
+    lancador = _Lancador()
+    with pytest.raises(ponte.ErroPonte) as e:
+        ponte.entregar("execute o lote", lancador=lancador)
+    texto = str(e.value)
+    assert texto.startswith("Entrega recusada, nada foi criado nem lançado: custo.parada_lote_usd inválido")
+    assert f": {valor} ({motivo})" in texto and "null para lote sem parada automática" in texto
+    assert texto.endswith("Depois, entregue de novo; o Claude Desktop não precisa reiniciar.") and texto.count("Corrija") == 1
+    _nada_criado(lancador)
+
+
+@pytest.mark.parametrize(("linha", "valor", "motivo"), INVALIDOS)
+def test_aviso_de_custo_invalido_nao_recusa_e_volta_no_resultado(repo, linha, valor, motivo):
+    _so_custo(repo, f"  teto_lote_usd: {linha}\n")
+    lancador = _Lancador()
+    r = ponte.entregar("execute o lote", lancador=lancador)
+    assert len(lancador.chamadas) == 1 and (_exec() / r["id"]).is_dir()
+    (aviso,) = r["avisos_configuracao"]
+    assert aviso.startswith("custo.teto_lote_usd inválido") and f": {valor} ({motivo})" in aviso
+    assert aviso.endswith("O lote segue sem o aviso de custo.")
+    proximo = json.loads(servidor._json(servidor._proximo_da_entrega(dict(r))))["proximo"]
+    assert proximo.endswith(servidor.AVISO_CONFIGURACAO)
+
+
+@pytest.mark.parametrize("linhas", ["  teto_lote_usd: 8\n", "  teto_lote_usd: null\n  parada_lote_usd: null\n",
+                                    "  teto_lote_usd: 8\n  parada_lote_usd: 12\n", ""])  # fmt: skip
+def test_configuracao_valida_entrega_sem_aviso(repo, linhas):
+    _so_custo(repo, linhas)
+    r = ponte.entregar("execute o lote", lancador=_lancador_vivo)
+    assert "avisos_configuracao" not in r
+    assert servidor._proximo_da_entrega(dict(r))["proximo"] == servidor.PROXIMO_ENTREGA
+
+
+def test_conferir_de_novo_nao_muda_o_prefixo_nem_as_pastas(repo, tmp_path):
+    cfg = ponte.config()
+    outra = tmp_path / "outra"
+    outra.mkdir()
+    texto = (repo / "bridge.yaml").read_text(encoding="utf-8")
+    (repo / "bridge.yaml").write_text(texto.replace("ponte_teste_", "outro_").replace('pasta: "."', f'pasta: "{outra.as_posix()}"'),
+                                      encoding="utf-8")  # fmt: skip
+    r = ponte.entregar("execute o lote", lancador=_lancador_vivo)
+    assert ponte.config() is cfg and cfg.prefixo == "ponte_teste_" and cfg.raiz_projeto == repo.resolve()
+    assert (cfg.execucoes / r["id"]).is_dir() and not (outra / "bridge-notes").exists()
+
+
+def test_responder_com_bridge_yaml_quebrado_nao_muda_a_execucao_de_origem(repo):
+    r = ponte.entregar("lote", lancador=_lancador_vivo)
+    origem = _exec() / r["id"]
+    ponte.atualizar_estado(origem, estado=ponte.ESPERANDO, sessao="abc-123")
+    antes = {p.name: p.read_bytes() for p in origem.iterdir()}
+    for quebrado in ("projeto: [\n", None):
+        if quebrado is None:
+            _so_custo(repo, "  parada_lote_usd: -1\n")
+        else:
+            (repo / "bridge.yaml").write_text(quebrado, encoding="utf-8")
+        lancador = _Lancador()
+        with pytest.raises(ponte.ErroPonte, match="^Entrega recusada, nada foi criado nem lançado"):
+            ponte.responder("pode seguir", lancador=lancador)
+        assert lancador.chamadas == [] and ponte.execucoes() == [origem]
+        assert {p.name: p.read_bytes() for p in origem.iterdir()} == antes
+
+
+def test_responder_com_aviso_de_custo_invalido_segue_e_avisa(repo):
+    r = ponte.entregar("lote", lancador=_lancador_vivo)
+    ponte.atualizar_estado(_exec() / r["id"], estado=ponte.ESPERANDO, sessao="abc-123")
+    _so_custo(repo, "  teto_lote_usd: zero\n")
+    time.sleep(1.1)  # id novo (data e hora no nome)
+    r2 = ponte.responder("pode seguir", lancador=_lancador_vivo)
+    assert r2["avisos_configuracao"][0].startswith("custo.teto_lote_usd inválido")
+    assert ponte.ler_json(_exec() / r2["id"] / "pedido.json")["resume"] == "abc-123"
+
 # ── Leitura das notas ────────────────────────────────────────────────────────
 
 
@@ -2185,9 +2308,11 @@ def test_continuacao_recomeca_a_conta(auto):
      (".nan", "nan", "não é um número finito")],
 )  # fmt: skip
 def test_valor_invalido_vira_aviso_e_o_lote_segue_sem_parada(auto, linha, valor, motivo):
-    _parada(auto, linha)
+    """A entrega recusa parada inválida; se o arquivo muda entre a entrega e o começo do
+    executor, o executor ainda registra o aviso e segue sem parada."""
+    _parada(auto, None)
     est, pasta, resp = _com_custo([("custo", 99.0), ("ferramenta", None), ("item", 1), ("item", 2), ("item", 3),
-                                   ("bilhete", "1 completo")])  # fmt: skip
+                                   ("bilhete", "1 completo")], antes=lambda p: _parada(auto, linha))  # fmt: skip
     assert est["estado"] == ponte.TERMINADO and est["limites_lote"] == {"teto_lote_usd": 8, "parada_lote_usd": None}
     (aviso,) = _eventos(pasta, "aviso")
     assert aviso["campo"] == "custo.parada_lote_usd" and aviso["valor"] == valor and aviso["motivo"] == motivo

@@ -462,13 +462,27 @@ def _rodar_js(codigo: str) -> str:
 @pytest.mark.parametrize(
     ("resumo", "classe"),
     [("291 passed, 1 skipped in 46.12s", "aprovado"), ("All checks passed!", "aprovado"),
-     ("1 failed, 290 passed in 45.0s", "falha"), ("FAILED tests/x.py::t - assert 0", "falha"),
-     ("2 passed, 1 error in 3.1s", "falha"), ("ERROR collecting tests/x.py", "falha"),
-     ("sys 0m0.061s", ""), (None, "")],
+     ("1 failed, 290 passed in 45.0s", "falha"), ("10 failed, 2 passed in 9.0s", "falha"),
+     ("2 passed, 1 error in 3.1s", "falha"), ("1 error in 0.5s", "falha"), ("ERROR collecting tests/x.py", "falha"),
+     ("12 passed, 0 failed", "aprovado"), ("Found 0 errors. 12 passed", "aprovado"), ("no errors · 3 passed", "aprovado"),
+     ("0 errors", ""), ("no errors", ""), ("0 failed", ""),
+     ("FAILED tests/x.py::t - assert 0", ""), ("sys 0m0.061s", ""), (None, "")],
 )  # fmt: skip
 def test_classe_do_resultado_de_teste(resumo, classe):
-    """Falha ("failed", "FAILED", "error") → laranja; "passed" sem falha → verde terminal."""
+    """A regra do ao_vivo.py: "N failed" com N > 0, ou "error(s)" fora de "0 errors" e "no errors" → laranja;
+    "passed" sem falha → verde terminal. "0 errors" e "0 failed" não são falha (antes, saíam em laranja)."""
     assert _rodar_js(_funcao_js("classeTeste") + f"\nprocess.stdout.write(classeTeste({json.dumps(resumo)}))") == classe  # fmt: skip
+
+
+@pytest.mark.skipif(NODE is None, reason="node não encontrado")
+@pytest.mark.parametrize(("resumo", "erro", "classe"), [("FAILED tests/x.py::t - assert 0", True, "falha"),
+                                                         ("12 passed", True, "falha"), ("12 passed", False, "aprovado"),
+                                                         ("0 errors", None, "")])  # fmt: skip
+def test_classe_do_resultado_com_o_erro_do_comando(resumo, erro, classe):
+    """O comando que deu erro (o campo erro do placar: timeout, queda ou saída com falha) é falha, como no
+    ao_vivo.py, mesmo que o texto não diga."""
+    js_ = _funcao_js("classeTeste") + f"\nprocess.stdout.write(classeTeste({json.dumps(resumo)},{json.dumps(erro)}))"
+    assert _rodar_js(js_) == classe
 
 
 def _variaveis(bloco: str) -> dict[str, str]:
@@ -509,7 +523,7 @@ def test_cores_do_dono_nos_lugares_pedidos():
     assert '<td class="n mais">' in pagina and '<td class="n menos">' in pagina
     # resultado de testes: a última rodada e cada linha das rodadas do lote passam pela classeTeste
     assert '$("ultteste").className="big "+classeTeste(' in pagina
-    assert '<span class="${classeTeste(x.resumo)}">' in pagina
+    assert '<span class="${classeTeste(x.resumo,x.erro)}">' in pagina  # com o erro do comando, como no ao_vivo.py
 
 
 # ── A aba Ciclo e a rota /api/ciclo ─────────────────────────────────────────
@@ -609,6 +623,82 @@ def test_ciclo_agora_volta_sem_bilhete_mais_novo_e_revisar(notas):
     assert [f["cor"] for f in c["fases"]][:5] == ["ok"] * 5
     assert c["status_por_lote"][-1]["DONE"] == 2
 
+
+
+def _par(lote: int, volta: str | None) -> str:
+    """Um bilhete do chat da Fase 22 e, se houver, o bilhete de volta do mesmo lote com o corpo `volta`."""
+    ida = (f"🟪 BILHETE · Claude do chat → Claude Code\nFase: 22 · Lote: {lote}\n\nITENS\n\n1. Um\n2. Dois\n\n"
+           "FIM DO BILHETE\n\n---\n\n")  # fmt: skip
+    if volta is None:
+        return ida
+    return ida + f"🟪 BILHETE · Claude Code → Claude do chat\nFase: 22 · Lote: {lote}\n\n{volta}\n\nFIM DO BILHETE\n\n---\n\n"
+
+
+TABELA_STATUS = "STATUS POR ITEM\n| Item | Status | Arquivo | Commit |\n|---|---|---|---|\n| 1/2 | DONE | a | 1 |\n| 2/2 | BLOCKED | b | 2 |"
+PONTE_STATUS = (_par(1, TABELA_STATUS)
+                + _par(2, "STATUS: 2 DONE (itens 1 e 2).\n\nTotal: 2 DONE.")  # sem a seção: nada se deduz deste texto
+                + _par(3, "STATUS POR ITEM\nos dois itens ficaram prontos.")  # a seção sem linha | k/M | status |
+                + _par(4, None))  # sem bilhete de volta: fica fora  # fmt: skip
+
+
+def test_status_por_lote_tem_todo_lote_com_bilhete_de_volta_na_ordem(notas):
+    """Todo lote com bilhete de volta aparece, na ordem do ponte.md; sem STATUS POR ITEM, None nas quatro
+    contagens e o motivo (nunca o número tirado de outro texto); lote sem bilhete de volta fica fora."""
+    (notas / "ponte.md").write_text(PONTE_STATUS, encoding="utf-8")
+    c = _ciclo(notas)
+    linhas = c["status_por_lote"]
+    assert [x["lote"] for x in linhas] == ["1", "2", "3"]
+    assert (linhas[0]["DONE"], linhas[0]["BLOCKED"], linhas[0]["DONE_WITH_CONCERNS"], linhas[0]["NEEDS_CONTEXT"]) == (1, 1, 0, 0)
+    assert "motivo" not in linhas[0]
+    for x, sem in ((linhas[1], "sem a seção STATUS POR ITEM"), (linhas[2], "sem nenhuma linha | k/M | status |")):
+        assert all(x[s] is None for s in observa.STATUS) and x["outros"] is None
+        assert x["motivo"].startswith(f"bilhete de volta na linha {x['linha']} do ponte.md") and sem in x["motivo"]
+
+
+EDGE_TABELAS = next((p for p in (Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+                                 Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")) if p.is_file()), None)  # fmt: skip
+if EDGE_TABELAS is not None and shutil.which("node"):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from test_configuracoes_pagina import _avaliar, cdp, esperar, js, pagina  # noqa: E402, F401 (a página servida de verdade)
+
+MEDIR_TABELAS = """(()=>{const r={};for(const nome of ["ciclo","trilha","placar"]){const s=document.getElementById("aba-"+nome),
+  cols=[];for(const tb of s.querySelectorAll("table")){const ths=[...tb.querySelectorAll("thead th")];
+  ths.forEach((th,i)=>{const tds=[...tb.querySelectorAll("tbody tr")].map(tr=>na_coluna(tr,i)).filter(Boolean);
+    cols.push({th:th.textContent,n:th.classList.contains("n"),a:getComputedStyle(th).textAlign,
+      tds:[...new Set(tds.map(td=>getComputedStyle(td).textAlign))],nlin:tds.length,
+      tot:tds.filter(td=>td.parentElement.classList.contains("tot")).length})})}
+  r[nome]=cols}return r;
+  function na_coluna(tr,i){let c=0;for(const td of tr.children){if(c===i&&td.colSpan===1)return td;c+=td.colSpan;if(c>i)return null}return null}})()"""
+
+
+@pytest.mark.skipif(EDGE_TABELAS is None or shutil.which("node") is None, reason="sem Edge ou sem Node nesta máquina")
+@pytest.mark.parametrize("tema", ["light", "dark"])
+def test_titulo_e_valor_no_centro_nas_colunas_de_numero(pagina, tema):
+    """Pelo estilo calculado no navegador, nas abas Ciclo, Trilha e Placar: o título de cada coluna de número
+    tem o alinhamento do valor (centro), também nas linhas de total; as colunas de texto não mudam (esquerda).
+    Antes, o título ficava à esquerda e o valor à direita."""
+    p = pagina
+    (p["notas"] / "ponte.md").write_text(PONTE_STATUS, encoding="utf-8")
+    for nome, pronto in (("ciclo", '#tab-status tr:nth-child(3) td.n'), ("trilha", "#tab-intervalos td.n"), ("placar", "#tab tr.tot td.n")):
+        js(p, f'location.hash="#{nome}";true')
+        esperar(p, f'document.querySelector("{pronto}")', 15000)
+    r = cdp(p, [["Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": tema}]}],
+                _avaliar(MEDIR_TABELAS)])[-1]["result"]["value"]  # fmt: skip
+    for aba in ("ciclo", "trilha", "placar"):
+        numeros = [c for c in r[aba] if c["n"]]
+        textos = [c for c in r[aba] if not c["n"]]
+        assert numeros and textos, r[aba]
+        for c in numeros:
+            assert c["a"] == "center" and c["tds"] in (["center"], []), (aba, c)
+        assert any(c["nlin"] for c in numeros), (aba, r[aba])
+        if aba == "placar":
+            assert all(c["tot"] == 1 for c in numeros), r[aba]  # a linha de total acompanha
+        for c in textos:
+            assert c["a"] in ("left", "start") and set(c["tds"]) <= {"left", "start"}, (aba, c)
+    # a tabela de status: os lotes sem STATUS POR ITEM com "—" e o motivo no título
+    linhas = js(p, '[...document.querySelectorAll("#tab-status tr")].map(tr=>[tr.children[0].textContent,tr.children[1].textContent,tr.title])')
+    assert [x[0] for x in linhas] == ["Fase 22 · 1", "Fase 22 · 2", "Fase 22 · 3"], linhas
+    assert linhas[0][1] == "1" and linhas[1][1] == "—" and "sem a seção STATUS POR ITEM" in linhas[1][2]
 
 def test_ciclo_sem_ponte_md_nem_execucao(tmp_path):
     vazio = tmp_path / "bridge-notes"

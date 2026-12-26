@@ -141,6 +141,9 @@ SCRIPTS = [
                 "Com os valores no comando (troque os exemplos pelos do seu projeto):",
                 "$ " + _PY + r".\tools-bridge\iniciar\iniciar.py --destino C:\pasta\do-projeto"
                 " --nome \"Meu Projeto\" --servidor ponte-mp --prefixo ponte_mp_",
+                "Na cópia, depois de editar o bridge.yaml (ou de trocar os templates\\): gera de",
+                "novo o soul.md e o CLAUDE.md de bridge-notes\\; o escrito à mão no bloco do projeto fica:",
+                "$ " + _PY + r".\tools-bridge\iniciar\iniciar.py --regerar",
             ]),
             ("OPÇÕES", [
                 "--destino        pasta do projeto (precisa existir)",
@@ -163,7 +166,7 @@ SCRIPTS = [
                 "ponte e não faz commit: são passos da lista final. O CLAUDE.md e o .gitignore",
                 "que já existem só ganham as linhas que faltam, com o fim de linha deles.",
             ]),
-            ("GUIA", ["docs\\02-primeiro-projeto.md"]),
+            ("GUIA", ["docs\\02-primeiro-projeto.md e docs\\04-atualizar-o-metodo.md (--regerar)"]),
         ],
     },
     {
@@ -187,8 +190,8 @@ SCRIPTS = [
             ("DEPOIS", [
                 "Reinicie o Claude Desktop pela bandeja (Sair, e abra de novo). Antes, confira se",
                 "nenhuma ponte tem lote rodando: o reinício derruba a execução.",
-                "Para apagar a pasta de um projeto: primeiro --remover, depois reiniciar, e só",
-                "então apagar.",
+                "Para tirar o método de um projeto inteiro, use o uninstall.ps1 (python ajuda.py",
+                "uninstall): ele faz o --remover, as linhas e a pasta, com cópia de segurança.",
             ]),
             ("SAÍDA", [
                 "0 feito ou nada a mudar; 1 recusado (com o motivo); 2 opção desconhecida: as",
@@ -196,6 +199,40 @@ SCRIPTS = [
                 "gravar nada.",
             ]),
             ("GUIA", ["docs\\02-primeiro-projeto.md (ligar) e docs\\05-problemas-comuns.md (tirar)"]),
+        ],
+    },
+    {
+        "apelido": "uninstall",
+        "arquivo": "uninstall.ps1",
+        "grupo": PREPARAR,
+        "resumo": "Tira o método de um projeto, com cópia de segurança (o contrário do install -Projeto)",
+        "detalhe": [
+            ("PARA QUE SERVE", [
+                "Desfaz o que a instalação fez: o registro da ponte, a pasta auto-bridge e as linhas",
+                "que ela pôs no fim do CLAUDE.md e do .gitignore. O código, o quadro que já era do",
+                "projeto, o que o método gerou em docs\\, os branches e o GitHub ficam como estão.",
+            ]),
+            ("COMO LANÇAR", [
+                "Na pasta do modelo (nunca na cópia que está dentro do projeto). Só conferir:",
+                "$ " + _PS + r".\uninstall.ps1 -Projeto 'C:\pasta\do-projeto' -SoConferir",
+                "Desfazer:",
+                "$ " + _PS + r".\uninstall.ps1 -Projeto 'C:\pasta\do-projeto'",
+            ]),
+            ("O QUE FAZ", [
+                "(a) cópia de segurança em x_backup\\uninstall\\<projeto>.<data>\\ do modelo, conferida;",
+                "(b) para o observa da cópia; (c) tira o registro da ponte; (d) tira as linhas da",
+                "instalação do CLAUDE.md e do .gitignore; (e) git rm e um commit só disso, sem envio;",
+                "(f) apaga o que sobrou. Recusa, sem mudar nada, com lote rodando, merge pela metade",
+                "ou mudança por guardar no CLAUDE.md, no .gitignore ou na auto-bridge.",
+            ]),
+            ("ATENÇÃO", [
+                "A ponte aberta prende o python.exe da cópia: se só falta isso, a última linha é",
+                "FALTA REINICIAR (reinicie o Claude Desktop pela bandeja e rode o mesmo comando",
+                "de novo). No fim, devolva as Instruções do Project e procure nelas o prefixo da",
+                "ponte: se aparecer, o texto do auto-bridge ainda está lá.",
+            ]),
+            ("SAÍDA", ["0 com DESINSTALAÇÃO PRONTA (ou nada a fazer, ou só conferido); 1 com FALTA REINICIAR ou FALTA RESOLVER: N."]),
+            ("GUIA", ["docs\\05-problemas-comuns.md (Tirar um projeto do método)"]),
         ],
     },
     {

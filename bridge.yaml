@@ -2,7 +2,7 @@
 # Este é o do próprio modelo: o auto-bridge usa a sua ponte para se construir.
 # O iniciar deixa este arquivo de fora ao copiar o modelo para um projeto novo.
 
-versao_metodo: 0.3.0            # versão do auto-bridge de onde a cópia veio
+versao_metodo: 0.4.0            # versão do auto-bridge de onde a cópia veio
 projeto:
   nome: "auto-bridge"
   pasta: "."                    # raiz do projeto: "." é o próprio modelo (num projeto, "..")
@@ -21,7 +21,8 @@ mcp:
   servidor: "ponte-auto-bridge-ai"  # chave no claude_desktop_config.json; único por projeto
   prefixo_tools: "ponte_abai_"  # vira ponte_abai_entregar, ponte_abai_andamento...
 execucao:
-  comando_testes: "uv run --project tools-bridge pytest tests -q"
+  # a suíte inteira passa do limite de um comando: cada parte num comando, em primeiro plano (trabalho.md §10)
+  comando_testes: 'uv run --project tools-bridge pytest tests/ajuda -q, uma pasta por comando (também checagens, iniciar, placar, ponte e publicar); install e observa, um arquivo por comando; tests/install/test_uninstall.py em duas partes: -k "volta or recusa or conferir" e -k "not (volta or recusa or conferir)"'
   timeout_testes_s: 590         # testes sempre em primeiro plano
   porta_reservada: null         # o modelo não tem app próprio
   porta_observa: 8799  # porta do observa do modelo; os projetos usam a primeira livre a partir da 8702

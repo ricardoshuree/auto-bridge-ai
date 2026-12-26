@@ -11,8 +11,10 @@ comando ou a ação que resolve. Código de saída 0 sem ❌; 1 com algum ❌.
 Conferências:
   - bridge.yaml carrega (configuracao.carregar) e não tem valor-modelo entre <sinais> (⚠️, com o
     campo); custo.freio_lote_usd com valor (campo aposentado) → ⚠️ dizendo que não
-    tem efeito e que se para pelo botão Parar (null ou ausente: nada); custo.parada_lote_usd (a
-    parada automática) inválida → ❌, menor ou igual ao aviso → ⚠️, ligada → ✅;
+    tem efeito e que se para pelo botão Parar (null ou ausente: nada); custo.teto_lote_usd (o
+    aviso) inválido → ❌ com o campo, o valor e o motivo; custo.parada_lote_usd (a
+    parada automática) inválida → ❌, menor ou igual ao aviso → ⚠️, ligada → ✅ (a regra única
+    de configuracao.py, a mesma que a entrega usa para recusar);
   - o quadro do Backlog.md: ✅ com o caminho do quadro e as etapas com coluna;
     ⚠️ com etapa sem coluna (kanban.etapas null, ou nome que o quadro não tem) ou sem configuração
     legível; kanban.pasta com valor e pasta que não existe → ❌; kanban.pasta null e o quadro do
@@ -26,6 +28,12 @@ Conferências:
     uma linha para a mesma causa);
   - colisão: outro servidor do Desktop com o mesmo nome apontando para outro servidor.py, ou outro
     auto-bridge registrado com o mesmo prefixo de tools (❌);
+  - a ponte responde: sobe o servidor.py da cópia pelo stdio, como o Claude Desktop (com este Python e
+    o bridge.yaml da raiz), lista as ferramentas, confere as sete com o prefixo do bridge.yaml, chama
+    só a do andamento e encerra o processo, com limite de tempo curto; ✅ com o número de
+    ferramentas, ❌ com o motivo (não subiu, não respondeu no limite, prefixo trocado, andamento
+    com erro). Nunca entrega, para nem grava nada (o andamento, como no chat, só registra o PAROU
+    de uma execução "rodando" cujo processo já morreu);
   - CRLF nos arquivos de texto versionados de knowledge-bridge\, templates\, docs\, no doctor.ps1
     e no install.ps1 (e BOM nos .ps1, que rodam no Windows PowerShell 5.1);
   - resumo das checagens numa linha (tools-bridge\checagens\): molde e cruzada do último par de
@@ -39,10 +47,13 @@ gravado: nem o bridge.yaml, nem as notas, nem a configuração do Claude Desktop
 from __future__ import annotations
 
 import argparse
+import asyncio
+import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -108,6 +119,21 @@ def sinais_pendentes(arquivo: Path) -> dict[str, str]:
     return pendentes
 
 
+def conferir_teto(dados: dict, arquivo: Path) -> list[Conferencia]:
+    """O aviso de custo (custo.teto_lote_usd): null, ausente ou válido → nada (o valor aparece na aba
+    Configurações); inválido → ❌ com o campo, o valor e o motivo (configuracao.motivo_limite_invalido,
+    a mesma regra da entrega: lá o lote segue sem o aviso, e o chat conta ao dono)."""
+    try:
+        configuracao.teto_do_lote(dados, arquivo)
+    except configuracao.LimiteInvalido as e:
+        return [Conferencia(ERRO, f"bridge.yaml: {e.campo} inválido: {e.valor!r} ({e.motivo}); o lote seguiria sem o aviso de custo",
+                            f"troque {e.campo} por um número em dólares maior que zero, ou null para lote sem aviso "
+                            "(aba Configurações do observa)")]  # fmt: skip
+    except configuracao.ErroConfiguracao as e:
+        return [Conferencia(ERRO, f"bridge.yaml: {e}", "corrija a seção custo do bridge.yaml (campo: valor)")]
+    return []
+
+
 def conferir_parada(dados: dict, arquivo: Path) -> list[Conferencia]:
     """A parada automática (custo.parada_lote_usd): desligada (null ou ausente) → nada; inválida
     → ❌ com o motivo (o lote seguiria sem ela); menor ou igual ao aviso (custo.teto_lote_usd) → ⚠️
@@ -154,6 +180,7 @@ def conferir_bridge_yaml(raiz: Path) -> tuple[list[Conferencia], configuracao.Co
             "bridge-notes\\soul.md e do bridge-notes\\CLAUDE.md",
         ))  # fmt: skip
     dados = configuracao.ler_dados(arquivo)
+    saida.extend(conferir_teto(dados, arquivo))
     saida.extend(conferir_parada(dados, arquivo))
     aposentado = configuracao.freio_aposentado(dados, arquivo)
     if aposentado:
@@ -370,6 +397,81 @@ def conferir_desktop(cfg: configuracao.Configuracao, config: Path | None) -> lis
     return saida + colisoes
 
 
+# ── A ponte responde (o servidor.py pelo stdio) ─────────────────────────────
+
+LIMITE_PONTE_S = 20  # subir o Python, ler o bridge.yaml, listar e chamar o andamento leva ~2 s
+
+
+async def _conversa_com_a_ponte(python: str, servidor: Path, env: dict, andamento: str, erros) -> tuple[list, object]:
+    """Sobe o servidor.py pelo stdio, lista as ferramentas e chama a do andamento (se existir)."""
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    params = StdioServerParameters(command=python, args=[str(servidor)], env=env, cwd=str(servidor.parent))
+    async with stdio_client(params, errlog=erros) as (ler, escrever), ClientSession(ler, escrever) as s:
+        await s.initialize()
+        nomes = sorted(t.name for t in (await s.list_tools()).tools)
+        resposta = await s.call_tool(andamento, {}) if andamento in nomes else None
+        return nomes, resposta
+
+
+def _ultima_linha(erros) -> str:
+    try:
+        erros.seek(0)
+        linhas = [x.strip() for x in erros.read().decode("utf-8", "replace").splitlines() if x.strip()]
+    except (OSError, ValueError):
+        return ""
+    return linhas[-1][:200] if linhas else ""
+
+
+def conferir_ponte(cfg: configuracao.Configuracao, python: str | None = None, servidor: Path | None = None,
+                   limite_s: float = LIMITE_PONTE_S) -> list[Conferencia]:  # fmt: skip
+    """A ponte responde: o servidor.py pelo stdio, as sete ferramentas com o prefixo do bridge.yaml e
+    o andamento. Encerra o processo ao sair (também no limite de tempo)."""
+    servidor = Path(servidor or cfg.raiz_auto_bridge / "tools-bridge" / "ponte" / "servidor.py")
+    acao_reinicio = "depois de corrigir, reinicie o Claude Desktop pela bandeja"
+    if not servidor.is_file():
+        return [Conferencia(ERRO, f"a ponte não sobe: {servidor} não existe",
+                            f"a cópia está incompleta: refaça pelo install.ps1 do modelo; {acao_reinicio}")]  # fmt: skip
+    esperadas = sorted(cfg.tools.values())
+    andamento = cfg.tool("andamento")
+    env = {k: v for k, v in os.environ.items() if k != configuracao.VARIAVEL}
+    env[configuracao.VARIAVEL] = str(cfg.arquivo)  # o mesmo bridge.yaml que o doctor leu
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"  # nem o cache de bytecode da cópia é gravado
+    rodar = f"{python or sys.executable} {servidor}"
+    with tempfile.TemporaryFile() as erros:
+        try:
+            nomes, resposta = asyncio.run(asyncio.wait_for(
+                _conversa_com_a_ponte(python or sys.executable, servidor, env, andamento, erros), limite_s))  # fmt: skip
+        except TimeoutError:
+            return [Conferencia(ERRO, f"a ponte não respondeu em {limite_s:g} s (subiu o servidor.py, mas ficou muda; o processo foi encerrado)",
+                                f"rode à mão, na raiz do auto-bridge, para ver onde para: {rodar} ; {acao_reinicio}")]  # fmt: skip
+        except Exception as e:  # noqa: BLE001 (servidor que cai na subida: o motivo está na saída de erro dele)
+            motivo = _ultima_linha(erros) or f"{type(e).__name__}: {str(e)[:160]}"
+            return [Conferencia(ERRO, f"a ponte não subiu pelo stdio: {motivo}",
+                                f"corrija o que a linha diz (no bridge.yaml ou na cópia); para ver a saída inteira: {rodar} ; {acao_reinicio}")]  # fmt: skip
+    faltam = [n for n in esperadas if n not in nomes]
+    if faltam:
+        outras = [n for n in nomes if n not in esperadas]
+        return [Conferencia(
+            ERRO, f"a ponte respondeu sem as ferramentas {', '.join(faltam)} (prefixo do bridge.yaml: {cfg.prefixo}; "
+                  f"vieram: {', '.join(outras or nomes) or 'nenhuma'})",
+            f"o servidor.py da cópia não bate com o bridge.yaml: atualize a cópia (docs\\04) ou confira mcp.prefixo_tools; {acao_reinicio}",
+        )]  # fmt: skip
+    texto = resposta.content[0].text if resposta is not None and resposta.content else ""
+    if resposta is None or resposta.isError:
+        return [Conferencia(ERRO, f"a ponte respondeu, mas {andamento} deu erro: {texto[:200] or 'sem texto'}",
+                            f"para ver a saída inteira: {rodar} ; {acao_reinicio}")]  # fmt: skip
+    try:
+        json.loads(texto)
+    except (TypeError, ValueError):
+        return [Conferencia(ERRO, f"a ponte respondeu, mas {andamento} não devolveu JSON: {texto[:200]}",
+                            f"atualize a cópia (docs\\04); {acao_reinicio}")]  # fmt: skip
+    return [Conferencia(OK, f"a ponte responde pelo stdio: {len(esperadas)} ferramentas com o prefixo {cfg.prefixo}, "
+                            f"e {andamento} respondeu")]  # fmt: skip
+
+
 # ── Porta do observa repetida entre projetos ────────────────────────────────
 
 PORTA_PADRAO_OBSERVA = 8701  # null ou ausente: a porta que o start.ps1 usa
@@ -547,6 +649,7 @@ def diagnosticar(raiz: Path, config: Path | None) -> list[Conferencia]:
         saida += conferir_instrucoes(cfg)
         saida += conferir_projeto_do_cliente(cfg)
         saida += conferir_desktop(cfg, config)
+        saida += conferir_ponte(cfg)
         saida += conferir_porta_observa(cfg, config)
     saida += conferir_crlf(raiz)
     if cfg is not None:

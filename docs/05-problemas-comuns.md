@@ -13,12 +13,12 @@ prefixo das tools do projeto.
 | O chat diz que a ponte está ocupada: a entrega foi recusada | Já há uma execução rodando **neste** projeto: a ponte roda uma por vez | Peça ao chat o andamento (`<prefixo>andamento`; só pessoa, no chat) e espere terminar. Nada a consertar. |
 | O andamento mostra **PAROU** | O processo do Claude Code morreu com o estado "rodando": queda de conexão no meio do item (lição L-11), reinício ou atualização do Claude Desktop (L-07), ou o computador desligou | A perda é de no máximo um item: os anteriores já têm commit e push. Veja o bloco "Retomar depois de PAROU". |
 | A execução caiu logo depois de o Claude Desktop se atualizar sozinho | Atualização do Claude Desktop com lote rodando (L-07): o reinício derruba a ponte, e a sessão antiga não volta | Igual ao PAROU: retomar do primeiro item sem `[x]`. Para evitar: não reiniciar nem aceitar atualização com lote rodando (guia 03, passo 6). |
-| A execução terminou como **erro** logo no começo, com "bridge.yaml não carrega, o lote não começou: …"; ou a aba Configurações mostra "O bridge.yaml tem um limite inválido" e não oferece Salvar | O `bridge.yaml` da cópia não carrega (ilegível, campo faltando) ou o aviso de custo escrito à mão não vale como dinheiro: `custo.teto_lote_usd` com texto (mesmo entre aspas, como `"12"`), `true`/`false`, zero, negativo ou `.inf`. O bridge.yaml que não carrega impede o lote de começar (o modelo não é chamado); o aviso inválido não derruba o lote, mas fica um evento "aviso" com o campo e o valor, e o lote sai sem aviso no placar | Abra o `bridge.yaml` da cópia e corrija o campo citado na mensagem: um número em dólares maior que zero (ex.: `8`) ou `null` para desligar (pessoa ou Claude Code). Recarregue a aba Configurações e entregue o lote de novo pelo chat. |
+| O chat diz que a entrega foi recusada: "Entrega recusada, nada foi criado nem lançado: …"; ou a aba Configurações mostra "O bridge.yaml tem um limite inválido" e não oferece Salvar | Na hora de entregar (e de responder), a ponte lê de novo o `bridge.yaml` da cópia que está no disco. Ele não carrega (ilegível, campo faltando) ou a parada automática escrita à mão não vale como dinheiro: `custo.parada_lote_usd` com texto (mesmo entre aspas, como `"12"`), `true`/`false`, zero, negativo ou `.inf`. A mensagem traz o campo, o valor e o motivo; nenhuma execução é criada e o modelo não é chamado. O aviso de custo (`custo.teto_lote_usd`) inválido não recusa: a entrega segue, o chat conta o aviso (campo `avisos_configuracao`) e o lote sai sem aviso no placar | Abra o `bridge.yaml` da cópia e corrija o campo citado na mensagem: um número em dólares maior que zero (ex.: `8`) ou `null` para desligar (pessoa ou Claude Code). O doctor mostra o mesmo motivo (`powershell -NoProfile -ExecutionPolicy Bypass -File .\doctor.ps1`, na pasta da cópia). Depois, peça ao chat para entregar de novo: não precisa reiniciar o Claude Desktop, porque a ponte lê o arquivo a cada entrega. |
 | O painel da aba Ao vivo mostra o custo como **—** | O contador ainda não recebeu nenhuma resposta do modelo (o começo do lote), ou não abriu: o motivo aparece ao lado do traço ("o contador ainda não gravou o custo.json", "nenhum evento api_request recebido ainda", "lote sem contador de custo: …"). Execução de antes do contador: "execução sem custo.json". O lote segue igual em todos os casos | Nada a fazer no lote. Se continuar sem número depois das primeiras respostas, veja os eventos "aviso" da execução (motivo do contador) e o `stderr.log` da pasta da execução; no fim, o custo final do Agent SDK segue no placar. |
 | Cliquei em **Parar** › **No fim do item atual** e o lote ainda não parou | O recado chega ao Claude Code no retorno da **próxima ferramenta**: um comando longo (a suíte de testes, por exemplo) segura o recado até terminar. Depois, ele ainda termina o item, com testes, commit e push, antes de escrever o bilhete parcial | Espere: o painel passa de "Esperando a próxima ferramenta" para "Recado entregue" e depois para "Parado por você". Com pressa, **Parar agora** no mesmo painel interrompe na hora (o item em curso fica pela metade; os prontos estão no git). |
 | O painel diz **A parada automática não vai funcionar neste lote** | A parada automática está ligada, mas o contador não tem número: ele não abriu, nenhuma resposta do modelo chegou a ele, ou um item foi gravado sem número. O motivo aparece na faixa | O lote segue até o fim ou até você parar no botão **Parar**. Para a causa do contador, veja a linha do custo **—** neste guia. No lote seguinte, a parada volta a valer sozinha. |
 | O lote parou pelo limite da parada automática, mas o custo final passou do limite | A parada é sempre no fim do item em curso: o recado chega na próxima ferramenta, e o item ainda termina, com testes, commit, push e o bilhete parcial. Se o limite chegou logo depois de um item terminar, ele para no fim do item seguinte | Nada a corrigir. Para parar mais cedo, baixe o limite na aba Configurações; para continuar o lote, peça no chat (a conta recomeça). |
-| O doctor mostra `❌ bridge.yaml: custo.parada_lote_usd inválido …` | A linha da parada automática foi escrita à mão com texto, booleano, zero, negativo ou infinito. O lote seguiria sem parada automática, com um aviso | Troque no `bridge.yaml` por um número em dólares maior que zero (ex.: 12) ou `null` para desligar. Enquanto o valor for inválido, a aba Configurações mostra o erro e não salva. |
+| O doctor mostra `❌ bridge.yaml: custo.parada_lote_usd inválido …` ou `❌ bridge.yaml: custo.teto_lote_usd inválido …` | A linha da parada automática (ou a do aviso de custo) foi escrita à mão com texto, booleano, zero, negativo ou infinito. Com a parada inválida, a ponte recusa a entrega (linha acima); com o aviso inválido, o lote seguiria sem o aviso de custo | Troque no `bridge.yaml` por um número em dólares maior que zero (ex.: 12) ou `null` para desligar. Enquanto o valor for inválido, a aba Configurações mostra o erro e não salva. |
 | O doctor mostra `⚠️ bridge.yaml: custo.parada_lote_usd (…) menor ou igual ao aviso` | A parada está igual ou abaixo do aviso: o lote para antes de o painel avisar | Se é o que você quer, deixe. Senão, suba a parada acima do aviso (ou baixe o aviso) na aba Configurações. |
 | O doctor mostra `⚠️ bridge.yaml: custo.freio_lote_usd: … não tem efeito: o campo foi aposentado` | Uma cópia antiga ainda tem a linha do freio automático, que saiu do método; ela não para nada | Guia 04, bloco "Uma cópia antiga com `custo.freio_lote_usd`". |
 | O bilhete de volta diz que **a junção parou**: o item 1 está `BLOCKED`, com "conflito em …" ou "teste falhando: …" | Ao juntar o branch do card aprovado ao branch principal, o git achou a mesma parte mudada nos dois (conflito), ou um teste falhou com os dois juntos. O Claude Code desfez a junção: o branch principal está como antes, o branch do card está intacto, e nada se perdeu | Nada a desfazer à mão. Leia no bilhete de volta os arquivos em conflito ou o teste que falhou e peça ao chat um lote de correção no branch do card (bloco "A junção parou"; só pessoa, no chat). Nunca junte à mão. |
@@ -37,7 +37,7 @@ prefixo das tools do projeto.
 | Conferir instalação (aba Configurações) diz **Não deu para conferir** | O doctor não respondeu em 90 s, a saída veio sem a linha `Resumo:`, ou outra conferência estava em curso | Espere a outra terminar e clique de novo; se repetir, rode no terminal, na pasta `auto-bridge`: `powershell -NoProfile -ExecutionPolicy Bypass -File .\doctor.ps1` (pessoa ou Claude Code). |
 | Qualquer ❌ ou ⚠️ do doctor ou do `install.ps1` | Varia: cada linha traz embaixo (`→ …`) o comando ou a ação | Tabelas do guia 01 ("O que fazer com cada ❌ e ⚠️"). |
 | `git commit` falha com `Please tell me who you are` | Falta o `user.name` ou o `user.email` do git | `git config --global user.name "<seu nome>"` e `git config --global user.email "<seu e-mail>"` (guia 01, tabela do doctor). |
-| O Windows não deixa apagar a pasta de um projeto tirado do método | O `python.exe` da cópia continua aberto pelo Claude Desktop até o reinício (L-12) | Siga a ordem do bloco "Tirar um projeto do método": registro, reinício, pasta. |
+| O Windows não deixa apagar a pasta de um projeto tirado do método | O `python.exe` da cópia continua aberto pelo Claude Desktop até o reinício (L-12) | Reinicie o Claude Desktop pela bandeja e rode o mesmo `uninstall.ps1` de novo (bloco "Tirar um projeto do método"): a segunda rodada termina o que falta. |
 
 ## Retomar depois de PAROU
 
@@ -90,48 +90,69 @@ Move-Item (Join-Path $projeto 'auto-bridge') (Join-Path $projeto ('z_quarentena\
 
 ## Tirar um projeto do método
 
-- **Quem faz:** os blocos, pessoa ou Claude Code; o reinício, **só pessoa**. **Onde:** PowerShell e bandeja.
+- **Quem faz:** os comandos, pessoa ou Claude Code; o reinício e as Instruções do Project, **só pessoa**. **Onde:**
+  PowerShell, na pasta do modelo (nunca na cópia que está dentro do projeto), e a bandeja.
 
-A ordem é sempre (1) remover o registro, (2) reiniciar o Claude Desktop pela bandeja e (3) só então tirar a pasta
-(L-12).
+Um comando desfaz o que a instalação fez: o registro da ponte, a pasta `auto-bridge` e as linhas que ela pôs no fim do
+`CLAUDE.md` e do `.gitignore`. Antes de mudar qualquer coisa, ele guarda uma cópia de segurança em
+`<modelo>\x_backup\uninstall\<projeto>.<data>\`. Fica como está: o código, o quadro que já era do projeto, o que o
+método gerou em `docs\`, os branches e o GitHub (o commit da retirada não é enviado).
 
-**1 · Remover o registro da ponte:**
-
-🟢 **Terminal (PowerShell) · copie e cole:**
-```powershell
-cd (Join-Path $projeto 'auto-bridge')
-& .\tools-bridge\.venv\Scripts\python.exe .\tools-bridge\ponte\registrar.py --remover
-#pronto
-```
-
-- **O que esperar:** `OK    <servidor> removido de …\claude_desktop_config.json`, a linha do backup e o `AVISO` para
-  reiniciar antes de apagar a pasta.
-
-**2 · Reiniciar:** confira as pontes de todos os projetos (guia 02, passo 8a) e reinicie pela bandeja (só pessoa).
-
-**3 · Tirar a pasta e a linha de import, por um commit**. O git guarda todo o histórico (bilhetes, andamento e
-placares) depois da saída:
+**1 · Conferir antes, sem mudar nada:**
 
 🟢 **Terminal (PowerShell) · copie e cole:**
 ```powershell
-cd $projeto
-git rm -r -q auto-bridge
-$arq = Join-Path $projeto 'CLAUDE.md'
-$linhas = [IO.File]::ReadAllLines($arq, [Text.Encoding]::UTF8) | Where-Object { $_.Trim() -ne '@auto-bridge/bridge-notes/CLAUDE.md' }
-[IO.File]::WriteAllText($arq, (($linhas -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding $false))
-git add CLAUDE.md
-git commit -m "auto-bridge: método retirado do projeto"
+cd $modelo
+powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1 -Projeto $projeto -SoConferir
 #pronto
 ```
 
-- **O que esperar:** o resumo do commit. Na pasta `auto-bridge\` sobra só o que o git ignora (`tools-bridge\.venv`,
-  `x_backup\`, `bridge-notes\execucoes\`): guarde o `x_backup\` se quiser e apague o resto (depois do reinício).
+- **O que esperar:** as etapas de (a) a (f), cada uma com `faria`, e a última linha `SÓ CONFERI: nada foi mudado`.
+- **Se der errado:** `❌ recusado: …`, com o motivo e, na linha de baixo, a ação (lote rodando, merge pela metade,
+  `CLAUDE.md` com mudança por guardar, a pasta sem o auto-bridge…). Nada foi mudado: resolva e confira de novo.
+
+**2 · Desfazer:**
+
+🟢 **Terminal (PowerShell) · copie e cole:**
+```powershell
+cd $modelo
+powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1 -Projeto $projeto
+#pronto
+```
+
+- **O que esperar:** as mesmas etapas com `feito` ou `já estava` e a última linha `DESINSTALAÇÃO PRONTA`. O commit
+  `auto-bridge: método retirado do projeto` fica no branch em que a pasta está, sem envio; o git guarda todo o
+  histórico (bilhetes, andamento e placares).
+- **`⚠️ (f) … falta reiniciar` e a última linha `FALTA REINICIAR: reinicie o Claude Desktop e rode o mesmo comando de
+  novo`:** só falta apagar o que a ponte desta cópia prende (o `python.exe`, lição L-12), e ela ainda está aberta no
+  Claude Desktop. Não é erro: reinicie o Claude Desktop pela bandeja e rode o mesmo comando de novo; a segunda rodada
+  só termina o que falta. Numa pasta já limpa, ele diz que não há nada a fazer.
+- **`❌ (f) …` e `FALTA RESOLVER: 1`:** outro programa prende um arquivo da pasta `auto-bridge`, e a linha diz qual, com o
+  pid. Feche-o (um terminal, editor ou explorador aberto na pasta) e rode o mesmo comando de novo; se a linha também
+  citar a ponte desta cópia, reinicie o Claude Desktop antes.
+- **`⚠️ a retirada vale só no …: outros branches locais ainda têm a auto-bridge: …`:** a retirada muda só o branch em
+  que a pasta está. Junte ao branch principal o que falta nos branches da lista e rode o `uninstall.ps1` no principal:
+  um branch juntado depois da retirada traz a auto-bridge de volta.
+- **`fica __pycache__/: o projeto tem a pasta …`, na etapa (d):** o projeto tem código Python fora da auto-bridge, e a
+  linha fica no `.gitignore` para o cache do Python não entrar no git. Nada a fazer.
+- **`⚠️ (c) … a ponte … registrada é a de outra pasta (…), não a desta cópia`:** a ponte com esse nome no Claude
+  Desktop é de outra cópia do projeto, noutra pasta, e ficou como está. Nada a fazer aqui; se aquela cópia também deve
+  sair, rode o `uninstall.ps1` com o `-Projeto` da outra pasta.
+
+**3 · O que é seu:** no Project do projeto, no Claude Desktop, devolva as Instruções que ele tinha antes (o `soul.md`
+colado na instalação sai). Para conferir, procure pelo prefixo da ponte (o das ferramentas, como `ponte_lj_`; a saída
+diz qual); se aparecer, o texto do auto-bridge ainda está lá: apague-o e deixe o que for seu. Reinicie o Claude
+Desktop pela bandeja só se a saída pedir: ela pede enquanto a ponte desta cópia está aberta; sem ela, diz que não
+precisa reiniciar.
 
 ## Não verificado
 
 - **Rodado:** a remoção do registro com `registrar.py --remover` e a ordem registro → reinício → pasta (num ensaio com
   dois projetos, lição L-12); o PAROU e a retomada do primeiro item sem `[x]` (lição L-11); a recusa da ponte com uma execução
   rodando e a recusa de nome do modelo pelo iniciar (testes da ponte e do iniciar).
-- **Não rodado de ponta a ponta:** o bloco "Trocar o servidor ou o prefixo" e o passo 3 de "Tirar um projeto do
-  método" (`git rm` e a retirada da linha de import), que só foram conferidos no parser do PowerShell 5.1; o arquivo
-  com o histórico do método para o dono ainda não tem comando próprio: o histórico fica no git do projeto.
+- **Rodado em pasta temporária:** o `uninstall.ps1` instalando e desfazendo num projeto vazio e num com código, quadro
+  e regras próprias, comparado byte a byte com o de antes; as recusas, o `-SoConferir`, a cópia de segurança que falha e
+  o `python.exe` preso, simulado (testes do install).
+- **Não rodado de ponta a ponta:** o bloco "Trocar o servidor ou o prefixo", só conferido no parser do PowerShell 5.1;
+  o `uninstall.ps1` num projeto real com o Claude Desktop aberto (o `python.exe` preso de verdade). O arquivo com o
+  histórico do método para o dono ainda não tem comando próprio: o histórico fica no git do projeto.

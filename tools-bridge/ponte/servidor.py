@@ -102,9 +102,21 @@ def _json(dados) -> str:
     return json.dumps(dados, ensure_ascii=False, indent=2)
 
 
-def entregar(mensagem: str, liberar: list[str] | None = None, janela: bool = False) -> str:
-    r = ponte.entregar(mensagem, liberar=liberar, janela=janela)
+AVISO_CONFIGURACAO = (
+    " O bridge.yaml tem um aviso (avisos_configuracao): conte ao dono o campo, o valor e o que corrigir; "
+    "o lote segue."
+)
+
+
+def _proximo_da_entrega(r: dict) -> dict:
     r["proximo"] = PROXIMO_ENTREGA
+    if r.get("avisos_configuracao"):
+        r["proximo"] += AVISO_CONFIGURACAO
+    return r
+
+
+def entregar(mensagem: str, liberar: list[str] | None = None, janela: bool = False) -> str:
+    r = _proximo_da_entrega(ponte.entregar(mensagem, liberar=liberar, janela=janela))
     if r.get("avisos_molde"):
         r["proximo"] += f" O bilhete tem avisos do molde (avisos_molde); o relatório completo sai em {T['checar']}."
     return _json(r)
@@ -134,9 +146,7 @@ def bilhete() -> str:
 
 
 def responder(mensagem: str, liberar: list[str] | None = None, janela: bool = False) -> str:
-    r = ponte.responder(mensagem, liberar=liberar, janela=janela)
-    r["proximo"] = PROXIMO_ENTREGA
-    return _json(r)
+    return _json(_proximo_da_entrega(ponte.responder(mensagem, liberar=liberar, janela=janela)))
 
 
 def parar() -> str:
@@ -156,6 +166,10 @@ DESCRICOES = {
         f'Entrega um pedido ao Claude Code (ex.: "Leia o último bilhete no fim de {PONTE_MD} e '
         'execute o lote 3."). Inicia um executor que segue rodando mesmo com o Claude Desktop '
         "fechado e devolve na hora o id da execução. Recusa se já houver uma execução em curso.\n\n"
+        "Antes de criar a execução, confere o bridge.yaml do disco: se ele não carrega ou a parada "
+        "automática (custo.parada_lote_usd) é inválida, recusa com o campo, o valor, o motivo e o que "
+        "fazer, sem criar nada. Aviso de custo (custo.teto_lote_usd) inválido não recusa: volta em "
+        "avisos_configuracao, para contar ao dono.\n\n"
         f"{VOLTA} O passo a passo vem no campo proximo.\n\n"
         "liberar (opcional, por lote, com o aval do dono): \"web\" tira WebSearch e WebFetch dos "
         'bloqueados; "navegador" liga o Claude in Chrome. Padrão: tudo bloqueado.\n\n'
@@ -180,7 +194,8 @@ DESCRICOES = {
     "bilhete": f"O último bilhete Claude Code → Claude do chat do {PONTE_MD}, inteiro.",
     "responder": (
         "Continua a mesma sessão do Claude Code com uma resposta (quando o lote parou esperando o "
-        "dono). Recusa se a execução ainda estiver rodando. Sem liberar, vale o da execução de "
+        "dono). Recusa se a execução ainda estiver rodando. Confere o bridge.yaml como o "
+        f"{T['entregar']}, antes de tocar na execução de origem. Sem liberar, vale o da execução de "
         f"origem. pagina e janela: como no {T['entregar']} (roda o start.ps1; janela padrão false)."
     ),
     "parar": (

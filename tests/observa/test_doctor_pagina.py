@@ -296,6 +296,8 @@ def test_o_doctor_ps1_de_verdade_da_o_mesmo_resultado_do_terminal(tmp_path):
     terminal = observa.ler_saida_do_doctor(r.stdout.decode("utf-8", "replace"))
     assert d["contagem"] == terminal["contagem"], (d["contagem"], terminal["contagem"])
     assert [(x["nivel"], x["texto"].split(" (")[0]) for x in d["linhas"]] == [(x["nivel"], x["texto"].split(" (")[0]) for x in terminal["linhas"]]
+    # a ponte que responde pelo stdio também aparece no botão "Conferir instalação"
+    assert any(x["nivel"] == "ok" and x["texto"].startswith("a ponte responde pelo stdio: 7 ferramentas") for x in d["linhas"]), d["linhas"]
 
 
 # ── A página (Edge sem janela) ───────────────────────────────────────────────

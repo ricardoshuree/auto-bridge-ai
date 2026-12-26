@@ -104,32 +104,24 @@ if ($LASTEXITCODE -ge 8) { "ERRO: o robocopy terminou com o código $LASTEXITCOD
 - **Quem faz:** pessoa ou Claude Code. **Onde:** PowerShell, na pasta da cópia.
 
 Gera a base nova a partir dos `templates\` já atualizados, com os valores do `bridge.yaml` da cópia, e troca **só** o
-trecho entre os marcadores `base:inicio` e `base:fim`; o bloco do projeto fica como está.
+trecho entre os marcadores `base:inicio` e `base:fim`. No bloco do projeto, só as linhas que vêm do `bridge.yaml`
+(nome, comando de testes, tempo, ponte, quadro e a lista de regras do domínio) são geradas de novo; o que foi escrito
+à mão no bloco fica. A mesma opção serve depois de editar o `bridge.yaml` da cópia.
 
 🟢 **Terminal (PowerShell) · copie e cole:**
 ```powershell
 cd (Join-Path $projeto 'auto-bridge')
-& .\tools-bridge\.venv\Scripts\python.exe -c "
-import sys
-sys.path[:0] = ['tools-bridge/iniciar']
-import iniciar
-from pathlib import Path
-valores = iniciar.valores_das_variaveis(Path('bridge.yaml').resolve())
-a, b = '<!-- auto-bridge:base:inicio -->', '<!-- auto-bridge:base:fim -->'
-for nome in ('soul.md', 'CLAUDE.md'):
-    novo = iniciar.renderizar(iniciar.ler_texto(iniciar.TEMPLATES / nome), valores)
-    arq = Path('bridge-notes') / nome
-    velho = iniciar.ler_texto(arq)
-    iniciar.gravar_crlf(arq, velho[:velho.index(a)] + novo[novo.index(a):novo.index(b)] + velho[velho.index(b):])
-    print('OK    base trocada em', arq)
-"
+& .\tools-bridge\.venv\Scripts\python.exe .\tools-bridge\iniciar\iniciar.py --regerar
 #pronto
 ```
 
-- **O que esperar:** `OK    base trocada em bridge-notes\soul.md` e o mesmo para o `CLAUDE.md`.
-- **Se der errado:** `ValueError: substring not found` → o arquivo perdeu um marcador (editado à mão): nada foi
-  gravado nele; recoloque o marcador a partir do backup do passo 3 e rode de novo. `variável {{…}} … não existe no
-  bridge.yaml` → a versão nova pede um campo novo no `bridge.yaml`: o aviso da versão diz qual.
+- **O que esperar:** para cada arquivo, `OK    bridge-notes\soul.md: N linha(s) mudaram (backup: …)` com as linhas
+  que saíram (`-`) e as que entraram (`+`), ou `sem mudança`. Se o `soul.md` mudou, um `AVISO` lembra de colar de
+  novo as Instruções do Project (passo 7). O backup fica em `x_backup\iniciar\bridge-notes\` da cópia.
+- **Se der errado:** `ERRO  … o marcador … aparece 0 vez(es)` (ou 2) → o arquivo perdeu ou repetiu um marcador
+  (editado à mão): nada foi gravado em nenhum dos dois; recoloque o marcador a partir do backup do passo 3 e rode de
+  novo. `variável {{…}} … não existe no bridge.yaml` → a versão nova pede um campo novo no `bridge.yaml`: o aviso da
+  versão diz qual. `ERRO  campo obrigatório …` → o `bridge.yaml` da cópia não carrega: corrija o que a linha diz.
 - **O próximo é** o passo 6.
 
 ## Passo 6 · Versão, ferramentas e doctor
@@ -181,6 +173,19 @@ git -C $projeto status --short
   Project (guia 02, passo 9).
 - **O próximo é** o guia `03-dia-a-dia.md`.
 
+## Da 0.3.0 para a 0.4.0
+
+Os passos 1 a 7, nesta ordem, sem nada a mais:
+
+- **Passo 5:** a cópia 0.3.0 não tem o `iniciar.py --regerar`; ele chega com a base nova no passo 4. Por isso o passo
+  4 vem antes. Os modelos das instruções não mudaram na 0.4.0: o passo 5 diz `sem mudança` nos dois arquivos, e as
+  Instruções do Project não precisam ser coladas de novo.
+- **O `bridge.yaml`:** só a linha `versao_metodo` muda (passo 6). A 0.4.0 não pede campo novo.
+- **O que chega à cópia:** o `uninstall.ps1` (quem desfaz a instalação é o do modelo; o da cópia recusa e diz isso),
+  o doctor que sobe a ponte e conta as ferramentas, e a ponte que recusa a entrega com o `bridge.yaml` inválido.
+- **Passo 7:** a ponte nova só vale depois do reinício do Claude Desktop. Até lá, a que está no ar segue com o código
+  da 0.3.0.
+
 ## Uma cópia antiga com `custo.freio_lote_usd`
 
 O freio automático de custo saiu do método (interrompia o lote sem conclusão): o lote não para sozinho por custo,
@@ -205,3 +210,10 @@ operador, no botão **Parar** da aba Ao vivo (guia 03, passo 3). Uma cópia de a
   `soul.md` marcados, `versao_metodo` trocada): a base voltou à do modelo, o bloco do projeto, o `bridge.yaml` (salvo a
   versão) e o `bridge-notes\ponte.md` ficaram iguais. Ainda não houve uma versão nova de verdade do método para
   atualizar um projeto real.
+- O passo 5 passou a usar o `iniciar.py --regerar`: numa cópia "envelhecida" à mão (uma linha a mais na base e uma
+  nota do dono no bloco do projeto), o resultado foi o mesmo do trecho de Python que o passo usava antes, byte a byte.
+- Da 0.3.0 para a 0.4.0: numa pasta temporária, um projeto instalado com a 0.3.0 publicada passou pelos blocos dos
+  passos 1 a 7 deste guia, tirados do próprio texto (sem o `git pull` e sem o reinício), com um modelo 0.4.0 montado
+  com os arquivos que vão para o GitHub público e o Claude Desktop de mentira: o passo 5 disse `sem mudança`, a
+  cópia ficou com `versao_metodo: 0.4.0`, o doctor saiu sem ❌ (a ponte respondeu com as 7 ferramentas), o commit
+  levou só a pasta `auto-bridge` e o `bridge-notes\` não mudou. A 0.4.0 ainda não foi publicada.

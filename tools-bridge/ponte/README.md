@@ -31,6 +31,7 @@ Arquivos:
 | `executor.py` | roda o Claude Code pelo Agent SDK e grava os eventos |
 | `acompanhar.ps1` | a janela ao vivo |
 | `registrar.py` | registra (ou remove) a ponte no Claude Desktop |
+| `diagnostico.py` | as conferências em Python do doctor (seção 3.1); só lê |
 
 ## 2. As ações
 
@@ -38,7 +39,7 @@ Os nomes abaixo usam `<p>` para o `mcp.prefixo_tools` do projeto.
 
 | Ação | O que faz |
 |---|---|
-| `<p>entregar(mensagem, liberar, janela)` | Entrega o pedido (ex.: "Leia o último bilhete no fim de bridge-notes/ponte.md e execute o lote 3.") e devolve na hora o id da execução. Recusa se já houver uma rodando. Confere o último bilhete do chat contra o molde e devolve os achados em `avisos_molde` (só avisa, nunca bloqueia). O campo `proximo` diz ao chat o que fazer em seguida (seção 2.1). |
+| `<p>entregar(mensagem, liberar, janela)` | Entrega o pedido (ex.: "Leia o último bilhete no fim de bridge-notes/ponte.md e execute o lote 3.") e devolve na hora o id da execução. Recusa se já houver uma rodando. Antes de criar a execução, confere o `bridge.yaml` que está no disco: se ele não carrega ou a parada automática (`custo.parada_lote_usd`) é inválida, recusa com o campo, o valor, o motivo e o que fazer, sem criar nada; aviso de custo (`custo.teto_lote_usd`) inválido não recusa e volta em `avisos_configuracao`. Confere o último bilhete do chat contra o molde e devolve os achados em `avisos_molde` (só avisa, nunca bloqueia). O campo `proximo` diz ao chat o que fazer em seguida (seção 2.1). |
 | `<p>andamento()` | Estado da última execução, início, fim, custo, últimos eventos e os itens do lote no `andamento.md`. Acusa **PAROU** quando o processo morreu com o estado "rodando". O campo `proximo` muda com o estado (seção 2.1). |
 | `<p>bilhete()` | O último bilhete Claude Code → Claude do chat do `bridge-notes\ponte.md`, inteiro. |
 | `<p>responder(mensagem, liberar, janela)` | Continua a mesma sessão do Claude Code (quando o lote parou esperando o dono). Recusa se a execução ainda estiver rodando. O `proximo` é o mesmo do `<p>entregar`. |
@@ -111,13 +112,43 @@ tools-bridge\.venv\Scripts\python.exe tools-bridge\ponte\registrar.py
 Depois, **reinicie o Claude Desktop** (pela bandeja: Sair, e abra de novo). Toda mudança em `tools-bridge\ponte\`
 só vale depois desse reinício.
 
-Desfazer (tira só este servidor do config, com backup ao lado):
+Desfazer (tira só este servidor do config, com backup ao lado; só se o `servidor.py` registrado com esse nome
+for o desta cópia: o de outra pasta fica, com um aviso). Para tirar o método inteiro de um projeto, use o
+`uninstall.ps1` do modelo, que roda este passo com `--remover --raiz <cópia>`:
 
 🟢 **Terminal (PowerShell) · copie e cole:**
 ```powershell
 tools-bridge\.venv\Scripts\python.exe tools-bridge\ponte\registrar.py --remover
 #pronto
 ```
+
+### 3.1 Conferir a instalação: o doctor e o diagnostico.py
+
+O **`doctor.ps1`**, na raiz do auto-bridge, confere a máquina e a cópia e só lê: Windows, PowerShell, git, uv, o
+`tools-bridge\.venv`, Claude Code, Node, Backlog.md, Claude Desktop e a `ANTHROPIC_API_KEY`. Quando o `.venv`
+existe, ele chama o **`diagnostico.py`** (esta pasta), que faz as conferências em Python: o `bridge.yaml` carrega
+e os limites de custo valem (a mesma regra que a entrega usa para recusar: limite inválido sai em ❌ com o campo,
+o valor e o motivo), o quadro do Backlog.md, as instruções sem `{{ }}` sobrando, as linhas do método no
+`CLAUDE.md` e no `.gitignore` do projeto, o registro no Claude Desktop sem colisão de nome nem de prefixo, a porta
+do observa, o CRLF e as checagens. Cada linha sai com ✅, ⚠️ ou ❌; em cada ⚠️ ou ❌, a linha de baixo diz o que
+fazer. O botão **Conferir instalação**, na aba Configurações do observa, roda o mesmo doctor.
+
+**A prova pelo stdio:** o diagnóstico sobe o `servidor.py` desta cópia como o Claude Desktop faria (com o Python do
+`.venv` e o `bridge.yaml` da raiz), lista as ferramentas, confere as sete com o prefixo do `bridge.yaml`, chama só a
+do andamento e encerra o processo, com limite de 20 s. Sai ✅ com o número de ferramentas, ou ❌ com o motivo (não
+subiu, não respondeu no limite, prefixo trocado, andamento com erro). Nunca entrega, para nem grava nada.
+
+**Quando usar:** depois de instalar ou de mudar o `bridge.yaml`; antes de entregar o primeiro lote numa máquina; e
+quando a ponte não aparece no chat ou uma entrega é recusada pela configuração. Na raiz do auto-bridge:
+
+🟢 **Terminal (PowerShell) · copie e cole:**
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\doctor.ps1
+#pronto
+```
+
+Saída 0 sem ❌; 1 com algum ❌. O `diagnostico.py` também roda sozinho:
+`tools-bridge\.venv\Scripts\python.exe tools-bridge\ponte\diagnostico.py`.
 
 ## 4. Acompanhar ao vivo
 
@@ -132,7 +163,7 @@ do último bilhete do chat no `bridge-notes\ponte.md`, lida na entrega e gravada
 03/05 12:20:05  Claude     Vou começar pelo item 1.
 03/05 12:20:07  Leitura    tools-bridge/ponte/ponte.py
 03/05 12:20:31  Edição     tools-bridge/ponte/ponte.py (+42 -10)
-03/05 12:21:02  Comando    uv run --project tools-bridge pytest tests -q
+03/05 12:21:02  Comando    uv run --project tools-bridge pytest tests/ponte -q
 03/05 12:23:40  Resultado  112 passed
 03/05 12:23:45  Commit     a1b2c3d Fase 2 · Lote 1 · item 1/6: ...
 03/05 12:26:31  ...        ainda rodando · sem novidade há 2 min · último: pytest
@@ -193,15 +224,23 @@ Estados: rodando · esperando resposta · terminado · parado · erro.
 ## 7. Testes
 
 Sem chamar o modelo (cliente falso do SDK, `PONTE_SDK_FALSO=1`) e sem tocar no config real do Desktop nem na janela
-de verdade. Só no modelo: a cópia de um projeto não leva a pasta `tests\`. Na raiz do modelo:
+de verdade. Só no modelo: a cópia de um projeto não leva a pasta `tests\`.
+
+A suíte inteira passa do limite de um comando do Claude Code (`execucao.timeout_testes_s`, 590 s): ela roda em
+partes, cada uma num comando e em primeiro plano (`knowledge-bridge\regras\trabalho.md` §10). Uma pasta por comando;
+as pastas `install` e `observa`, um arquivo por comando; o `test_uninstall.py`, que sozinho chega perto do limite, em
+duas partes que somadas dão o arquivo inteiro. O bloco abaixo roda as partes uma depois da outra, na raiz do modelo:
 
 🟢 **Terminal (PowerShell) · copie e cole:**
 ```powershell
-uv run --project tools-bridge pytest tests -q
+'ajuda', 'checagens', 'iniciar', 'placar', 'ponte', 'publicar' | ForEach-Object { uv run --project tools-bridge pytest "tests\$_" -q }
+Get-ChildItem tests\install\test_*.py, tests\observa\test_*.py -Exclude test_uninstall.py | ForEach-Object { uv run --project tools-bridge pytest $_.FullName -q }
+uv run --project tools-bridge pytest tests\install\test_uninstall.py -q -k "volta or recusa or conferir"
+uv run --project tools-bridge pytest tests\install\test_uninstall.py -q -k "not (volta or recusa or conferir)"
 #pronto
 ```
 
 `tests\ponte\test_ponte.py` cobre o registro das execuções, a trava, o executor, o log detalhado, as proteções e o
 servidor pelo stdio; `tests\ponte\test_acompanhar.py` roda o `acompanhar.ps1` com eventos falsos;
 `tests\ponte\test_configuracao.py` cobre o `bridge.yaml`; `tests\ponte\test_registrar.py`, o registro no Desktop
-com um config falso.
+com um config falso; `tests\ponte\test_diagnostico.py`, as conferências do doctor, com a prova pelo stdio.

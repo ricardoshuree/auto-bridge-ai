@@ -25,7 +25,7 @@ main{max-width:1180px;margin:0 auto;padding:16px 20px 40px}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:13px}.kv span:nth-child(odd){color:var(--mut)}
 .bar{height:8px;background:var(--ln);border-radius:4px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--run)}
 table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid var(--ln);text-align:left}
-th{font-size:11px;text-transform:uppercase;color:var(--mut);font-weight:600}td.n{text-align:right;font-variant-numeric:tabular-nums}
+th{font-size:11px;text-transform:uppercase;color:var(--mut);font-weight:600}th.n,td.n{text-align:center;font-variant-numeric:tabular-nums}
 tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
 .mais{color:var(--ok)}.menos{color:var(--err)}.cinza{color:var(--mut)}
 /* cores do dono: âmbar e verde já aprovados; laranja e verde fósforo com um valor por tema */
@@ -159,7 +159,8 @@ tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
  <table><thead><tr><th>Etapa</th><th class="n">Lotes</th><th class="n">Pela ponte</th><th class="n">Colados</th><th class="n">Com placar</th></tr></thead><tbody id="tab-lotes"></tbody></table>
  <div class="fonte">pela ponte: bilhete do chat no ponte.md com execução · colados: linhas "(colado)" do andamento.md · com placar: placares gravados</div></div>
  <div class="card"><h3>Status dos itens por lote</h3><div class="esc">lote · STATUS POR ITEM do bilhete de volta</div>
- <table><thead><tr><th>Lote</th><th class="n">DONE</th><th class="n">Com ressalva</th><th class="n">Precisa contexto</th><th class="n">Bloqueado</th></tr></thead><tbody id="tab-status"></tbody></table></div>
+ <table><thead><tr><th>Lote</th><th class="n">DONE</th><th class="n">Com ressalva</th><th class="n">Precisa contexto</th><th class="n">Bloqueado</th></tr></thead><tbody id="tab-status"></tbody></table>
+ <div class="fonte">todo lote com bilhete de volta, na ordem do ponte.md · "—": o bilhete de volta não tem a seção STATUS POR ITEM (passe o mouse para ver o motivo)</div></div>
 </div>
 <div class="nota">Diagrama: as 7 fases e os 3 portões de knowledge-bridge\ciclo\ciclo.md. Cores: as aprovadas no Placar; passe o mouse sobre a fase ou o portão para ver a razão. Nenhum número aqui é estimado.</div>
 </section>
@@ -240,7 +241,8 @@ const SEM_CUSTO_ITEM="placar de antes do custo por item";
 const textoTeto=(teto,acima,fonte)=>num(teto)?`teto do lote: US$ ${br(teto)} (bridge.yaml, gravado no placar)`+(acima?" · acima do teto":""):(typeof fonte==="string"&&/^null:\s*/.test(fonte)?`teto do lote: — (${fonte.replace(/^null:\s*/,"")})`:"teto do lote: — (o bridge.yaml não tinha teto quando o placar foi gravado)");
 const int=n=>num(n)?n.toLocaleString("pt-BR"):"—";
 const seg=s=>{if(!num(s))return"—";s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=s%60;return(h?h+" h ":"")+m+" min "+r+" s"};
-const classeTeste=r=>{r=String(r??"");return/failed|error/i.test(r)?"falha":/passed/.test(r)?"aprovado":""};
+// a regra do ao_vivo.py: o comando deu erro, "N failed" com N > 0, ou "error(s)" fora de "0 errors" e "no errors"
+const classeTeste=(r,erro)=>{r=String(r??"");return erro===true||/\b[1-9]\d* failed|(?<!\b0 )(?<!\bno )\berrors?\b/i.test(r)?"falha":/passed/.test(r)?"aprovado":""};
 const tempo=ms=>num(ms)?seg(ms/1000):"—";
 const duracao=x=>{const a=Date.parse(x.inicio),b=Date.parse(x.fim);return isNaN(a)||isNaN(b)||b<a?null:(b-a)/1000};
 const api=async c=>{const r=await fetch(c,{cache:"no-store"});const d=await r.json();if(!r.ok){const e=new Error(c+": "+r.status+" "+(d.erro||""));e.status=r.status;e.erro=d.erro||"";throw e}return d};
@@ -300,8 +302,8 @@ async function mostra(id){
  $("tokens").innerHTML=["entrada","saida","cache_criado","cache_lido"].map(k=>`<span>${k.replace("_"," ").replace("saida","saída")}</span><span>${int(t?t[k]:null)}</span>`).join("");
  $("semtokens").textContent=t?"":"— (placar sem tokens do SDK)";
  const ts=Array.isArray(p.testes)?p.testes:[];const ult=ts[ts.length-1];
- $("ultteste").textContent=ult?ult.resumo??"—":"— (nenhum comando de teste nos eventos)";$("ultteste").className="big "+classeTeste(ult&&ult.resumo);
- const verm=ts.filter(x=>classeTeste(x.resumo)==="falha").length;$("vermelhas").textContent=ts.length+" rodadas no lote · "+verm+" com falha no meio do trabalho";
+ $("ultteste").textContent=ult?ult.resumo??"—":"— (nenhum comando de teste nos eventos)";$("ultteste").className="big "+classeTeste(ult&&ult.resumo,ult&&ult.erro);
+ const verm=ts.filter(x=>classeTeste(x.resumo,x.erro)==="falha").length;$("vermelhas").textContent=ts.length+" rodadas no lote · "+verm+" com falha no meio do trabalho";
  // O4
  if(its){let m=0,n=0,a=0;const base=(p.contador||{}).custo_usd;$("tab").innerHTML=its.map(x=>{const arqs=Array.isArray(x.arquivos)?x.arquivos.length:0;m+=x.linhas_mais||0;n+=x.linhas_menos||0;a+=arqs;
    const res=String(x.mensagem||"").replace(/^.*?item \d+\/\d+: /,"").replace(/^(Fase|Onda) \d+ · Lote \d+ · /,"");
@@ -310,7 +312,7 @@ async function mostra(id){
    +`<tr class="tot"><td colspan="3" class="fosforo">Total do lote · ${its.length} commits</td><td class="n">${a}</td><td class="n mais">+${int(m)}</td><td class="n menos">−${int(n)}</td>${custoTd(num(l.custo_fechamento_usd)?base:null,base,num(l.custo_fechamento_usd)?"custo final do contador (custo próprio)":null)}</tr>`}
  else $("tab").innerHTML=`<tr><td colspan="7" class="cinza">— (itens sem fonte: ${esc((p.fonte||{}).itens)})</td></tr>`;
  $("fonteitens").textContent="fonte: "+((p.fonte||{}).itens||"—");
- $("testes").innerHTML=ts.length?ts.map(x=>`<li><span class="cinza">${esc(String(x.hora||"").slice(11,16))}</span> <span class="${classeTeste(x.resumo)}">${esc(x.resumo)}</span></li>`).join(""):'<li class="cinza">— (nenhum comando de teste nos eventos)</li>';
+ $("testes").innerHTML=ts.length?ts.map(x=>`<li><span class="cinza">${esc(String(x.hora||"").slice(11,16))}</span> <span class="${classeTeste(x.resumo,x.erro)}">${esc(x.resumo)}</span></li>`).join(""):'<li class="cinza">— (nenhum comando de teste nos eventos)</li>';
  // O0 e O6: a fase inteira, pelos placares gravados dela
  // custo próprio: numa continuação, o custo dela menos o da execução que ela continua
  const fase=lotesDa(ex.etapa??"?"),comCusto=fase.filter(x=>num(x.custo_proprio)),durs=fase.map(duracao);
@@ -334,7 +336,7 @@ async function ciclo(){let c;try{c=await api("/api/ciclo")}catch(e){const a=$("c
   (pt.length?"Portões 1 e 2 "+(pt[0].cor==="ok"?"verdes: ":"cinza: ")+pt[0].razao+"; Portão 3 âmbar: "+pt[2].razao+".":"");
  const n=v=>`<td class="n">${int(v)}</td>`;
  $("tab-lotes").innerHTML=(c.lotes_por_etapa||[]).map(x=>`<tr><td>${esc(x.etapa)}</td>${n(x.lotes)}${n(x.pela_ponte)}${n(x.colados)}${n(x.com_placar)}</tr>`).join("")||'<tr><td colspan="5" class="cinza">— (nenhum lote no ponte.md, no andamento.md ou nos placares)</td></tr>';
- $("tab-status").innerHTML=(c.status_por_lote||[]).map(x=>`<tr title="bilhete de volta na linha ${x.linha} do ponte.md"><td>${esc(x.etapa)} · ${esc(x.lote)}</td>${n(x.DONE)}${n(x.DONE_WITH_CONCERNS)}${n(x.NEEDS_CONTEXT)}${n(x.BLOCKED)}</tr>`).join("")||'<tr><td colspan="5" class="cinza">— (nenhum bilhete de volta com STATUS POR ITEM)</td></tr>';
+ $("tab-status").innerHTML=(c.status_por_lote||[]).map(x=>{const sem=x.motivo?` title="${esc(x.motivo)}"`:"",c4=v=>x.motivo?`<td class="n cinza"${sem}>—</td>`:n(v);return`<tr title="${x.motivo?esc(x.motivo):"bilhete de volta na linha "+x.linha+" do ponte.md"}"><td>${esc(x.etapa)} · ${esc(x.lote)}</td>${c4(x.DONE)}${c4(x.DONE_WITH_CONCERNS)}${c4(x.NEEDS_CONTEXT)}${c4(x.BLOCKED)}</tr>`}).join("")||'<tr><td colspan="5" class="cinza">— (nenhum bilhete de volta no ponte.md)</td></tr>';
 }
 // ── Aba Trilha: /api/trilha ──
 const dur=s=>{if(!num(s))return"—";s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=s%60;return h?h+" h "+String(m).padStart(2,"0")+" min":m+" min "+String(r).padStart(2,"0")+" s"};

@@ -12,8 +12,11 @@ servidor.py (outro projeto: troque mcp.servidor no bridge.yaml).
 
 Uso, na raiz do auto-bridge (o dono roda; depois, reiniciar o Claude Desktop pela bandeja):
     tools-bridge\\.venv\\Scripts\\python.exe tools-bridge\\ponte\\registrar.py
-    tools-bridge\\.venv\\Scripts\\python.exe tools-bridge\\ponte\\registrar.py --remover
+    tools-bridge\\.venv\\Scripts\\python.exe tools-bridge\\ponte\\registrar.py --remover [--raiz <cópia>]
     tools-bridge\\.venv\\Scripts\\python.exe tools-bridge\\ponte\\registrar.py --outros [--raiz <cópia>]
+
+--remover só tira a ponte se o servidor.py registrado com aquele nome for o desta cópia (ou o da
+cópia de --raiz); se for o de outra pasta, deixa como está e diz qual é.
 
 --outros só lê: imprime em JSON os outros auto-bridges registrados no Claude Desktop (servidor,
 raiz, porta_observa e se há lote rodando), tirando o de --raiz. Usado pelo
@@ -157,13 +160,20 @@ def registrar_no_desktop(config: Path, nome: str, tools: Path = TOOLS) -> dict:
     return {"mudou": True, "backup": backup}
 
 
-def remover_do_desktop(config: Path, nome: str) -> dict:
-    """Tira a ponte `nome` do config do Desktop, com backup do arquivo na mesma pasta. Sem
-    registro: não grava nada (mudou=False). Os outros servidores e chaves ficam como estão."""
+def remover_do_desktop(config: Path, nome: str, tools: Path = TOOLS) -> dict:
+    """Tira a ponte `nome` do config do Desktop, com backup do arquivo na mesma pasta, só quando o
+    servidor.py registrado é o desta cópia (`tools`). Sem registro: não grava nada (mudou=False).
+    Registro de outra pasta (o mesmo projeto noutro lugar da máquina, com o mesmo nome de ponte):
+    não grava nada e devolve o servidor.py registrado em "outro". Os outros servidores e chaves
+    ficam como estão."""
     dados = ler_config_desktop(config)
     servidores = dados.get("mcpServers") or {}
     if nome not in servidores:
         return {"mudou": False, "backup": None}
+    atual = servidores[nome]
+    registrado = (atual.get("args") or [None])[0] if isinstance(atual, dict) else None
+    if not isinstance(registrado, str) or not _mesmo(Path(registrado), Path(tools) / "ponte" / "servidor.py"):
+        return {"mudou": False, "backup": None, "outro": registrado if isinstance(registrado, str) else "?"}
     backup = nome_backup(config)
     backup.write_bytes(config.read_bytes())
     del servidores[nome]
@@ -266,11 +276,15 @@ def main(argv: list[str], config: Path | None = None) -> int:
     if "--outros" in argv:
         return _main_outros(argv, config)
     fora = [a for a in argv if a != "--remover"]
+    raiz = None
+    if "--remover" in argv and fora[:1] == ["--raiz"] and len(fora) == 2:
+        raiz, fora = Path(os.path.abspath(fora[1])), []  # a cópia a tirar (o uninstall usa o registrar.py do modelo)
     if fora:
-        print(f"ERRO  opção desconhecida: {' '.join(fora)} (aceito só --remover ou --outros)")
+        print(f"ERRO  opção desconhecida: {' '.join(fora)} (aceito só --remover [--raiz <cópia>] ou --outros)")
         return 2
+    tools = raiz / "tools-bridge" if raiz else TOOLS
     try:
-        nome = configuracao.carregar().servidor
+        nome = configuracao.carregar(raiz / configuracao.ARQUIVO if raiz else None).servidor
     except configuracao.ErroConfiguracao as e:
         print(f"ERRO  {e}")
         return 1
@@ -281,7 +295,7 @@ def main(argv: list[str], config: Path | None = None) -> int:
         return 1
     try:
         if "--remover" in argv:
-            r = remover_do_desktop(config, nome)
+            r = remover_do_desktop(config, nome, tools)
             acao = "removido de"
         else:
             r = registrar_no_desktop(config, nome, TOOLS)
@@ -289,6 +303,10 @@ def main(argv: list[str], config: Path | None = None) -> int:
     except (ErroRegistro, OSError) as e:
         print(f"ERRO  {e}")
         return 1
+    if r.get("outro"):
+        print(f"AVISO {nome} no {config} aponta para outro servidor.py ({r['outro']}), não para o desta "
+              f"cópia ({tools / 'ponte' / 'servidor.py'}): ficou como está.")  # fmt: skip
+        return 0
     if not r["mudou"]:
         situacao = "não estava registrado em" if "--remover" in argv else "já estava registrado em"
         print(f"OK    {nome} {situacao} {config}: nada mudou.")

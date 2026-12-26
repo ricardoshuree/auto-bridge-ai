@@ -83,6 +83,10 @@ verificado. Com o **sim 4**, leve o card a "Entregue" e proponha o próximo; a j
 - **A ponte não responde:** o Claude Desktop não foi reiniciado pelo ícone perto do relógio, ou o `instalacao.json` tem algo em "falta".
 - **Um teste que passava falhou:** o Claude do chat não entrega outro lote, e o dono pode usar o botão Parar se houver um rodando. Descubra a causa antes de propor a correção, e nunca mude o teste para ele passar.
 - **As ferramentas do projeto passaram a ler a pasta `auto-bridge`:** deixe a pasta de fora na configuração delas, por um bilhete.
-- **O dono quer desistir:** um passo por vez, cada comando numa caixa. (1) `registrar.py --remover`, na pasta `auto-bridge`; (2) sair do Claude Desktop
-  pelo ícone perto do relógio e abrir de novo; (3) `git revert` do commit da instalação, nunca `git reset`, que apagaria trabalho; (4) mover para fora
-  do projeto a pasta `auto-bridge` que sobrar, com os arquivos que não estavam no git. O código do projeto não foi alterado pela instalação.
+- **O dono quer desistir:** um passo por vez, cada comando numa caixa. (1) `uninstall.ps1 -Projeto <pasta> -SoConferir`, na pasta do modelo, e o
+  resultado lido com o dono; (2) a mesma caixa sem `-SoConferir`: cópia de segurança, registro da ponte, pasta `auto-bridge`, as linhas da instalação
+  no `CLAUDE.md` e no `.gitignore` e um commit da retirada no branch em que a pasta está, sem envio (nunca `git reset`, que apagaria trabalho);
+  (3) com `FALTA REINICIAR` na última linha (só falta o que a ponte aberta prende), sair do Claude Desktop pelo ícone perto do relógio, abrir de novo
+  e colar a mesma caixa; com `FALTA RESOLVER`, a ação da linha com ❌; (4) o dono devolve as Instruções do Project e confere:
+  "procure por <prefixo da ponte>; se aparecer, o texto do auto-bridge ainda está lá: apague-o e deixe o que for seu". O reinício só entra se a saída pedir. O código do projeto não foi alterado pela
+  instalação e não é tocado.

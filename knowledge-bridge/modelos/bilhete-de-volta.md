@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versão do modelo | 0.4 |
+| Versão do modelo | 0.5 |
 | Data | 25/12/2026 |
 | Fonte | `knowledge-bridge\regras\formato-de-resposta.md` §3 |
 | Origem | Nosso método + Superpowers (X1 status) + Ponytail (X1 "não verificado") |
@@ -58,7 +58,7 @@ FIM DO BILHETE
 | Bilhete sempre, mesmo parcial | Nosso método (lição: resposta sem bilhete para o fluxo) |
 | Linha Branch, com a junção | Nosso método (um branch por card): onde o lote foi gravado e, se houve, a junção ao branch principal; num bilhete só de junção, a linha repete a do card juntado |
 | Cabeçalho, linha Fase/Lote e FIM DO BILHETE | Nosso método: o formato que a ponte grava e a `cruzada.py` lê |
-| Status por item | Superpowers, X1 |
+| Status por item | Superpowers, X1. Vai em todo bilhete de volta, também no só de junção, com uma linha só (a da junção) |
 | Testes e conferências medidos | Nosso método (número medido, nunca estimado) |
 | Decisões, sugestões, perguntas | Nosso método |
 | Não verificado | Ponytail, X1 |

@@ -178,8 +178,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\doctor.ps1
 ```
 
 - **O que esperar:** nenhum ❌; entre os ✅, `bridge.yaml sem valor-modelo entre <sinais>`, `CLAUDE.md da raiz do
-  projeto tem @auto-bridge/bridge-notes/CLAUDE.md`, `.gitignore da raiz do projeto com as linhas do método` e
-  `ponte <servidor> registrada no Claude Desktop`.
+  projeto tem @auto-bridge/bridge-notes/CLAUDE.md`, `.gitignore da raiz do projeto com as linhas do método`,
+  `ponte <servidor> registrada no Claude Desktop` e `a ponte responde pelo stdio: 7 ferramentas com o prefixo <prefixo>`
+  (o doctor sobe a ponte como o Claude Desktop sobe, lista as ferramentas e encerra).
 - **Se der errado:** cada ⚠️ e ❌ traz na linha de baixo o que resolve; a tabela do guia 01 explica cada um.
 - **Depois, sem terminal:** com o observa no ar (guia 03, passo 3), o bloco **Conferir instalação**, no fim da aba
   Configurações, roda este mesmo doctor por um botão e mostra primeiro o que precisa de atenção.
@@ -290,15 +291,16 @@ $tools = ($acoes | ForEach-Object { "$prefixo$_" }) -join ', '
 
 O caminho de todo lote, do pedido ao placar:
 
-1. **Pedido.** O bloco abaixo lê o bilhete de exemplo deste guia (na cópia do projeto), troca o nome e a pasta pelos
-   do projeto e põe na área de transferência a mensagem que pede ao chat para gravá-lo:
+1. **Pedido.** O bloco abaixo lê o bilhete de exemplo deste guia (na cópia do projeto), troca o nome, a pasta e o
+   branch principal pelos do projeto e põe na área de transferência a mensagem que pede ao chat para gravá-lo:
 
 🟢 **Terminal (PowerShell) · copie e cole:**
 ```powershell
 $guia = [IO.File]::ReadAllText((Join-Path $projeto 'auto-bridge\docs\02-primeiro-projeto.md'), [Text.Encoding]::UTF8)
 $bilhete = [regex]::Match($guia, '(?s)\x60{3}markdown\r?\n(.*?FIM DO BILHETE)').Groups[1].Value
-$bilhete = $bilhete.Replace('C:\project-claude\meu-projeto', $projeto).Replace('Meu projeto', $nome)
-if (-not $bilhete) { 'ERRO: bilhete de exemplo não encontrado no guia da cópia.' } else { ("Grave o bilhete abaixo, sem mudar o texto, no fim de auto-bridge\bridge-notes\ponte.md (depois de uma linha ---) e mostre-o para eu aprovar. Não entregue antes do meu sim.`r`n`r`n" + $bilhete) | Set-Clipboard; 'Pedido com o bilhete copiado: cole no chat.' }
+$principal = git -C $projeto branch --show-current
+$bilhete = $bilhete.Replace('C:\project-claude\meu-projeto', $projeto).Replace('Meu projeto', $nome).Replace('(sai de main)', "(sai de $principal)")
+if (-not $principal) { 'ERRO: a pasta do projeto não está num branch (git branch --show-current não diz nenhum).' } elseif (-not $bilhete) { 'ERRO: bilhete de exemplo não encontrado no guia da cópia.' } else { ("Grave o bilhete abaixo, sem mudar o texto, no fim de auto-bridge\bridge-notes\ponte.md (depois de uma linha ---) e mostre-o para eu aprovar. Não entregue antes do meu sim.`r`n`r`n" + $bilhete) | Set-Clipboard; 'Pedido com o bilhete copiado: cole no chat.' }
 #pronto
 ```
 
@@ -325,8 +327,8 @@ Sim. Entregue o bilhete pela ponte e me diga o id da execução.
 O bilhete de exemplo (1 item; sem push, porque este projeto não tem repositório remoto). A linha `Card: TASK-1` diz o
 card do quadro de onde o bilhete nasce: todo bilhete cita o seu (sem ela, a checagem do molde só avisa, sem impedir a
 entrega). Num projeto novo, peça antes ao chat: "crie o card TASK-1 no quadro: primeiro bilhete pela ponte". A linha
-`Branch` diz o branch do card e de onde ele sai: troque `main` pelo nome do branch principal do projeto, que aparece
-com `git branch --show-current` na pasta do projeto.
+`Branch` diz o branch do card e de onde ele sai: o bloco do pedido troca `main` pelo branch principal do projeto (o
+que `git branch --show-current` diz na pasta do projeto), e não há nada a trocar à mão.
 
 ```markdown
 🟪 BILHETE · Claude do chat → Claude Code

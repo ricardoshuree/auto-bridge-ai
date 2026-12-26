@@ -32,6 +32,8 @@ cruzada e atalhos no último par de bilhetes e devolve o relatório.
 Estados: rodando · esperando resposta · terminado · parado · erro.
 Uma execução por vez: com uma "rodando" (e o processo vivo), outra entrega é recusada.
 Com ANTHROPIC_API_KEY no ambiente, entregar, responder e o executor recusam.
+Entregar e responder conferem o bridge.yaml do disco antes de criar a execução (conferir_configuracao):
+arquivo que não carrega ou parada automática inválida recusa; aviso de custo inválido só avisa.
 """
 
 from __future__ import annotations
@@ -96,6 +98,33 @@ def config() -> configuracao.Configuracao:
         except configuracao.ErroConfiguracao as e:
             raise ErroPonte(str(e)) from e
     return _config
+
+
+def conferir_configuracao() -> list[str]:
+    """Confere o bridge.yaml que está no disco agora (o mesmo arquivo que o servidor leu ao subir),
+    antes de criar a execução: carregar e a regra única dos limites (configuracao.py). Arquivo que
+    não carrega ou parada automática inválida → ErroPonte com o campo, o valor, o motivo e o que fazer
+    (nada é criado nem lançado). Aviso de custo inválido não recusa: volta na lista, para o chat
+    contar ao dono. Só lê: o prefixo e as pastas do servidor que já subiu não mudam."""
+    arquivo = config().arquivo
+    de_novo = "entregue de novo; o Claude Desktop não precisa reiniciar."
+    nada = "Entrega recusada, nada foi criado nem lançado:"
+    try:
+        configuracao.carregar(arquivo)
+        dados = configuracao.ler_dados(arquivo)
+        configuracao.parada_do_lote(dados, arquivo)
+    except configuracao.LimiteInvalido as e:
+        raise ErroPonte(f"{nada} {e} Depois, {de_novo}") from e
+    except configuracao.ErroConfiguracao as e:
+        raise ErroPonte(
+            f"{nada} o {configuracao.ARQUIVO} ({arquivo}) não carrega: {str(e).rstrip('.')}. Corrija o "
+            f"{configuracao.ARQUIVO} (o doctor.ps1 mostra o mesmo motivo) e {de_novo}"
+        ) from e
+    try:
+        configuracao.teto_do_lote(dados, arquivo)
+    except configuracao.LimiteInvalido as e:
+        return [f"{e} O lote segue sem o aviso de custo."]
+    return []
 
 
 def _notas(raiz: Path | None = None) -> Path:
@@ -409,9 +438,12 @@ def entregar(
     abridor=None,
     checar_molde: bool = True,
     paginador=None,
+    avisos_configuracao: list[str] | None = None,
 ) -> dict:
-    """Cria a execução e dispara o executor. Recusa se já houver uma em curso ou se a
-    ANTHROPIC_API_KEY estiver definida. Depois chama o start.ps1 (abrir_pagina): a página Ao vivo
+    """Cria a execução e dispara o executor. Recusa se já houver uma em curso, se a
+    ANTHROPIC_API_KEY estiver definida ou se o bridge.yaml do disco não passar na conferência
+    (conferir_configuracao; o aviso de custo inválido volta em "avisos_configuracao"; o responder
+    confere antes e passa a lista pronta). Depois chama o start.ps1 (abrir_pagina): a página Ao vivo
     do observa; o resultado vai em "pagina" e nunca derruba a entrega. Com janela=True (opção;
     padrão False: a tela padrão é a página Ao vivo), abre também o acompanhar.ps1. Com
     checar_molde=True, confere o último bilhete do chat contra o molde e devolve os achados em
@@ -421,6 +453,8 @@ def entregar(
         raise ErroPonte("Mensagem vazia: diga ao Claude Code o que fazer (ex.: o pedido do lote).")
     recusar_chave_api()
     liberado = normalizar_liberar(liberar)
+    if avisos_configuracao is None:
+        avisos_configuracao = conferir_configuracao()
     atual = em_curso(base)
     if atual is not None:
         est = ler_json(atual / "estado.json")
@@ -465,6 +499,8 @@ def entregar(
     r = {"id": pasta.name, "estado": RODANDO, "pid": pid, "liberar": liberado}
     if avisos is not None:
         r["avisos_molde"] = avisos
+    if avisos_configuracao:
+        r["avisos_configuracao"] = avisos_configuracao
     return _abrir(_pagina(r, paginador), janela, abridor)
 
 
@@ -488,8 +524,10 @@ def responder(
 ) -> dict:
     """Continua a mesma sessão do Claude Code (resume) da última execução. Sem `liberar`, vale
     o que a execução de origem tinha liberado. Não roda a checagem do molde: a resposta não é
-    bilhete novo, e o bilhete do lote já foi conferido no entregar."""
+    bilhete novo, e o bilhete do lote já foi conferido no entregar. Confere o bridge.yaml do disco
+    antes de tudo (conferir_configuracao): com recusa, a execução de origem não é tocada."""
     base = _execucoes(base)
+    avisos_configuracao = conferir_configuracao()
     ultima = ultima_execucao(base)
     if ultima is None:
         raise ErroPonte(f"Nenhuma execução para responder: comece com {_nome('entregar')}.")
@@ -519,6 +557,7 @@ def responder(
         abridor=abridor,
         checar_molde=False,
         paginador=paginador,
+        avisos_configuracao=avisos_configuracao,
     )
 
 

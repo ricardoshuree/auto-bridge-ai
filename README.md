@@ -26,7 +26,7 @@ texto para colar no Claude Desktop conduz o resto, uma etapa por vez.
 | **Proteção** | Nenhum código antes do seu sim | Nenhum teste que passava pode falhar |
 
 A instalação cria a pasta `auto-bridge` dentro do seu projeto e acrescenta linhas no fim do `CLAUDE.md` e do `.gitignore`. O seu código não muda. Se
-quiser sair, o roteiro mostra como desfazer.
+quiser sair, um comando desfaz a instalação, com cópia de segurança (`uninstall.ps1`).
 
 **O que é preciso:** Windows 10 (1809) ou mais novo, o Claude Desktop e uma assinatura do Claude com o Claude Code. O instalador confere e instala o
 resto: Git, Node, Backlog.md, uv e Python.
@@ -108,6 +108,35 @@ O que foi adotado e recusado de cada um, com a versão consultada, está em [ori
 | [tools-bridge](tools-bridge) | A ponte, o observa, o placar e as checagens |
 | [templates](templates) | O que cada projeto recebe |
 | [tests](tests) | Os testes do próprio auto-bridge, que não vão para o seu projeto |
+
+## Novidades
+
+Da mais nova para a mais antiga. Para trazer uma versão nova a um projeto que já usa o método, veja o
+[guia 04](docs/04-atualizar-o-metodo.md).
+
+### 0.4.0
+
+- Um comando desfaz a instalação (`uninstall.ps1`): primeiro só confere, depois tira a ponte, a pasta `auto-bridge` e
+  as linhas que ela pôs, com cópia de segurança, e avisa quando outro branch ainda tem o método.
+- O `doctor.ps1` prova que a ponte responde: sobe a ponte como o Claude Desktop sobe e conta as ferramentas.
+- Com um erro no `bridge.yaml`, a entrega recusa antes de começar e diz o campo, o valor e o que corrigir.
+- Ao atualizar o método, o `iniciar.py --regerar` gera de novo as instruções e mantém o que você escreveu à mão.
+- No observa, os números das tabelas ficam no centro, todo lote aparece na tabela de status e "0 errors" deixa de
+  contar como falha.
+- O guia ilustrado explica que o chat volta sozinho para buscar o resultado, e o primeiro bilhete do guia 02 já sai
+  com o branch principal do seu projeto.
+- Os testes que não cabem no tempo de um comando se dividem, para o lote não parar sem resposta.
+
+### 0.3.0
+
+- O chat acompanha o lote até o fim: ao entregar, marca uma volta à conversa e busca o resultado sem você perguntar.
+- A volta só confere e conta: outro lote, a junção e a publicação esperam o seu sim.
+
+### 0.2.0
+
+- Cada card trabalha no seu branch, e o branch principal só recebe o trabalho depois do seu sim.
+- No observa, o ícone da aba ganhou um olho que pisca, na cor do estado do lote.
+- Na página pública, os links do guia ilustrado abrem os textos formatados no GitHub.
 
 ## Limites de hoje
 

@@ -7,6 +7,7 @@ Uso, na raiz do modelo:
         --nome "<nome>" --servidor <ponte-x> --prefixo <ponte_x_> [--kanban "<nome do quadro>"]
         [--testes "<comando de testes>"] [--regra "<regra do domínio>" ...] [--sem-quadro]
         [--porta-observa <porta>|auto] [--pelo-install] [--sem-perguntas]
+    tools-bridge\.venv\Scripts\python.exe tools-bridge\iniciar\iniciar.py --regerar      (na cópia)
 
 Campo obrigatório que faltar nos argumentos é perguntado no terminal; com --sem-perguntas, a falta
 é erro com o nome do campo. O --kanban é opcional: sem ele, o quadro se chama "<nome> · auto-bridge".
@@ -59,6 +60,15 @@ O que faz, nesta ordem (as recusas vêm antes de qualquer gravação):
      e o soul.md no Project.
      NÃO registra no Claude Desktop, NÃO roda o uv sync e NÃO faz commit.
 
+--regerar, rodado na cópia (a pasta auto-bridge de um projeto), depois de editar o bridge.yaml ou de
+trocar os templates\: gera de novo o bridge-notes\soul.md e o bridge-notes\CLAUDE.md da cópia, com a
+base nova (entre base:inicio e base:fim) e, no bloco do projeto (entre projeto:inicio e projeto:fim), as
+linhas que vêm do bridge.yaml (nome, comando de testes, tempo, ponte, quadro e a lista de regras do
+domínio); o que foi escrito à mão no bloco fica. Recusa, sem gravar nada: bridge.yaml inválido; marcador
+ausente, repetido ou fora de ordem; o modelo (projeto.pasta "."). Backup em
+x_backup\iniciar\bridge-notes\; mostra as linhas que mudaram; sem mudança, diz isso e não grava; se o
+soul.md mudou, lembra de colar de novo as Instruções do Project.
+
 Tudo o que o iniciar cria sai em CRLF; o CLAUDE.md e o .gitignore que já existiam mantêm o fim de
 linha deles.
 """
@@ -89,7 +99,7 @@ PASTA_COPIA = "auto-bridge"
 
 SERVIDOR_DO_MODELO = "ponte-autobridge"
 PREFIXO_DO_MODELO = "ponte_ab_"
-VERSAO_PADRAO = "0.3.0"
+VERSAO_PADRAO = "0.4.0"
 
 # Caminhos (relativos à raiz do modelo, barra normal) que a cópia deixa de fora; __pycache__ em
 # qualquer nível.
@@ -599,6 +609,178 @@ def servidor_ja_no_desktop(servidor: str, config: Path | None) -> str | None:
     return str((atual.get("args") or ["?"])[0])
 
 
+# ── Gerar de novo as instruções (--regerar, na cópia) ───────────────────────
+
+MARCAS = (
+    "<!-- auto-bridge:base:inicio -->",
+    "<!-- auto-bridge:base:fim -->",
+    "<!-- auto-bridge:projeto:inicio -->",
+    "<!-- auto-bridge:projeto:fim -->",
+)
+INSTRUCOES = ("soul.md", "CLAUDE.md")
+SUBPASTA_REGERAR = "bridge-notes"  # x_backup\iniciar\bridge-notes\ (os da raiz do projeto ficam em x_backup\iniciar\)
+_RX_TITULO_REGRAS = re.compile(r"^##\s+Regras do domínio")
+VARIAVEL_REGRAS = "{{regras_do_dominio}}"
+
+
+def _partes(texto: str, rotulo: str) -> tuple[str, str, str, str, str]:
+    """(antes da base, base, entre, bloco do projeto, depois); a base e o bloco levam os marcadores.
+    Marcador ausente, repetido ou fora de ordem → ErroIniciar."""
+    posicoes = []
+    for marca in MARCAS:
+        n = texto.count(marca)
+        if n != 1:
+            raise ErroIniciar(
+                f"{rotulo}: o marcador {marca} aparece {n} vez(es), e o esperado é 1. Nada foi gravado: recoloque "
+                "o marcador (o backup mais recente fica em x_backup\\) e rode de novo."
+            )
+        posicoes.append(texto.index(marca))
+    if posicoes != sorted(posicoes):
+        raise ErroIniciar(f"{rotulo}: os marcadores estão fora de ordem (base:inicio, base:fim, projeto:inicio, "
+                          "projeto:fim). Nada foi gravado.")  # fmt: skip
+    bi, bf, pi, pf = posicoes
+    bf += len(MARCAS[1])
+    pf += len(MARCAS[3])
+    return texto[:bi], texto[bi:bf], texto[bf:pi], texto[pi:pf], texto[pf:]
+
+
+def _grupos(linhas: list[str]) -> list[list[str]]:
+    """Um item "- …" com as linhas de continuação (recuadas) é um grupo; cada outra linha, outro."""
+    grupos: list[list[str]] = []
+    for linha in linhas:
+        if linha[:1] in (" ", "\t") and linha.strip() and grupos and grupos[-1][0].startswith("- "):
+            grupos[-1].append(linha)
+        else:
+            grupos.append([linha])
+    return grupos
+
+
+def mesclar_bloco(atual: str, modelo: str, valores: dict[str, str], origem: str = "modelo") -> str:
+    """O bloco do projeto com as linhas que vêm do bridge.yaml geradas de novo: cada item do modelo com
+    {{campo}} troca o item de mesmo começo no bloco atual (o texto antes do primeiro {{); a lista logo
+    abaixo do título "Regras do domínio" vira a de regras_do_dominio. O resto (escrito à mão) fica."""
+    gerados: list[tuple[str, list[str]]] = []  # (começo fixo, linhas novas)
+    regras = renderizar(VARIAVEL_REGRAS, valores, origem).split("\n")
+    titulo_regras: list[str] = []
+    for g in _grupos(modelo.split("\n")):
+        if g[0].strip() == VARIAVEL_REGRAS:
+            continue
+        if _RX_TITULO_REGRAS.match(g[0]):
+            titulo_regras = g
+        if g[0].startswith("- ") and "{{" in g[0]:
+            gerados.append((g[0][: g[0].index("{{")], renderizar("\n".join(g), valores, origem).split("\n")))
+    saida: list[list[str]] = []
+    usados: set[str] = set()
+    ultimo_gerado = None
+    grupos = _grupos(atual.split("\n"))
+    k = 0
+    achou_regras = False
+    while k < len(grupos):
+        g = grupos[k]
+        chave = next((c for c, _ in gerados if c not in usados and g[0].startswith(c)), None)
+        if chave is not None:
+            usados.add(chave)
+            saida.append(next(novas for c, novas in gerados if c == chave))
+            ultimo_gerado = len(saida) - 1
+            k += 1
+            continue
+        saida.append(g)
+        k += 1
+        if _RX_TITULO_REGRAS.match(g[0]) and not achou_regras:
+            achou_regras = True
+            while k < len(grupos) and not grupos[k][0].strip():  # as linhas em branco logo abaixo do título
+                saida.append(grupos[k])
+                k += 1
+            while k < len(grupos) and grupos[k][0].startswith("- "):  # a lista de regras (vem do bridge.yaml)
+                k += 1
+            saida.append(regras)
+    faltam = [novas for c, novas in gerados if c not in usados]
+    if faltam:
+        lugar = ultimo_gerado + 1 if ultimo_gerado is not None else next(
+            (i + 1 for i, g in enumerate(saida) if g[0].startswith("# ")), 1)  # fmt: skip
+        for novas in reversed(faltam):
+            saida.insert(lugar, novas)
+    if not achou_regras:
+        fim = next((i for i in range(len(saida) - 1, -1, -1) if saida[i][0].strip() == MARCAS[3]), len(saida))
+        saida[fim:fim] = [[""], titulo_regras or ["## Regras do domínio (nunca se cortam)"], [""], regras]
+    return "\n".join(linha for g in saida for linha in g)
+
+
+def pasta_backup_regerar(raiz: Path) -> Path:
+    return Path(raiz) / PASTA_BACKUP / SUBPASTA_BACKUP / SUBPASTA_REGERAR
+
+
+def linhas_mudadas(velho: str, novo: str) -> list[str]:
+    """As linhas que saíram (-) e as que entraram (+)."""
+    import difflib
+
+    return [x for x in difflib.unified_diff(velho.split("\n"), novo.split("\n"), lineterm="", n=0)
+            if x[:1] in "-+" and not x.startswith(("---", "+++"))]  # fmt: skip
+
+
+def regerar(raiz: Path = MODELO, templates: Path = TEMPLATES) -> dict:
+    """Na cópia: o soul.md e o CLAUDE.md de bridge-notes\\ com a base nova (de templates\\) e as linhas
+    do bloco do projeto que vêm do bridge.yaml; o que foi escrito à mão no bloco fica. Confere os dois
+    arquivos antes de gravar qualquer um; backup em x_backup\\iniciar\\bridge-notes\\; sem mudança, não
+    grava nada."""
+    raiz = Path(raiz).resolve()
+    arq = raiz / configuracao.ARQUIVO
+    cfg = configuracao.carregar(arq)  # bridge.yaml inválido: recusa (ErroConfiguracao)
+    if cfg.raiz_projeto == cfg.raiz_auto_bridge:
+        raise ErroIniciar(f'--regerar é para a cópia que está dentro de um projeto (projeto.pasta ".."); {raiz} é '
+                          "o modelo. Nada foi gravado.")  # fmt: skip
+    valores = valores_das_variaveis(arq)
+    planos = []
+    for nome in INSTRUCOES:
+        alvo = raiz / configuracao.NOTAS / nome
+        rotulo = f"bridge-notes\\{nome}"
+        if not alvo.is_file():
+            raise ErroIniciar(f"{rotulo} não existe em {raiz}. Nada foi gravado.")
+        velho = ler_texto(alvo)
+        partes = _partes(velho, rotulo)
+        origem = f"templates\\{nome}"
+        modelo = _partes(ler_texto(Path(templates) / nome), origem)
+        novo = partes[0] + renderizar(modelo[1], valores, origem) + partes[2] + \
+            mesclar_bloco(partes[3], modelo[3], valores, origem) + partes[4]  # fmt: skip
+        planos.append((nome, alvo, velho, novo))
+    arquivos = {}
+    for nome, alvo, velho, novo in planos:
+        if novo == velho:
+            arquivos[nome] = {"mudou": False, "backup": None, "linhas": []}
+            continue
+        backup = _backup(alvo, pasta_backup_regerar(raiz))
+        gravar_crlf(alvo, novo)
+        arquivos[nome] = {"mudou": True, "backup": backup, "linhas": linhas_mudadas(velho, novo)}
+    return {"raiz": raiz, "arquivos": arquivos, "pendentes": sinais_pendentes(arq)}
+
+
+def main_regerar(raiz: Path = MODELO) -> int:
+    try:
+        r = regerar(raiz)
+    except (ErroIniciar, configuracao.ErroConfiguracao) as e:
+        print(f"ERRO  {e}")
+        return 1
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+        print(f"ERRO  {e} (nada foi gravado ou o backup ficou em x_backup\\iniciar\\bridge-notes\\)")
+        return 1
+    for nome, info in r["arquivos"].items():
+        if not info["mudou"]:
+            print(f"OK    bridge-notes\\{nome}: sem mudança")
+            continue
+        print(f"OK    bridge-notes\\{nome}: {len(info['linhas'])} linha(s) mudaram "
+              f"(backup: {info['backup'].relative_to(r['raiz'])})")  # fmt: skip
+        for linha in info["linhas"]:
+            print(f"      {linha}")
+    if not any(i["mudou"] for i in r["arquivos"].values()):
+        print("OK    nada mudou: as instruções já estavam em dia com o bridge.yaml e os templates")
+    if r["pendentes"]:
+        print(f"AVISO bridge.yaml com valor-modelo entre <sinais> em: {', '.join(r['pendentes'])}")
+    if r["arquivos"]["soul.md"]["mudou"]:
+        print(f"AVISO o soul.md mudou: cole de novo o conteúdo de {r['raiz'] / configuracao.NOTAS / 'soul.md'} nas "
+              "Instruções do Project, no Claude Desktop")  # fmt: skip
+    return 0
+
+
 # ── Fluxo ────────────────────────────────────────────────────────────────────
 
 
@@ -771,6 +953,12 @@ def main(argv: list[str], perguntar=input, config_desktop: Path | None = None) -
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except (AttributeError, ValueError):
         pass
+    if "--regerar" in argv:
+        outras = [a for a in argv if a != "--regerar"]
+        if outras:
+            print(f"ERRO  --regerar não aceita outras opções ({' '.join(outras)}): ele lê tudo do bridge.yaml da cópia")
+            return 2
+        return main_regerar()
     args = _argumentos(argv)
     try:
         args = completar(args, perguntar)

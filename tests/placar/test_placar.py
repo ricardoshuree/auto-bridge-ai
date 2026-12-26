@@ -216,6 +216,39 @@ def test_gravacao_automatica_continua_com_o_teto_do_bridge_yaml(projeto):
     assert p["fonte"]["teto"] == "bridge.yaml (custo.teto_lote_usd)"
 
 
+
+@pytest.mark.parametrize(("linha", "valor", "motivo"), [
+    ("oito", "'oito'", "não é um número"),
+    ("true", "True", "é um booleano, não um número"),
+    ("0", "0", "precisa ser maior que zero"),
+    ("-2", "-2", "precisa ser maior que zero"),
+    (".inf", "inf", "não é um número finito"),
+])  # fmt: skip
+def test_execucao_antiga_usa_a_regra_unica_do_teto(projeto, linha, valor, motivo):
+    """Execução sem limites_lote no estado.json: o teto do bridge.yaml segue a regra única dos limites;
+    inválido sai null, com o motivo em fonte.teto (antes, zero, negativo e infinito passavam)."""
+    arq = projeto["raiz"] / "bridge.yaml"
+    arq.write_text(arq.read_text(encoding="utf-8").replace("teto_lote_usd: 1.0", f"teto_lote_usd: {linha}"), encoding="utf-8")
+    _gravar(projeto["pasta"], "estado.json", ESTADO)
+    cfg = configuracao.carregar(arq)
+    p = json.loads(placar.gravar_placar(projeto["pasta"], cfg).read_text(encoding="utf-8"))
+    assert (p["lote"]["teto_lote_usd"], p["lote"]["acima_do_teto"]) == (None, None)
+    assert p["fonte"]["teto"] == f"null: custo.teto_lote_usd inválido no bridge.yaml: {valor} ({motivo})"
+    assert placar.teto_do_lote(arq) is None
+
+
+def test_placar_ja_gravado_nao_muda_com_a_regra_nova(projeto):
+    """Um placar já gravado não é regravado pela gravação do executor (só pela linha de comando)."""
+    _gravar(projeto["pasta"], "estado.json", ESTADO)
+    cfg = configuracao.carregar(projeto["raiz"] / "bridge.yaml")
+    alvo = placar.gravar_placar(projeto["pasta"], cfg)
+    antes = alvo.read_bytes()
+    arq = projeto["raiz"] / "bridge.yaml"
+    arq.write_text(arq.read_text(encoding="utf-8").replace("teto_lote_usd: 1.0", "teto_lote_usd: -1"), encoding="utf-8")
+    with pytest.raises(placar.ErroPlacar, match="já existe"):
+        placar.gravar_placar(projeto["pasta"], configuracao.carregar(arq))
+    assert alvo.read_bytes() == antes
+
 def test_retorno_sem_resultado_de_teste_nao_conta_salvo_com_erro():
     """"sys 0m0.061s" (saída do time) não é rodada de testes; com erro (timeout, queda do
     comando), o retorno entra mesmo sem as palavras."""

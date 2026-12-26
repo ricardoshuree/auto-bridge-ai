@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -180,7 +181,7 @@ def test_bilhete_de_exemplo_do_docs02_sem_achado_no_molde_nem_na_cruzada():
     blocos = re.findall(r"(?s)```markdown\r?\n(.*?FIM DO BILHETE)", guia)
     assert len(blocos) == 1
     bilhete, achados = molde.conferir_texto(blocos[0])
-    # o exemplo tem a linha Branch (sai de main; o guia diz como trocar pelo branch principal do projeto):
+    # o exemplo tem a linha Branch (sai de main; o bloco do passo 11 troca pelo branch principal do projeto):
     # nenhum achado, nem aviso
     assert bilhete.ida and achados == [], [str(a) for a in achados]
     assert "Branch: task-1-primeiro-bilhete (sai de main)" in blocos[0]
@@ -189,6 +190,44 @@ def test_bilhete_de_exemplo_do_docs02_sem_achado_no_molde_nem_na_cruzada():
     assert r["achados"] == [], [str(a) for a in r["achados"]]
     assert "Primeiro commit do repositório" not in blocos[0]
     assert "ponte.md" in blocos[0].split("REGRAS DO LOTE")[1].split("REGRA DE PARADA")[0]
+
+
+def _rodar_o_pedido_do_docs02(tmp_path: Path, ramo: str) -> str:
+    """Roda o bloco do passo 11 do docs\\02 num projeto de mentira cujo branch principal é `ramo` e devolve o
+    texto que o bloco poria na área de transferência (o Set-Clipboard troca por um que grava num arquivo)."""
+    guia = (RAIZ / "docs" / "02-primeiro-projeto.md").read_text(encoding="utf-8")
+    bloco = guia.split("## Passo 11", 1)[1].split("```powershell", 1)[1].split("```", 1)[0]
+    projeto = tmp_path / "meu projeto"
+    (projeto / "auto-bridge" / "docs").mkdir(parents=True)
+    shutil.copyfile(RAIZ / "docs" / "02-primeiro-projeto.md", projeto / "auto-bridge" / "docs" / "02-primeiro-projeto.md")
+    git = ["git", "-C", str(projeto), "-c", "user.name=t", "-c", "user.email=t@t.invalid"]
+    subprocess.run(["git", "init", "-q", "-b", ramo, str(projeto)], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "inicio"], check=True)
+    saida = tmp_path / "area.txt"
+    cabeca = (
+        "function Set-Clipboard { param([Parameter(ValueFromPipeline = $true)] $Value) process { "
+        f"[IO.File]::WriteAllText('{saida}', [string]$Value, (New-Object Text.UTF8Encoding $false)) }} }}\r\n"
+        f"$projeto = '{projeto}'\r\n$nome = 'Projeto X'\r\n"
+    )  # fmt: skip
+    arq = tmp_path / "pedido.ps1"
+    arq.write_bytes((cabeca + bloco.replace("\r\n", "\n").replace("\n", "\r\n")).encode("utf-8-sig"))
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(arq)], capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", timeout=120, check=False)  # fmt: skip
+    assert r.returncode == 0 and saida.is_file(), r.stdout + r.stderr
+    assert "copiado: cole no chat" in r.stdout, r.stdout + r.stderr
+    return saida.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="o bloco é do Windows PowerShell")
+@pytest.mark.parametrize("ramo", ["master", "main", "desenvolvimento"])
+def test_o_pedido_do_docs02_escreve_o_branch_principal_do_projeto_na_linha_branch(tmp_path, ramo):
+    """Falhava antes: num projeto cujo branch principal é master, o bloco gravava "sai de main" e o leitor
+    tinha de trocar à mão."""
+    texto = _rodar_o_pedido_do_docs02(tmp_path, ramo)
+    assert f"Branch: task-1-primeiro-bilhete (sai de {ramo})" in texto
+    assert ramo == "main" or "sai de main" not in texto
+    assert str(tmp_path / "meu projeto") in texto and 'Project "Projeto X"' in texto
+    assert texto.rstrip().endswith("FIM DO BILHETE")
 
 
 # ── O card no bilhete ────────────────────────────────────────────────────────

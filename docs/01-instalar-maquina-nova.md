@@ -210,6 +210,7 @@ Do `doctor.ps1`:
 | ⚠️ porta_observa (ou porta_reservada) ocupada | Se não for o observa ou o app do próprio projeto, encerre o processo ou troque a porta no `bridge.yaml`. |
 | ⚠️ ponte … não registrada no Claude Desktop | Na pasta do modelo: esperado (passo 6). Num projeto: guia 02, passo 5. |
 | ❌ ponte … registrada com outro Python ou ambiente / ❌ colisão … | Siga a linha `→` (registrar de novo, ou trocar o nome do servidor ou o prefixo no `bridge.yaml`). |
+| ❌ a ponte não subiu pelo stdio / não respondeu em N s / respondeu sem as ferramentas … | O doctor subiu a ponte como o Claude Desktop sobe e ela não respondeu: corrija o que a linha diz (o `bridge.yaml` ou a cópia), rode o comando da linha `→` para ver a saída inteira e reinicie o Claude Desktop pela bandeja. |
 | ❌ fim de linha LF … / ❌ sem BOM … | Algum editor regravou o arquivo citado: regrave em CRLF (e, nos `.ps1`, UTF-8 com BOM) ou baixe o modelo de novo. |
 | ⚠️ checagens com achado | Não impede nada: confere o último bilhete. Veja o achado com o comando da linha `→`. |
 | ⚠️ conferências em Python puladas (sem tools-bridge\.venv) | Rode o `install.ps1` (passo 4) e o doctor de novo. |

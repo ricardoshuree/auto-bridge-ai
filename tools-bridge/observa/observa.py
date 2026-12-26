@@ -630,16 +630,25 @@ def ciclo(ponte: str | None, andamento: str | None, execs: list[dict], cartoes: 
         for et in sorted({x[0] for x in todos_lotes}, key=_chave_etapa)
     ]  # fmt: skip
 
-    # status dos itens por lote (STATUS POR ITEM de cada bilhete de volta)
+    # status dos itens por lote (STATUS POR ITEM de cada bilhete de volta): todo lote com bilhete de
+    # volta, na ordem do ponte.md; sem a seção (ou sem linha "| k/M | status |" nela), None nas contagens
+    # e o motivo, nunca um número deduzido de outro texto. Lote sem bilhete de volta fica fora.
     status_por_lote = []
     for b in idas:
         v = cruzada.volta_do_lote(todos, b)
-        st = list(_status_da_volta(v).values()) if v else []
-        if not st:
+        if v is None:
             continue
         et, lt = b.etapa_lote()[:2]
-        linha = {"etapa": et, "lote": lt, "linha": v.inicio, **{s: st.count(s) for s in STATUS}}
-        linha["outros"] = len(st) - sum(linha[s] for s in STATUS)
+        st = list(_status_da_volta(v).values())
+        linha = {"etapa": et, "lote": lt, "linha": v.inicio}
+        if st:
+            linha.update({s: st.count(s) for s in STATUS})
+            linha["outros"] = len(st) - sum(linha[s] for s in STATUS)
+        else:
+            sem = "sem a seção STATUS POR ITEM" if molde.trecho_da_secao(v, "STATUS POR ITEM") is None else (
+                "com a seção STATUS POR ITEM sem nenhuma linha | k/M | status |")
+            linha.update({s: None for s in STATUS}, outros=None,
+                         motivo=f"bilhete de volta na linha {v.inicio} do ponte.md, {sem}: sem as contagens")  # fmt: skip
         status_por_lote.append(linha)
     return {
         "lote": {"etapa": lote[0], "lote": lote[1]} if lote else None,

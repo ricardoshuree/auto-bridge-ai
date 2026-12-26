@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.12 |
+| Versão | 0.13 |
 | Data | 25/12/2026 |
 | Origem | Nosso método: lições do primeiro projeto que usou o método, escritas de forma genérica |
 | Uso | Cada lição nova entra no fim, com "o que aconteceu" e "a regra que nasceu". Nada se apaga: lição superada ganha uma linha "superada por <lição N>". |
@@ -223,3 +223,13 @@
   Claude a barrou. A volta passou a só conferir e contar: a mensagem agendada pede só isso, e na volta o chat não
   entrega outro lote, não junta branch e não publica, mesmo com um sim dado antes. O que depende do dono fica
   preparado, à espera da resposta dele.
+
+## L-29 · A suíte que não coube num comando parou o lote
+
+- **O que aconteceu:** num lote curto, a suíte inteira passou do tempo de um comando. O comando foi para segundo
+  plano, à espera do aviso de fim, e o turno do Claude Code terminou. Numa execução pela ponte o aviso não chega: o
+  lote parou sem bilhete de volta e precisou ser entregue de novo.
+- **A regra que nasceu:** a suíte que não cabe se divide em comandos que cabem (uma pasta por comando; a pasta que
+  passa do limite, um arquivo por comando; o arquivo que passa, em partes), cada um em primeiro plano e com o tempo
+  medido; o turno nunca termina com comando em segundo plano (`knowledge-bridge\regras\trabalho.md` §10). Completa a
+  L-09.

@@ -303,5 +303,9 @@ A conversa ficou longa: escreva o handoff para um chat novo, no modelo de handof
 - Para interromper de propósito, peça ao chat a `<prefixo>parar`: ela devolve o último item feito e o primeiro sem
   `[x]`.
 
+- **Mudou o `bridge.yaml` da cópia** (o comando de testes, as regras do domínio, o nome)? As instruções acompanham com
+  o `iniciar.py --regerar`, na pasta da cópia (guia 04, passo 5); se o `soul.md` mudar, cole de novo as Instruções do
+  Project.
+
 - **O próximo é** o guia `04-atualizar-o-metodo.md`, quando houver versão nova do método, ou o guia
-  `05-problemas-comuns.md`, quando algo der errado.
+  `05-problemas-comuns.md`, quando algo der errado ou para tirar o método do projeto (um comando, `uninstall.ps1`).

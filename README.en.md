@@ -26,7 +26,7 @@ case, and a text you paste into Claude Desktop leads the rest, one step at a tim
 | **Protection** | No code before your yes | No test that used to pass may fail |
 
 Installing creates an `auto-bridge` folder inside your project and adds lines to the end of `CLAUDE.md` and `.gitignore`. Your code does not change. If
-you want to leave, the path document shows how to undo it.
+you want to leave, one command undoes the installation, with a backup (`uninstall.ps1`).
 
 **What you need:** Windows 10 (1809) or later, Claude Desktop, and a Claude subscription that includes Claude Code. The installer checks for the rest and
 installs what is missing: Git, Node, Backlog.md, uv and Python.
@@ -109,6 +109,36 @@ What was adopted and rejected from each one, with the version consulted, is in [
 | [tools-bridge](tools-bridge) | The bridge, observa, the scoreboard and the checks |
 | [templates](templates) | What each project receives |
 | [tests](tests) | auto-bridge's own tests, which do not go into your project |
+
+## What's new
+
+Newest first. To bring a new version into a project that already uses the method, see
+[guide 04](docs/04-atualizar-o-metodo.md).
+
+### 0.4.0
+
+- One command undoes the installation (`uninstall.ps1`): it first only checks, then removes the bridge, the
+  `auto-bridge` folder and the lines it added, with a backup, and warns when another branch still has the method.
+- `doctor.ps1` proves the bridge answers: it starts the bridge the way Claude Desktop does and counts the tools.
+- With an error in `bridge.yaml`, delivery refuses before starting and names the field, the value and the fix.
+- When updating the method, `iniciar.py --regerar` regenerates the instructions and keeps what you wrote by hand.
+- In observa, table numbers are centered, every batch shows up in the status table, and "0 errors" no longer counts
+  as a failure.
+- The illustrated guide explains that the chat comes back on its own to fetch the result, and the first work order in
+  guide 02 already names your project's main branch.
+- Tests that do not fit in the time of one command are split, so the batch does not stop without an answer.
+
+### 0.3.0
+
+- The chat follows the batch to the end: when it delivers, it schedules a return to the conversation and fetches the
+  result without you asking.
+- The return only checks and reports: another batch, the merge and publishing wait for your yes.
+
+### 0.2.0
+
+- Each card works on its own branch, and the main branch only receives the work after your yes.
+- In observa, the tab icon got a blinking eye, in the color of the batch state.
+- On the public page, the illustrated guide's links open the formatted texts on GitHub.
 
 ## Current limits
 

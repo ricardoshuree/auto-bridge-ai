@@ -5,6 +5,7 @@ o pede (e só se estiver instalado)."""
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -915,3 +916,110 @@ def test_docs_04_nao_copia_a_pasta_tests_e_diz_que_a_antiga_pode_sair():
     tabela = next(x for x in texto.splitlines() if x.startswith("| `knowledge-bridge\\`"))
     assert "`tests\\`" not in tabela
     assert "pode sair" in texto and "z_quarentena" in texto
+
+
+# ── Gerar de novo as instruções (--regerar) ──────────────────────────────────
+
+
+def _copia(projeto: Path, **kw) -> Path:
+    _iniciar(projeto, testes="pytest -q", regras=["Nada se apaga."], **kw)
+    return projeto / "auto-bridge"
+
+
+def _trocar(arq: Path, velho: str, novo: str) -> None:
+    texto = arq.read_bytes().decode("utf-8")
+    assert texto.count(velho) == 1, velho
+    arq.write_bytes(texto.replace(velho, novo).encode("utf-8"))
+
+
+def _notas(copia: Path) -> dict[str, bytes]:
+    return {n: (copia / "bridge-notes" / n).read_bytes() for n in ("soul.md", "CLAUDE.md")}
+
+
+def test_regerar_leva_o_comando_de_testes_novo_do_bridge_yaml_ao_claude_md(projeto):
+    copia = _copia(projeto)
+    _trocar(copia / "bridge.yaml", '"pytest -q"', '"npm test -- --ci"')
+    r = iniciar.regerar(copia)
+    claude = (copia / "bridge-notes" / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "- **Comando de testes (na raiz do projeto):** `npm test -- --ci`" in claude and "pytest -q" not in claude
+    info = r["arquivos"]["CLAUDE.md"]
+    assert info["mudou"] and info["backup"].parent == copia / "x_backup" / "iniciar" / "bridge-notes"
+    assert info["backup"].read_bytes().decode("utf-8").count("`pytest -q`") == 1
+    assert info["linhas"] == ["-- **Comando de testes (na raiz do projeto):** `pytest -q`",
+                              "+- **Comando de testes (na raiz do projeto):** `npm test -- --ci`"]  # fmt: skip
+    assert not r["arquivos"]["soul.md"]["mudou"]  # o soul.md não cita o comando de testes
+    assert b"\r\n" in (copia / "bridge-notes" / "CLAUDE.md").read_bytes() and b"\n" not in (copia / "bridge-notes" / "CLAUDE.md").read_bytes().replace(b"\r\n", b"")
+
+
+def test_regerar_sem_mudanca_nao_grava_nada_nem_backup(projeto, capsys):
+    copia = _copia(projeto)
+    antes = _notas(copia)
+    assert iniciar.main_regerar(copia) == 0
+    saida = capsys.readouterr().out
+    assert "bridge-notes\\soul.md: sem mudança" in saida and "nada mudou" in saida and "cole de novo" not in saida
+    assert _notas(copia) == antes and not (copia / "x_backup" / "iniciar" / "bridge-notes").exists()
+
+
+def test_regerar_conserva_o_que_foi_escrito_a_mao_e_troca_as_regras_e_o_nome(projeto, capsys):
+    copia = _copia(projeto)
+    claude = copia / "bridge-notes" / "CLAUDE.md"
+    _trocar(claude, "- **Projeto:** Projeto Falso\r\n", "- **Projeto:** Projeto Falso\r\n- **Banco:** Postgres 16 (escrito à mão)\r\n")
+    _trocar(claude, "- Nada se apaga.\r\n<!-- auto-bridge:projeto:fim -->",
+            "- Nada se apaga.\r\n\r\nObservação do dono: o deploy é às sextas.\r\n<!-- auto-bridge:projeto:fim -->")
+    _trocar(copia / "bridge.yaml", '"Projeto Falso"', '"Projeto Novo"')
+    _trocar(copia / "bridge.yaml", '  - "Nada se apaga."', '  - "Nunca apagar pedidos."\r\n  - "Dados fora do git."')
+    assert iniciar.main_regerar(copia) == 0
+    texto = claude.read_text(encoding="utf-8")
+    bloco = texto[texto.index("<!-- auto-bridge:projeto:inicio -->"):]
+    assert "- **Projeto:** Projeto Novo\n- **Banco:** Postgres 16 (escrito à mão)\n- **Comando de testes (na raiz do projeto):** `pytest -q`\n" in bloco
+    assert "- Nunca apagar pedidos.\n- Dados fora do git.\n\nObservação do dono: o deploy é às sextas.\n<!-- auto-bridge:projeto:fim -->" in bloco
+    assert "Nada se apaga." not in bloco
+    soul = (copia / "bridge-notes" / "soul.md").read_text(encoding="utf-8")
+    assert "- **Projeto:** Projeto Novo" in soul and "- Nunca apagar pedidos." in soul
+    saida = capsys.readouterr().out
+    assert "+- **Projeto:** Projeto Novo" in saida and "-- Nada se apaga." in saida
+    assert "AVISO o soul.md mudou: cole de novo" in saida and "Instruções do Project" in saida
+    # a segunda rodada não muda nada
+    antes = _notas(copia)
+    r = iniciar.regerar(copia)
+    assert not any(i["mudou"] for i in r["arquivos"].values()) and _notas(copia) == antes
+
+
+def test_regerar_traz_a_base_nova_dos_templates_sem_tocar_no_bloco(projeto, tmp_path):
+    copia = _copia(projeto)
+    claude = copia / "bridge-notes" / "CLAUDE.md"
+    _trocar(claude, "- **Projeto:** Projeto Falso\r\n", "- **Projeto:** Projeto Falso\r\n- linha do dono\r\n")
+    novos = tmp_path / "templates"
+    shutil.copytree(iniciar.TEMPLATES, novos)
+    _trocar(novos / "CLAUDE.md", "<!-- auto-bridge:base:fim -->", "Linha nova da base ({{mcp.servidor}}).\n<!-- auto-bridge:base:fim -->")
+    r = iniciar.regerar(copia, templates=novos)
+    texto = claude.read_text(encoding="utf-8")
+    assert "Linha nova da base (ponte-falso).\n<!-- auto-bridge:base:fim -->" in texto and "- linha do dono\n" in texto
+    assert r["arquivos"]["CLAUDE.md"]["linhas"] == ["+Linha nova da base (ponte-falso)."]
+
+
+@pytest.mark.parametrize("arquivo,velho,novo,trecho", [
+    ("soul.md", "<!-- auto-bridge:projeto:fim -->", "", "projeto:fim --> aparece 0 vez(es)"),
+    ("CLAUDE.md", "<!-- auto-bridge:base:inicio -->", "<!-- auto-bridge:base:inicio -->\r\n<!-- auto-bridge:base:inicio -->",
+     "base:inicio --> aparece 2 vez(es)"),
+], ids=["ausente", "repetido"])  # fmt: skip
+def test_regerar_recusa_marcador_ausente_ou_repetido_sem_gravar_nenhum(projeto, arquivo, velho, novo, trecho):
+    copia = _copia(projeto)
+    _trocar(copia / "bridge.yaml", '"pytest -q"', '"npm test"')  # haveria mudança no CLAUDE.md
+    _trocar(copia / "bridge-notes" / arquivo, velho, novo)
+    antes = _notas(copia)
+    with pytest.raises(iniciar.ErroIniciar, match=re.escape(trecho)):
+        iniciar.regerar(copia)
+    assert _notas(copia) == antes and not (copia / "x_backup" / "iniciar" / "bridge-notes").exists()
+
+
+def test_regerar_recusa_bridge_yaml_invalido_e_o_modelo(projeto, capsys):
+    copia = _copia(projeto)
+    _trocar(copia / "bridge.yaml", '  servidor: "ponte-falso"', '  servidor: ""')
+    antes = _notas(copia)
+    assert iniciar.main_regerar(copia) == 1
+    assert "ERRO  campo obrigatório ausente ou vazio" in capsys.readouterr().out
+    assert _notas(copia) == antes
+    with pytest.raises(iniciar.ErroIniciar, match="é para a cópia que está dentro de um projeto"):
+        iniciar.regerar(RAIZ)
+    assert iniciar.main(["--regerar", "--nome", "x"]) == 2

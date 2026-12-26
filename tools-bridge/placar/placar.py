@@ -10,7 +10,9 @@ Blocos do placar (esquema 1):
             fim e estado final;
   lote      custo_usd_equivalente, tokens, turnos, duration_ms, duration_api_ms e modelo (do
             estado.json, gravados pelo executor a partir do resultado do Agent SDK); teto_lote_usd
-            do bridge.yaml e acima_do_teto (só com teto e custo; senão null). Pela linha de
+            do bridge.yaml e acima_do_teto (só com teto e custo; senão null); o teto segue a regra
+            única dos limites (configuracao.teto_do_lote): valor inválido sai null, com o motivo
+            em fonte.teto. Pela linha de
             comando (regravação de execução antiga), os dois saem null: o teto da época não é
             conhecido; o motivo fica em fonte.teto. Com limites_lote no estado.json
             (gravado pelo executor ao começar), o teto é o do início do lote,
@@ -127,14 +129,28 @@ def teto_gravado(pasta: Path) -> tuple[bool, float | None]:
     return False, None
 
 
-def teto_do_lote(bridge_yaml: Path) -> float | None:
-    """custo.teto_lote_usd do bridge.yaml; vazio, ausente ou não numérico → None."""
+def teto_e_fonte(bridge_yaml: Path) -> tuple[float | None, str]:
+    """(custo.teto_lote_usd do bridge.yaml, fonte.teto), pela regra única dos limites
+    (configuracao.teto_do_lote): null ou ausente → (None, FONTE_TETO); número maior que zero e finito →
+    (ele, FONTE_TETO); inválido (texto, booleano, zero, negativo, infinito) → (None, o motivo, com o
+    campo e o valor). bridge.yaml ilegível → ErroPlacar."""
     try:
         dados = yaml.safe_load(Path(bridge_yaml).read_text(encoding="utf-8")) or {}
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
         raise ErroPlacar(f"{bridge_yaml} ilegível: {e}") from e
-    custo = dados.get("custo") if isinstance(dados, dict) else None
-    return _numero(custo.get("teto_lote_usd")) if isinstance(custo, dict) else None
+    if not isinstance(dados, dict):
+        return None, f"null: {bridge_yaml} não é um mapa YAML (campo: valor)"
+    try:
+        return configuracao.teto_do_lote(dados, Path(bridge_yaml)), FONTE_TETO
+    except configuracao.LimiteInvalido as e:
+        return None, f"null: {e.campo} inválido no bridge.yaml: {e.valor!r} ({e.motivo})"
+    except configuracao.ErroConfiguracao as e:
+        return None, f"null: {e}"
+
+
+def teto_do_lote(bridge_yaml: Path) -> float | None:
+    """custo.teto_lote_usd do bridge.yaml pela regra única (teto_e_fonte); inválido → None."""
+    return teto_e_fonte(bridge_yaml)[0]
 
 
 # ── Git ──────────────────────────────────────────────────────────────────────
@@ -428,7 +444,7 @@ def gravar_placar(pasta: Path, cfg: configuracao.Configuracao, *, regravar: bool
     if gravado:
         placar = montar_placar(pasta, cfg.raiz_projeto, teto, FONTE_TETO_DO_INICIO)
     elif teto_do_bridge_yaml:
-        placar = montar_placar(pasta, cfg.raiz_projeto, teto_do_lote(cfg.arquivo))
+        placar = montar_placar(pasta, cfg.raiz_projeto, *teto_e_fonte(cfg.arquivo))
     else:
         placar = montar_placar(pasta, cfg.raiz_projeto, None, FONTE_TETO_LINHA_DE_COMANDO)
     texto = json.dumps(placar, ensure_ascii=False, indent=2) + "\n"

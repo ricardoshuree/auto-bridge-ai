@@ -659,6 +659,18 @@ def test_a_caixa_copiar_do_guia_e_igual_ao_bloco_do_prompt():
     assert html_mod.unescape(m.group(1)) == _bloco_do_prompt()
 
 
+def test_o_guia_diz_que_o_chat_volta_sozinho_e_o_que_fazer_se_nao_voltar():
+    """Depois do primeiro bilhete: a volta do chat, que ela só confere e conta, e o "terminou" do prompt."""
+    pagina = (INSTALACAO / "guia-ilustrado.html").read_text(encoding="utf-8")
+    secao = pagina.split('<h2 id="volta">', 1)[1].split("<h2 ", 1)[0]
+    assert 'href="#volta"' in pagina.split("</nav>", 1)[0]
+    for trecho in ("volta sozinho", "só confere e conta", "não entrega outro bilhete", "não publica", 'escreva "terminou"'):
+        assert trecho in secao, trecho
+    assert '"terminou"' in _bloco_do_prompt()
+    # desfazer num lugar só da página: o "Quero desistir" de "Se algo der errado"
+    assert pagina.count("uninstall") == 0 and pagina.count("Quero desistir") == 1
+
+
 ENDERECO_PUBLICO = "https://github.com/ricardoshuree/auto-bridge-ai.git"
 PREFIXO_GITHUB = "'https://github.com/'"  # só no script do fim: monta, na página pública, o link do texto no GitHub
 
@@ -883,6 +895,17 @@ def test_os_dois_readme_tem_as_mesmas_secoes_na_mesma_ordem_e_o_link_um_para_o_o
     for texto in (pt, en):  # as mesmas tabelas e os mesmos desenhos, na mesma ordem
         assert texto.count("![") == 3
     assert re.findall(r"!\[[^\]]*\]\(docs/imagens/(\w+)\.svg\)", pt) == re.findall(r"!\[[^\]]*\]\(docs/imagens/(\w+)\.en\.svg\)", en)
+
+
+@pytest.mark.parametrize(("idioma", "titulo"), [("pt", "## Novidades"), ("en", "## What's new")])
+def test_as_novidades_comecam_pela_versao_do_bridge_yaml_e_vao_da_mais_nova_para_a_mais_antiga(idioma, titulo):
+    texto = LEIAME[idioma].read_text(encoding="utf-8")
+    secao = texto.split("\n" + titulo, 1)[1].split("\n## ", 1)[0]
+    versoes = re.findall(r"(?m)^### (\d+)\.(\d+)\.(\d+)\s*$", secao)
+    assert [".".join(v) for v in versoes] == ["0.4.0", "0.3.0", "0.2.0"]
+    atual = re.search(r"(?m)^versao_metodo:\s*(\S+)", (RAIZ / "bridge.yaml").read_text(encoding="utf-8")).group(1)
+    assert ".".join(versoes[0]) == atual
+    assert versoes == sorted(versoes, key=lambda v: tuple(map(int, v)), reverse=True)
 
 
 @pytest.mark.parametrize("idioma", ["pt", "en"])
