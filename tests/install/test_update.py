@@ -781,6 +781,21 @@ def test_a_etapa_6_da_atualizacao_lembra_de_reiniciar_o_observa():
     assert etapa6.strip() in guia
 
 
+def test_o_reinicio_diz_qual_projeto_segura_o_lote_e_que_cada_projeto_tem_o_seu_painel():
+    """Etapa 8 da instalação e etapa 6 da atualização: o painel de um projeto não mostra o lote de outro."""
+    bloco = _bloco_do_prompt()
+    etapa8 = bloco.split("\nETAPA 8 · ", 1)[1].split("\nATUALIZAÇÃO (", 1)[0]
+    assert "não está trabalhando em outro projeto (cada projeto tem o seu painel, com o nome no alto da página), sair do Claude Desktop" in etapa8, etapa8
+    etapa6 = bloco.split("ATUALIZAÇÃO · ETAPA 6 · ", 1)[1].split("ATUALIZAÇÃO · ETAPA 7 · ", 1)[0]
+    frase = etapa6.split("Se o instalacao.json avisar de lote rodando noutra ponte, ", 1)[1].split(" Se as ferramentas", 1)[0]
+    for parte in ("diga de qual projeto ele é", "só o painel daquele projeto mostra esse lote", "o deste já diz terminado",
+                  "pela ponte dele", "agende uma volta a esta conversa", "me diga a hora", "Só peça o reinício quando ele terminar."):  # fmt: skip
+        assert parte in frase, (parte, frase)
+    assert "peça para eu esperar ele terminar antes de reiniciar" not in etapa6
+    guia = (RAIZ / "docs" / "instalacao" / "guia-ilustrado.html").read_text(encoding="utf-8")
+    assert etapa8.strip() in guia and etapa6.strip() in guia
+
+
 def test_a_caixa_da_atualizacao_e_powershell_valido_e_so_usa_opcoes_do_update(tmp_path):
     atual = _bloco_do_prompt().split("\nATUALIZAÇÃO (", 1)[1]
     caixa = re.search(r"(?ms)^(\$projeto = .*?^#pronto)$", atual).group(1).replace("<pasta do projeto>", "C:\\projetos\\Gestão d''Água")

@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.15 |
+| Versão | 0.16 |
 | Data | 28/12/2026 |
 | Serve para | Qualquer projeto no Claude Desktop, com ou sem código, com ou sem conversas anteriores |
 
@@ -79,7 +79,7 @@ ETAPA 7 · As instruções do Project
 Leia auto-bridge\bridge-notes\soul.md. Explique antes, em poucas linhas, o que entra, o que substitui e o que não muda em relação às instruções que este Project já tem. Regra minha que conflite com uma do auto-bridge: mostre as duas e me pergunte. Depois, mostre o texto final completo numa caixa com o botão de copiar, com as minhas instruções preservadas e as do auto-bridge, e diga onde colar: nas Instruções do Project, no lugar do texto atual.
 
 ETAPA 8 · Reinício e começo
-Peça para eu conferir que o Claude Code não está trabalhando em outro projeto, sair do Claude Desktop pelo ícone perto do relógio (às vezes escondido na setinha ^; fechar a janela não basta), abrir de novo, achar esta sessão na lista do Project e escrever "reiniciado". Confira que as ferramentas da ponte respondem, consultando o andamento (a ferramenta que começa com o prefixo e termina em andamento). Se elas não aparecerem, releia o instalacao.json e me diga o que conferir. Confira também se você consegue agendar uma volta a esta conversa: depois de cada entrega, é você quem volta para buscar o resultado, porque o Claude Code não consegue chamar o chat. Me conte o que achou; se não consegue, combine comigo que eu escrevo "terminou" quando o observa mostrar o fim do lote. Depois leia, inteiro, auto-bridge\docs\instalacao\a-projeto-novo.md (roteiro A) ou b-projeto-em-execucao.md (roteiro B) e siga o roteiro. A instalação terminou aqui: diga isso, e que os passos do roteiro recomeçam do 1.
+Peça para eu conferir que o Claude Code não está trabalhando em outro projeto (cada projeto tem o seu painel, com o nome no alto da página), sair do Claude Desktop pelo ícone perto do relógio (às vezes escondido na setinha ^; fechar a janela não basta), abrir de novo, achar esta sessão na lista do Project e escrever "reiniciado". Confira que as ferramentas da ponte respondem, consultando o andamento (a ferramenta que começa com o prefixo e termina em andamento). Se elas não aparecerem, releia o instalacao.json e me diga o que conferir. Confira também se você consegue agendar uma volta a esta conversa: depois de cada entrega, é você quem volta para buscar o resultado, porque o Claude Code não consegue chamar o chat. Me conte o que achou; se não consegue, combine comigo que eu escrevo "terminou" quando o observa mostrar o fim do lote. Depois leia, inteiro, auto-bridge\docs\instalacao\a-projeto-novo.md (roteiro A) ou b-projeto-em-execucao.md (roteiro B) e siga o roteiro. A instalação terminou aqui: diga isso, e que os passos do roteiro recomeçam do 1.
 
 ATUALIZAÇÃO (só quando auto-bridge\bridge.yaml já existe; são 7 etapas próprias e curtas)
 
@@ -109,7 +109,7 @@ ATUALIZAÇÃO · ETAPA 5 · As instruções do Project
 Só se "instrucoes_mudaram" for true: faça como na etapa 7, com as minhas instruções preservadas. Se for false, diga que as Instruções do Project ficam como estão e siga.
 
 ATUALIZAÇÃO · ETAPA 6 · Reinício
-Faça como na etapa 8, até conferir que as ferramentas da ponte respondem. Se o observa desta pasta estiver aberto, peça para eu rodar, na pasta auto-bridge, powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 restart e recarregar a página com Ctrl+F5: até lá, ele segue com a tela antiga. Se o instalacao.json avisar de lote rodando noutra ponte, peça para eu esperar ele terminar antes de reiniciar. Se as ferramentas não aparecerem depois do reinício, leia auto-bridge\docs\05-problemas-comuns.md (a ponte que não responde depois de atualizar) e me diga o que conferir.
+Faça como na etapa 8, até conferir que as ferramentas da ponte respondem. Se o observa desta pasta estiver aberto, peça para eu rodar, na pasta auto-bridge, powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 restart e recarregar a página com Ctrl+F5: até lá, ele segue com a tela antiga. Se o instalacao.json avisar de lote rodando noutra ponte, diga de qual projeto ele é e que só o painel daquele projeto mostra esse lote: o deste já diz terminado. Confira o andamento pela ponte dele, se você a tiver, agende uma volta a esta conversa para conferir de novo e me diga a hora. Só peça o reinício quando ele terminar. Se as ferramentas não aparecerem depois do reinício, leia auto-bridge\docs\05-problemas-comuns.md (a ponte que não responde depois de atualizar) e me diga o que conferir.
 
 ATUALIZAÇÃO · ETAPA 7 · O que é novo e o branch
 Para cada campo de "campos_novos" (recursos que chegaram desligados), explique em uma frase o que ele faz, como na etapa 3, e pergunte se liga; o modo de ligar está em auto-bridge\docs\04-atualizar-o-metodo.md, e o que eu ligar vai no próximo lote. Depois pergunte se o branch novo se junta ao branch de antes: com o meu sim, a junção é o item 1 do próximo lote; sem o sim, o branch espera. A atualização terminou aqui: diga isso.
