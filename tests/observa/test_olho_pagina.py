@@ -135,6 +135,8 @@ def abrir(tmp_path, monkeypatch):
             cmds.append(["Page.addScriptToEvaluateOnNewDocument", {"source": antes}])
         cmds.append(["Page.navigate", {"url": f"http://127.0.0.1:{srv.server_port}/#ao-vivo"}])
         cdp(p, cmds)
+        # a aba navega para o observa: espera a página carregar (fora do documento vazio inicial), como no test_onde_pagina
+        esperar(p, 'location.protocol==="http:"&&document.readyState==="complete"', 20000)
         esperar(p, 'typeof VULT!=="undefined"&&VULT!==null&&document.getElementById("icone").href.startsWith("data:image")')
         return p
 
@@ -164,13 +166,26 @@ def js(p: dict, expressao: str, antes: list | None = None, erros: list | None = 
         erros.extend(r["erros"])
     saida = r["out"][-1]
     assert "exceptionDetails" not in saida, saida
+    assert "result" in saida, f"o navegador respondeu sem o campo result: {json.dumps(saida, ensure_ascii=False)}"
     return saida["result"].get("value")
 
 
 def esperar(p: dict, condicao: str, prazo_ms: int = 15000):
-    return js(p, f"""new Promise((ok,no)=>{{const t0=Date.now();const f=()=>{{let r;try{{r=({condicao})}}catch(e){{}}
-        if(r)return ok(r);if(Date.now()-t0>{prazo_ms})return no(new Error("prazo: {condicao.replace('"', "'")}"));
-        setTimeout(f,100)}};f()}})""")
+    """Como nos outros testes de página: resposta sem "result" conta como "ainda não", dentro do prazo; no fim do
+    prazo, a falha mostra a resposta crua."""
+    fim = time.monotonic() + prazo_ms / 1000
+    while True:
+        resta = max(int((fim - time.monotonic()) * 1000), 0)
+        expressao = f"""new Promise((ok,no)=>{{const t0=Date.now();const f=()=>{{let r;try{{r=({condicao})}}catch(e){{}}
+        if(r)return ok(r);if(Date.now()-t0>{resta})return no(new Error("prazo: {condicao.replace('"', "'")}"));
+        setTimeout(f,100)}};f()}})"""
+        saida = cdp(p, [["Runtime.evaluate", {"expression": expressao, "awaitPromise": True, "returnByValue": True}]])["out"][-1]
+        cru = json.dumps(saida, ensure_ascii=False)
+        if "result" in saida:
+            assert "exceptionDetails" not in saida, f"prazo de {prazo_ms} ms: {condicao}; resposta do navegador: {cru}"
+            return saida["result"].get("value")
+        assert time.monotonic() < fim, f"prazo de {prazo_ms} ms: {condicao}; última resposta do navegador, sem o campo result: {cru}"
+        time.sleep(0.2)
 
 
 def coleta(p: dict, ms: int, antes: list | None = None, erros: list | None = None) -> list[dict]:

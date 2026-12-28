@@ -17,6 +17,9 @@
 # lidos e não mudam a saída: a chamada de um subagente (tipo subagente) aparece como a linha
 # "Ferramenta" de antes, e o fim dele (subagente_fim) não aparece, como antes.
 # Retorno de teste com falha ("N failed", "error") sai em vermelho mesmo sem erro gravado; nunca em verde.
+# Tokens e modelo, só com fonte: o modelo na linha Início (do evento inicio da sessão); rodando, o
+# batimento diz que os tokens só chegam no fim; no fim, a linha "terminou" traz o modelo e os tokens do
+# estado.json. O que falta sai "—", com o motivo entre parênteses. Nada é estimado.
 # Esta janela é opção (janela=true no entregar e no responder): a tela padrão
 # é a página Ao vivo do observa, que a ponte abre pelo start.ps1.
 # Fechar esta janela não para nada: o executor da ponte segue sozinho.
@@ -146,11 +149,12 @@ function Mostrar-Evento($ev) {
         $antigo = Comando-Antigo $bruto
         if ($null -ne $antigo) { $tipo = "comando"; $bruto = $antigo }
     }
-    if ($tipo -eq "inicio") { $bruto = "$EtapaLote · $bruto" }
+    if ($tipo -eq "inicio") { $bruto = "$EtapaLote · $bruto · $(Modelo-Do-Inicio $ev)" }
     $par = $Rotulos[$tipo]
     if (-not $par) { $par = @($tipo, "Gray") }
     $limite = 100
     if ($tipo -eq "texto" -or $tipo -eq "resultado") { $limite = 300 }
+    if ($tipo -eq "inicio") { $limite = 200 }  # etapa, lote, sessão e modelo, sem corte
     $texto = Cortar $bruto $limite
     if ($tipo -eq "texto") { $script:ultimoTexto = $texto }
     if ($tipo -eq "resultado" -and $texto -eq $script:ultimoTexto) { return }  # já está na linha "Claude"
@@ -188,6 +192,36 @@ function Duracao($est) {
         if ($min -ge 60) { return ("{0} h {1:00} min" -f [int][Math]::Floor($min / 60), ($min % 60)) }
         return "$min min"
     } catch { return "?" }
+}
+
+$PtBr = [Globalization.CultureInfo]::GetCultureInfo("pt-BR")
+$TokensSoNoFim = "tokens — (só no fim: o Agent SDK manda os tokens no resultado final)"
+
+function Modelo-Do-Inicio($ev) {
+    if ($ev.modelo) { return "modelo $($ev.modelo)" }
+    return "modelo — (a sessão não mandou o modelo no evento inicio)"
+}
+
+function Tokens-E-Modelo($est) {
+    # do estado.json, no fim: modelo (gravado no início) e tokens (gravados com o resultado do SDK)
+    $m = if ($est.modelo) { "modelo $($est.modelo)" } else { "modelo — (o estado.json não tem o modelo)" }
+    $t = $est.tokens
+    if ($t) {
+        $partes = @()
+        foreach ($par in @(@("entrada", "entrada"), @("saida", "saída"), @("cache_criado", "cache criado"), @("cache_lido", "cache lido"))) {
+            $v = $t.($par[0])
+            $n = if ($null -eq $v) { "—" } else { ([double]$v).ToString("N0", $PtBr) }
+            $partes += "$($par[1]) $n"
+        }
+        $tt = "tokens " + ($partes -join ", ")
+    } elseif ($est.PSObject.Properties.Name -contains "tokens") {
+        $tt = "tokens — (o resultado final do Agent SDK veio sem os tokens)"
+    } elseif ($null -ne $est.custo_usd -or $null -ne $est.turnos) {
+        $tt = "tokens — (execução antiga: o estado.json dela não guarda os tokens)"
+    } else {
+        $tt = "tokens — (a execução acabou sem o resultado final do Agent SDK)"
+    }
+    return "$m · $tt"
 }
 
 function Custo($est) {
@@ -296,7 +330,7 @@ while ($true) {
                    elseif ($est.parado_em) { Hora-De $est.parado_em }
                    elseif ($ultimoEvento) { Hora-Do-Evento $ultimoEvento }
                    else { Hora-Agora }
-        Escrever (Linha $horaFim "..." ("terminou ({0}, {1}) · estado {2}{3}" -f (Custo $est), (Duracao $est), $estado, $motivo)) $cor
+        Escrever (Linha $horaFim "..." ("terminou ({0}, {1}) · estado {2}{3} · {4}" -f (Custo $est), (Duracao $est), $estado, $motivo, (Tokens-E-Modelo $est))) $cor
         Terminar 0
     }
 
@@ -306,7 +340,7 @@ while ($true) {
         $min = [int][Math]::Floor(($agora - $ultimaNovidade).TotalMinutes)
         $ult = if ($ultimoEvento) { Cortar ([string]$ultimoEvento.texto) 60 } else { "nenhum evento ainda" }
         if ($estado -eq "rodando" -and $est.pid -and (Processo-Vivo $est.pid)) {
-            Escrever (Linha (Hora-Agora) "..." ("ainda rodando · sem novidade há {0} min · último: {1}" -f $min, $ult)) "DarkGray"
+            Escrever (Linha (Hora-Agora) "..." ("ainda rodando · sem novidade há {0} min · último: {1} · {2}" -f $min, $ult, $TokensSoNoFim)) "DarkGray"
         } else {
             Escrever (Linha (Hora-Agora) "..." ("sem novidade há {0} min · estado: {1} · último: {2}" -f $min, $estado, $ult)) "DarkGray"
         }

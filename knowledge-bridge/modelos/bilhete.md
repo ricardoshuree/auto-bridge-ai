@@ -17,7 +17,7 @@ Card: <TASK-N[, TASK-M]>
 Branch: <task-N-tema> (sai de <branch de partida>)
 
 Assunto: <assunto em uma frase>
-Origem: <chat, Project "<nome>">, com o sim do dono em <dd/mm hh:mm>.
+Origem: <chat, Project "<nome>">, <com o sim do dono em <dd/mm hh:mm> | pela fila que o dono aprovou em <dd/mm> (autonomia ligada)>.
 Modo: <pela ponte | colado (exceção declarada: motivo)>.
 Pasta: <caminho da raiz onde o Claude Code roda>
 DET: <DET-NN v0.N | ficha curta de dd/mm>
@@ -83,7 +83,7 @@ itens numerados contra o M do padrão de commit e a linha `FIM DO BILHETE`. A po
 **O branch do bilhete:** cada card é feito no seu branch (uma cópia de trabalho do projeto dentro do git), e o
 bilhete o diz na linha `Branch: task-7-tema (sai de main)`, logo abaixo da linha Card: o número é o do card, o tema
 tem de 2 a 4 palavras, sem acento, e o branch de partida é o principal do projeto, com o nome que ele tem. A junção ao
-branch principal, depois do sim do dono em "Entregue", vai no item 1 do lote seguinte. Sem a linha Branch, o
+branch principal, depois do "Entregue" (do dono, ou da revisão do chat com a autonomia ligada), vai no item 1 do lote seguinte. Sem a linha Branch, o
 `molde.py` dá um aviso, que nunca impede a entrega. A regra inteira está em `knowledge-bridge\regras\trabalho.md`
 §3.1.
 
@@ -92,7 +92,8 @@ linha `Card: TASK-7` (ou `Card: TASK-7, TASK-9`), logo abaixo da linha Fase/Lote
 seu (`· card: TASK-9` no título). O caminho é card → especificação → bilhete → entrega: o chat leva o card a
 "Especificar" ao escrever a especificação; o Claude Code o leva a "Em execução" no primeiro commit do lote e a "Em
 teste" no último, pelo comando do Backlog.md (`backlog task edit <n> -s "<coluna>"`, com o nome da coluna em
-`kanban.etapas` do `bridge.yaml`); só com o sim do dono o chat o leva a "Entregue". Sem a linha Card, o `molde.py`
+`kanban.etapas` do `bridge.yaml`); o chat o leva a "Entregue" com o sim do dono, ou pela própria revisão com a autonomia
+ligada. Sem a linha Card, o `molde.py`
 dá um aviso, que nunca impede a entrega; card citado que não existe no quadro é aviso da `cruzada.py`.
 
 ---

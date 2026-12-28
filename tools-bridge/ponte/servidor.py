@@ -10,6 +10,14 @@ andamento, bilhete, responder, parar, placar, checar) vêm do bridge.yaml: dois 
 mesmo Claude Desktop não colidem. Sem bridge.yaml, ou com campo faltando, o servidor não sobe
 e diz o motivo (no log do MCP do Claude Desktop).
 
+Entregar, responder e andamento devolvem autonomia (true ou false: o campo autonomia do bridge.yaml,
+lido do disco a cada chamada; ausente ou inválido, false), e o campo proximo muda com ele: com false, o
+chat só confere e conta; com true, rodando pede a volta que confere, revisa e segue a fila, e terminado
+pede a revisão pelos critérios do trabalho.md §9 e, passando em todos, o card em Entregue e o próximo
+lote da fila aprovada. Esperando, parado, PAROU, erro e vazia esperam o dono com os dois valores.
+A fila de bilhetes (fila.py): o andamento devolve o campo fila, e o proximo, com a fila em curso, diz para não
+revisar agora; quando ela termina ou para, manda revisar todos os lotes dela, do primeiro ao último.
+
 Registro no Claude Desktop: tools-bridge/ponte/registrar.py. Rodar à mão (teste), na raiz do
 auto-bridge:
     tools-bridge\\.venv\\Scripts\\python.exe tools-bridge\\ponte\\servidor.py
@@ -39,8 +47,10 @@ T = CFG.tools  # ação → nome da tool
 # texto nunca cita o nome de uma ferramenta de agendar (ele muda com a versão do Claude Desktop).
 VOLTA = (
     f"Depois de entregar, agende na mesma resposta uma volta a esta conversa, diga a hora ao dono "
-    f"e, na volta, acompanhe com {T['andamento']} até o fim, sem esperar a pergunta: a volta só confere "
-    "e conta o resultado."
+    f"e, na volta, acompanhe com {T['andamento']} até o fim, sem esperar a pergunta. O que a volta faz "
+    "depende do campo autonomia que a ponte devolve (o valor do bridge.yaml, lido a cada chamada): false, "
+    "só confere e conta o resultado; true, revisa e, passando em todos os critérios, segue a fila que o "
+    "dono aprovou. O campo proximo diz o passo a passo."
 )
 
 mcp = FastMCP(
@@ -53,7 +63,8 @@ mcp = FastMCP(
         f"execução com {T['placar']} e confira o último par de bilhetes com {T['checar']}. "
         f"{VOLTA} "
         "Uma execução por vez. "
-        "Aprovações continuam com o dono, no chat."
+        "Aprovações continuam com o dono, no chat; com autonomia true, a revisão do chat vale como o "
+        "Entregue dele, nos critérios do método."
     ),
 )
 
@@ -64,6 +75,25 @@ PROXIMO_ENTREGA = (
     "volta, o chat não entrega outro lote, não junta branch e não publica, mesmo com um sim dado "
     "antes: o que depende do dono fica preparado, à espera da resposta dele. Sem ferramenta de "
     "agendar, diga isso ao dono e peça a ele para "
+    'escrever "terminou" quando o observa mostrar o fim.'
+)
+
+REVISOES = CFG.relativo(CFG.notas / "revisoes")
+NUNCA = (
+    "Nunca, nem com a autonomia ligada: publicar no GitHub público, reiniciar programa, aprovar pedido de "
+    "permissão, contornar passo barrado, seguir lote parado, com erro, vazio ou esperando."
+)
+SEGUIR_A_FILA = (
+    "revise pelos critérios do trabalho.md §9 (autonomia true). Passando em todos, grave a revisão "
+    f"({REVISOES}/<id da execução>.json), leve o card a Entregue e entregue o próximo lote da fila aprovada "
+    "pelo dono, com a junção no item 1; conte ao dono o que aprovou, por quê, e o que vale ele olhar. "
+    "Falhando um, ou sem próximo lote na fila, pare e conte ao dono."
+)
+AGENDADA_COM_AUTONOMIA = "a mensagem agendada pede conferir, revisar e, passando em todos os critérios, seguir a fila"
+PROXIMO_ENTREGA_AUTONOMIA = (
+    "Agende agora, nesta mesma resposta, uma volta a esta conversa para daqui a 10 minutos e diga "
+    f"a hora ao dono; {AGENDADA_COM_AUTONOMIA}. Na volta, {T['andamento']}; terminado, {T['bilhete']}, "
+    f"confira e {SEGUIR_A_FILA} {NUNCA} Sem ferramenta de agendar, diga isso ao dono e peça a ele para "
     'escrever "terminou" quando o observa mostrar o fim.'
 )
 
@@ -88,11 +118,41 @@ PROXIMO_ANDAMENTO = {
     ),
     ponte.ERRO: f"A execução terminou com erro: explique ao dono o motivo (campo erro) {DECIDE}.",
 }
+PROXIMO_ANDAMENTO_AUTONOMIA = {  # com autonomia true; os outros estados seguem o PROXIMO_ANDAMENTO
+    ponte.RODANDO: (
+        "Ainda rodando: diga ao dono, em uma linha, em que item está, agende outra volta a esta "
+        f"conversa para daqui a 10 minutos e diga a hora ao dono; {AGENDADA_COM_AUTONOMIA}."
+    ),
+    ponte.TERMINADO: (
+        f"Terminado: leia o bilhete com {T['bilhete']}, confira os arquivos e o git, responda ao dono sem "
+        f"esperar a pergunta e {SEGUIR_A_FILA} {NUNCA}"
+    ),
+}
 PROXIMO_PAROU = (
     "PAROU: o processo morreu no meio do lote. Explique ao dono o último evento e o primeiro item "
     f"sem [x] {DECIDE}."
 )
+PROXIMO_VAZIA = (
+    "A execução voltou vazia (campo vazia): o Claude Code terminou com zero turnos, sem erro e sem bilhete de "
+    "volta novo; nada foi feito. Conte ao dono o que aconteceu: não é uma pergunta do Claude Code. Diga que a "
+    f"mesma mensagem pode ser reenviada com {T['responder']}, só com o sim do dono; a volta agendada só "
+    "confere e conta, e nunca reenvia sozinha."
+)
 PROXIMO_SEM_EXECUCAO = "Nenhuma execução para acompanhar."
+FILA_NO_FIM = (
+    "A fila de bilhetes {como}{motivo}. Revise agora todos os lotes dela, do primeiro ao último ({lotes}), cada um "
+    f"com o bilhete de volta, o placar e o seu arquivo de revisão ({REVISOES}/<id da execução>.json); nada da fila "
+    "chega à main nem a Entregue sem essa revisão. Depois: "
+)
+FILA_COMO = {"terminou": "terminou", "parou": "parou", "caiu": "parou no meio da passagem de um lote para o outro"}
+FILA_EM_CURSO = (
+    " Este é o lote {k} de {n} da fila de bilhetes: não revise os lotes da fila agora; a revisão de todos vem quando "
+    "ela terminar ou parar."
+)
+FILA_PASSANDO = (
+    "A fila de bilhetes está passando ao próximo lote: não revise agora. Agende outra volta a esta conversa para "
+    "daqui a 10 minutos e diga a hora ao dono."
+)
 
 PONTE_MD = CFG.relativo(CFG.ponte_md)
 ANDAMENTO_MD = CFG.relativo(CFG.andamento_md)
@@ -109,7 +169,9 @@ AVISO_CONFIGURACAO = (
 
 
 def _proximo_da_entrega(r: dict) -> dict:
-    r["proximo"] = PROXIMO_ENTREGA
+    """O campo autonomia (o valor em vigor, lido do disco agora) e o proximo que muda com ele."""
+    r["autonomia"], _ = ponte.autonomia()
+    r["proximo"] = PROXIMO_ENTREGA_AUTONOMIA if r["autonomia"] else PROXIMO_ENTREGA
     if r.get("avisos_configuracao"):
         r["proximo"] += AVISO_CONFIGURACAO
     return r
@@ -122,19 +184,53 @@ def entregar(mensagem: str, liberar: list[str] | None = None, janela: bool = Fal
     return _json(r)
 
 
-def proximo_do_andamento(resumo: dict) -> str:
-    """O que o chat faz depois de ler o andamento, conforme o estado da última execução."""
+AVISO_AUTONOMIA = (
+    " O campo autonomia do bridge.yaml é inválido (aviso_autonomia): vale false; conte ao dono o valor e o "
+    "que corrigir."
+)
+
+
+def proximo_do_andamento(resumo: dict, autonomia: bool = False) -> str:
+    """O que o chat faz depois de ler o andamento, conforme o estado da última execução e a autonomia.
+    Com true, só rodando e terminado mudam; esperando, parado, PAROU, erro e vazia esperam o dono."""
     execucao = resumo.get("execucao")
     if not execucao:
         return PROXIMO_SEM_EXECUCAO
     if resumo.get("PAROU"):
         return PROXIMO_PAROU
+    if execucao.get("vazia") and execucao.get("estado") == ponte.ESPERANDO:
+        return PROXIMO_VAZIA
+    if autonomia and execucao.get("estado") in PROXIMO_ANDAMENTO_AUTONOMIA:
+        return PROXIMO_ANDAMENTO_AUTONOMIA[execucao["estado"]]
     return PROXIMO_ANDAMENTO.get(execucao.get("estado"), f"Estado desconhecido: explique ao dono {DECIDE}.")
+
+
+def proximo_com_a_fila(resumo: dict, proximo: str) -> str:
+    """O proximo com a fila de bilhetes: no fim dela (terminou, parou ou caiu), revisar todos os lotes, do primeiro
+    ao último, antes do resto; em curso, não revisar agora. Sem fila, o proximo de sempre."""
+    f = resumo.get("fila")
+    if not isinstance(f, dict):
+        return proximo
+    situacao = f.get("situacao")
+    if situacao in FILA_COMO:
+        lotes = ", ".join(f.get("lotes") or []) or "nenhum lote rodou nela"
+        motivo = f": {f['motivo']}" if f.get("motivo") else ""
+        return FILA_NO_FIM.format(como=FILA_COMO[situacao], motivo=motivo, lotes=lotes) + proximo
+    rodando = (resumo.get("execucao") or {}).get("estado") == ponte.RODANDO
+    if situacao in ("decidindo", "passando", "seguiu") and not rodando:
+        return FILA_PASSANDO
+    if situacao in ("rodando", "aguardando") and rodando:
+        return proximo + FILA_EM_CURSO.format(k=f.get("posicao") or 1, n=f.get("total") or "?")
+    return proximo
 
 
 def andamento() -> str:
     r = ponte.resumo_andamento()
-    r["proximo"] = proximo_do_andamento(r)
+    r["autonomia"], aviso = ponte.autonomia()
+    r["proximo"] = proximo_com_a_fila(r, proximo_do_andamento(r, r["autonomia"]))
+    if aviso:
+        r["aviso_autonomia"] = aviso
+        r["proximo"] += AVISO_AUTONOMIA
     return _json(r)
 
 
@@ -170,7 +266,9 @@ DESCRICOES = {
         "automática (custo.parada_lote_usd) é inválida, recusa com o campo, o valor, o motivo e o que "
         "fazer, sem criar nada. Aviso de custo (custo.teto_lote_usd) inválido não recusa: volta em "
         "avisos_configuracao, para contar ao dono.\n\n"
-        f"{VOLTA} O passo a passo vem no campo proximo.\n\n"
+        f"{VOLTA}\n\n"
+        "autonomia (na resposta): o valor em vigor do campo autonomia do bridge.yaml (true ou false; ausente "
+        "ou inválido, false; inválido volta também em avisos_configuracao).\n\n"
         "liberar (opcional, por lote, com o aval do dono): \"web\" tira WebSearch e WebFetch dos "
         'bloqueados; "navegador" liga o Claude in Chrome. Padrão: tudo bloqueado.\n\n'
         "Confere o último bilhete do chat contra o molde e devolve os achados em avisos_molde "
@@ -189,14 +287,24 @@ DESCRICOES = {
         'o processo morreu com o estado "rodando", acusa PAROU (último evento e primeiro item sem '
         "[x]) e grava no estado. O campo proximo diz o que fazer conforme o estado: rodando, "
         "outra volta agendada; terminado, ler o bilhete, conferir e responder; esperando, parado, "
-        "PAROU ou erro, explicar e dizer o que o dono decide."
+        "PAROU ou erro, explicar e dizer o que o dono decide. Com vazia true, a execução voltou "
+        "vazia (zero turnos, nada feito): contar ao dono, sem tratar como pergunta do Claude Code. "
+        "autonomia: o valor em vigor do campo autonomia do bridge.yaml, lido a cada chamada (ausente ou "
+        "inválido, false; inválido vem com aviso_autonomia); com true, terminado é revisar pelos critérios "
+        "e, passando em todos, seguir a fila aprovada; esperando, parado, PAROU, erro e vazia esperam o dono "
+        "com os dois valores. fila: a fila de bilhetes (null sem bilhete esperando em bridge-notes\\fila\\ e sem "
+        "fila nesta execução): ligada, quantos esperam, o próximo, os lotes que já rodaram nela (ids), a posição "
+        "(k de n), a situação e o motivo da parada; quando ela termina ou para, o proximo manda revisar todos os "
+        "lotes dela, do primeiro ao último. Com comecou false, a fila ainda não começou (aguardando: os bilhetes "
+        "chegaram depois do último lote) e o proximo fica como sem fila."
     ),
     "bilhete": f"O último bilhete Claude Code → Claude do chat do {PONTE_MD}, inteiro.",
     "responder": (
         "Continua a mesma sessão do Claude Code com uma resposta (quando o lote parou esperando o "
         "dono). Recusa se a execução ainda estiver rodando. Confere o bridge.yaml como o "
         f"{T['entregar']}, antes de tocar na execução de origem. Sem liberar, vale o da execução de "
-        f"origem. pagina e janela: como no {T['entregar']} (roda o start.ps1; janela padrão false)."
+        f"origem. pagina e janela: como no {T['entregar']} (roda o start.ps1; janela padrão false). "
+        f"autonomia e proximo: como no {T['entregar']}."
     ),
     "parar": (
         "Interrompe a execução em curso (registrado nos eventos). Devolve a hora da parada, o "

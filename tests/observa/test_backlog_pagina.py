@@ -142,24 +142,18 @@ def pagina(tmp_path, quadro_mentira):
     p = _abrir(tmp_path, quadro_mentira)
     try:
         assert p["ws"], "a aba do observa não apareceu no Edge"
+        # o endereço aparece na lista antes de a página carregar: até lá, a aba é o documento vazio inicial (onde o
+        # localStorage é negado); espera a página do observa carregar, como no test_onde_pagina
+        esperar(p, 'location.protocol==="http:"&&document.readyState==="complete"', 20000)
         yield p
     finally:
         _fechar(p)
 
 
-def js(p: dict, expressao: str):
-    r = subprocess.run([NODE, str(CDP), p["ws"]], input=expressao, capture_output=True, text=True,
-                       encoding="utf-8", timeout=40, check=False)  # fmt: skip
-    assert r.returncode == 0, r.stderr
-    saida = json.loads(r.stdout)
-    assert "exceptionDetails" not in saida, saida
-    return saida["result"].get("value")
-
-
-def esperar(p: dict, condicao: str, prazo_ms: int = 10000):
-    return js(p, f"""new Promise((ok,no)=>{{const t0=Date.now();const f=()=>{{let r;try{{r=({condicao})}}catch(e){{}}
-        if(r)return ok(r);if(Date.now()-t0>{prazo_ms})return no(new Error("prazo: {condicao.replace('"', "'")}"));
-        setTimeout(f,100)}};f()}})""")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+# a mesma espera dos outros testes de página: resposta do navegador sem "result" conta como "ainda não", dentro do
+# prazo; no fim do prazo, a falha mostra a resposta crua
+from test_configuracoes_pagina import esperar, js  # noqa: E402
 
 
 SEQUENCIA = r"""
@@ -206,7 +200,7 @@ def test_titulo_colunas_e_card_com_html_escapado(pagina):
         card7:[...document.querySelectorAll('#bk-kb [data-id]')].find(b=>b.dataset.id==="TASK-7").innerText,
         sub:document.getElementById("bk-sub").textContent})""")
     assert r["titulo"] == f"{PROJETO} · Backlog" and r["h2"] == f"{PROJETO} · Backlog", r
-    assert r["aba"] == "Backlog" and r["ordem"] == ["Ao vivo", "Ciclo", "Trilha", "Placar", "Backlog", "Configurações"]
+    assert r["aba"] == "Backlog" and r["ordem"] == ["Ao vivo", "Ciclo", "Terminal", "Trilha", "Placar", "Backlog", "Configurações"]
     assert r["colunas"] == ["A fazer", "Especificar", "Em execução", "Em teste", "Entregue",
                             "<i>Revisão</i>fora das colunas do quadro"], r  # fmt: skip
     assert r["xss"] is True and r["imgs"] == 0, r

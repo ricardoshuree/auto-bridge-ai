@@ -3,7 +3,7 @@
 **Português** · [English](README.en.md)
 
 **Uma fábrica de software com dois Claudes e um dono.** Você conversa com o Claude no chat. Ele especifica, revisa e escreve o pedido. O Claude Code
-programa, testa e guarda tudo no git. Nada anda sem o seu sim.
+programa, testa e guarda tudo no git. Nada começa sem o seu sim; com a autonomia ligada, a revisão do chat pode valer por ele na entrega.
 
 ![Você aprova, o Claude no chat especifica e revisa, e o Claude Code programa e testa, ligados por uma ponte](docs/imagens/papeis.svg)
 
@@ -33,17 +33,19 @@ resto: Git, Node, Backlog.md, uv e Python.
 
 ## Como funciona
 
-O trabalho anda em lotes pequenos. Cada lote começa num card do quadro e termina com o seu sim.
+O trabalho anda em lotes pequenos. Cada lote começa num card do quadro e termina com o seu sim, ou com a revisão do chat, se a autonomia estiver ligada.
 
 ![Entrada, especificar, desenhar o lote, executar, bilhete de volta, revisar e fechar, com três portões do dono](docs/imagens/ciclo.svg)
 
 1. **Entrada.** O card diz o que se quer. A primeira pergunta é se aquilo precisa existir.
 2. **Especificar.** O Claude no chat pergunta, uma coisa por vez, e escreve objetivos, limites e decisões. **Portão 1: o seu sim.**
-3. **Desenhar o lote.** A especificação vira um *bilhete*: poucos itens, com o que fazer, como testar e quando parar. **Portão 2: o seu sim.**
-4. **Executar.** O Claude Code recebe o bilhete pela ponte e trabalha item por item, com teste, commit e push em cada um.
+3. **Desenhar o lote.** A especificação vira um *bilhete*: poucos itens, com o que fazer, como testar e quando parar. **Portão 2: o seu sim** (com a autonomia ligada, o sim à fila de lotes escrita no plano vale para o bilhete de cada lote dela).
+4. **Executar.** O Claude Code (o *desenvolvedor*) recebe o bilhete pela ponte e trabalha item por item, com teste, commit e push em cada um. Com o *tester* ligado (o padrão de uma instalação nova), um programa, que não gasta modelo, roda os testes numa cópia do projeto a cada commit, enquanto ele segue, e o lote só fecha com o último commit passando; para desligar, `tester: false` no `bridge.yaml` da cópia. Com o *revisor* ligado (também o padrão), outro Claude, numa sessão nova e só de leitura, revisa a entrega no fim do lote e grava um parecer, que é apoio: a revisão do chat continua sendo a que vale; para desligar, `revisor: false`.
 5. **Bilhete de volta.** Ele devolve o que fez, o que decidiu e o que **não** verificou.
-6. **Revisar.** O Claude no chat confere os arquivos e os números, e explica o que ficou pronto. **Portão 3: o seu sim leva o card a "Entregue".**
+6. **Revisar.** O Claude no chat confere os arquivos e os números, e explica o que ficou pronto. **Portão 3: o seu sim leva o card a "Entregue".** Com a autonomia ligada (o padrão de uma instalação nova), a revisão do chat que passa em todos os critérios do método vale como esse sim, e ele entrega o próximo lote da fila que você aprovou; para desligar, `autonomia: false` no `bridge.yaml` da cópia.
 7. **Fechar.** Lições, sobras e custo medido alimentam o próximo lote.
+
+**A fila de bilhetes.** Com a fila ligada (o padrão de uma instalação nova), até três lotes aprovados, do mesmo card e do mesmo branch, rodam um depois do outro, sem esperar o chat entre eles: o primeiro é entregue como sempre, e os outros esperam em `bridge-notes\fila\`. A fila para sozinha ao primeiro sinal ruim (um item com ressalva, um teste falhando, uma correção do revisor, um bilhete fora do molde) e com o botão Parar, até no intervalo entre dois lotes; o que não rodou continua esperando. Nada chega à `main` pela fila: os lotes dela não juntam branch, e o chat revisa todos no fim. Ela só anda com o tester e o revisor ligados; para desligar, `fila: false` no `bridge.yaml` da cópia.
 
 Quem conduz os rituais é o Claude no chat: em cada resposta, ele diz em que etapa vocês estão e o que falta decidir. No roteiro B há um sim a mais,
 para conferir o retrato do projeto antes da primeira mudança.
@@ -57,7 +59,7 @@ para conferir o retrato do projeto antes da primeira mudança.
 | Lote | Um conjunto pequeno de itens que o Claude Code faz de uma vez |
 | Bilhete | O pedido escrito de um lote, e também a resposta que volta |
 | Ponte | O programa que leva o bilhete ao Claude Code e traz a resposta |
-| Portão | O momento em que tudo espera o seu sim |
+| Portão | O momento em que tudo espera o seu sim (no Portão 3, com a autonomia ligada, a revisão do chat vale por ele) |
 | Onda | Vários lotes com o mesmo objetivo |
 | Placar | Os números medidos de um lote |
 | Roteiro | O passo a passo depois de instalar: A, sem código, ou B, com código |
@@ -70,6 +72,7 @@ O **observa** é uma página local que mostra o trabalho sem gastar modelo. Abre
 |---|---|
 | Ao vivo | O que o Claude Code faz agora, o custo correndo e o botão Parar |
 | Ciclo | Em que etapa o lote está |
+| Terminal | A conversa corrida do Claude Code, só de leitura: o pedido, as falas e cada ação com o resumo do resultado |
 | Trilha | Quanto cada lote demorou |
 | Placar | Custo, tempo, testes e itens de cada lote |
 | Backlog | O quadro do projeto, com o custo e os testes de cada card |
@@ -105,7 +108,7 @@ O que foi adotado e recusado de cada um, com a versão consultada, está em [ori
 |---|---|
 | [docs](docs) | O guia de instalação e cinco guias de uso |
 | [knowledge-bridge](knowledge-bridge) | O método: princípios, ciclo, modelos, regras, lições e origens |
-| [tools-bridge](tools-bridge) | A ponte, o observa, o placar e as checagens |
+| [tools-bridge](tools-bridge) | A ponte, o observa, o placar, as checagens, o tester e o revisor |
 | [templates](templates) | O que cada projeto recebe |
 | [tests](tests) | Os testes do próprio auto-bridge, que não vão para o seu projeto |
 
@@ -113,6 +116,18 @@ O que foi adotado e recusado de cada um, com a versão consultada, está em [ori
 
 Da mais nova para a mais antiga. Para trazer uma versão nova a um projeto que já usa o método, veja o
 [guia 04](docs/04-atualizar-o-metodo.md).
+
+### 0.5.0
+
+- A autonomia do chat: a revisão dele que passa nos critérios do método vale como o seu sim na entrega.
+- O tester, um programa que não gasta modelo, roda os testes a cada commit; o lote só fecha com o último passando.
+- O revisor, outro Claude só de leitura, revisa o lote no fim e grava um parecer, que é apoio.
+- A fila de bilhetes roda até três lotes aprovados em seguida e para sozinha ao primeiro sinal ruim.
+- Os quatro vêm ligados numa instalação nova e se desligam no `bridge.yaml`; quem atualiza fica com os quatro
+  desligados até ligar cada um, como diz o guia 04.
+- Na aba Ao vivo, o bloco "Onde estamos" diz a etapa e o passo seguinte, os blocos se movem e o Passo a passo recolhe.
+- A aba Terminal mostra a conversa corrida do Claude Code, só de leitura.
+- A janela preta vazia que se abria a cada lote não aparece mais.
 
 ### 0.4.0
 

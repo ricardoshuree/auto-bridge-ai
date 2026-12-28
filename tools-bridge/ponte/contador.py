@@ -379,6 +379,9 @@ def ler_custo(pasta: Path) -> dict | None:
     return dados if isinstance(dados, dict) else None
 
 
+VAZIA_SEM_PROPRIO = "execução vazia: o Agent SDK devolveu custo 0; vale o número do contador"
+
+
 def comparar(contador_usd, custo_sdk, custo_origem=None, continuacao: bool = False) -> dict:
     """O contador contra o custo final do Agent SDK. Numa continuação, o SDK traz o acumulado da
     sessão: o custo próprio é o dele menos o da execução de origem. A diferença (contador − SDK
@@ -392,8 +395,10 @@ def comparar(contador_usd, custo_sdk, custo_origem=None, continuacao: bool = Fal
     elif continuacao:
         if origem is None:
             proprio, motivo = None, "continuação sem o custo da execução de origem"
+        elif sdk == 0:  # execução vazia: o SDK devolve 0 e a soma da sessão recomeça dali; nunca negativo
+            proprio, motivo = None, VAZIA_SEM_PROPRIO
         else:
-            proprio = round(sdk - origem, 6)
+            proprio = round(sdk - origem, 6) + 0.0
     cont = _numero(contador_usd)
     if motivo is None and cont is None:
         motivo = "o contador não recebeu nenhum evento"
@@ -402,7 +407,7 @@ def comparar(contador_usd, custo_sdk, custo_origem=None, continuacao: bool = Fal
         "custo_sdk_usd": sdk,
         "custo_origem_usd": origem if continuacao else None,
         "custo_sdk_proprio_usd": proprio,
-        "diferenca_usd": None if motivo else round(cont - proprio, 6),
+        "diferenca_usd": None if motivo else round(cont - proprio, 6) + 0.0,  # + 0.0: nunca -0.0 (sai 0.0)
         "continuacao": continuacao,
         "motivo": motivo,
     }

@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.11 |
-| Data | 24/12/2026 |
+| Versão | 0.13 |
+| Data | 26/12/2026 |
 | Fonte | `knowledge-bridge\ciclo\ciclo.md`; `knowledge-bridge\origens\telemetria-claude-code.md` |
 | Origem | Ponytail (ideia da band e do board local: custo, tokens, tempo, testes) + telemetria nativa do Claude Code + nosso método (número medido, nunca estimado) |
 | Escopo | Genérico. Os tetos de custo de cada projeto ficam no `bridge.yaml` (`custo.teto_lote_usd`, `custo.teto_onda_usd`). |
@@ -63,6 +63,10 @@ O2 da seguinte: o teto de custo do próximo lote nasce de custo medido.
 > - **Commit sem número de item** antes do último item: `null`, e o custo dele soma no item seguinte; commit depois do
 >   último item: `null`, entra no fechamento. Sem dado (executor de antes, contador sem número, commit sem evento):
 >   `null` com o motivo (`custo_motivo`, `custo_fechamento_motivo`); nunca uma média. Placar de antes: "—" na aba Placar.
+> - **Commit nos eventos:** cada item do placar traz `commit_nos_eventos`: `true` se o executor viu o commit (evento
+>   `commit` com o mesmo hash), `false` se não viu (commit de outra pessoa no meio do lote, por exemplo: continua na
+>   lista). Execução sem eventos: `null`, com o motivo em `commit_nos_eventos_motivo`. Placar gravado antes do campo
+>   não o tem e segue legível.
 > - **Limite:** o custo chega ao contador em lotes de alguns segundos (o Claude Code junta os eventos antes de mandar);
 >   no commit, as últimas respostas podem ainda não ter chegado e entram no item seguinte (ou no fechamento). A
 >   fronteira entre dois itens pode variar uns centavos; o total do lote não muda.
@@ -163,7 +167,8 @@ do teto; vermelho erro ou parado; cinza sem dado. Claro e escuro pelo sistema. C
 | 0 Entrada, 1 Especificar, 2 Desenhar o lote | Verde quando o `ponte.md` tem o bilhete do chat daquele lote; senão cinza |
 | 3 Executar | Pelo estado do placar: terminado verde (âmbar se acima do teto), rodando azul, esperando resposta âmbar, erro ou parado vermelho |
 | 4 Bilhete de volta | Verde quando existe a volta do lote; âmbar se algum item de 1 a M não está DONE em STATUS POR ITEM; sem volta, cinza |
-| 5 Revisar, 6 Fechar a onda | Cinza: sem fonte gravada |
+| 5 Revisar | Pelo resultado da revisão gravado pelo chat (`bridge-notes\revisoes\<id da execução>.json`, da execução mais recente do lote): sem correção obrigatória verde; com correção âmbar; sem o arquivo ou com defeito, cinza, com o motivo |
+| 6 Fechar a onda | Cinza: sem fonte gravada |
 
 **O2, histórico medido** (aprovado pelo dono): a linha "lotes anteriores" mostra quantos placares
 gravados vêm antes do lote mostrado (ordem do id da execução) e, com 2 ou mais, a mediana e o maior valor da duração
@@ -176,8 +181,10 @@ Trilha.
 | Valor | Por quê |
 |---|---|
 | Cartões abertos (O0) | O Placar ainda não conta os cards; o quadro inteiro aparece na aba Backlog (`/api/backlog`) |
-| DET e perguntas abertas (O1) | Sem fonte gravada da versão do DET numa cópia de cliente (cartão no quadro do modelo) |
-| Revisão do lote (O5) e pontos 5 e 6 | Sem fonte gravada do veredicto da revisão (cartão no quadro do modelo) |
+| DET (O1), quando o bilhete do chat do lote não tem a linha `DET` com a versão | A versão vem só da linha `DET` do bilhete; sem ela, "—" com o motivo |
+| Perguntas abertas (O1) | Sem fonte gravada |
+| Revisão do lote (O5), sem o arquivo ou com defeito | O resultado vem só de `bridge-notes\revisoes\<id da execução>.json`, gravado pelo chat; sem ele, ou com defeito, "—" com o motivo |
+| Ponto 6 | Sem fonte gravada do fechamento da onda |
 | Dívida `shortcut:` (O6) | O `atalhos.py` lê o código, fora das fontes do observa; aparece pela tool `<prefixo>checar` e pelo doctor |
 | Teto, tokens, tempo do SDK e modelo de um placar antigo | O placar foi gravado antes desses campos existirem (fica `null`, nunca estimado) |
 | Lotes anteriores com menos de 2 placares | Mediana de um valor só não diz nada |
@@ -194,10 +201,16 @@ Trilha.
 | Custo total da fase (O6) | verde (`--ok`, o já aprovado) | `#2f9e5b` | `#2f9e5b` |
 
 **Aba Ciclo: o "agora"**, só com fonte: execução do lote rodando → 3 Executar; esperando resposta → 4 Bilhete de
-volta; bilhete de volta do lote existe e não há bilhete do chat mais novo → 5 Revisar; bilhete do chat sem execução →
-2 Desenhar o lote. Fora disso (por exemplo, execução terminada sem bilhete de volta, ou PAROU), sem marcador, com a
-razão. Portões 1 e 2 verdes quando há bilhete do chat do lote; Portão 3 âmbar até existir fonte gravada do aprovado
-(cartão no quadro do modelo). Os lotes colados na conversa, de antes da ponte, contam pelo `andamento.md`, não pelo
+volta; bilhete de volta do lote existe e não há bilhete do chat mais novo → 5 Revisar; o mesmo, com nada rodando nem
+esperando e todos os cards da linha `Card` do bilhete do chat na coluna de "Entregue" (`kanban.etapas.entregue` do
+`bridge.yaml`, no quadro de `kanban.pasta`) → 6 Fechar a onda, com o Portão 3 e o ponto 5 verdes (o aprovado); bilhete
+do chat sem execução → 2 Desenhar o lote. Fora disso (por exemplo, execução terminada sem bilhete de volta, ou PAROU),
+sem marcador, com a razão. Portões 1 e 2 verdes quando há bilhete do chat do lote. Na etapa 5, o resultado da revisão
+separa três momentos: em revisão (sem revisão que valha), revisado sem correção obrigatória (ponto 5 âmbar: a vez é
+do dono) e com correção obrigatória (ponto 5 vermelho). O Portão 3 fica cinza até a revisão sem correção obrigatória,
+âmbar aí e verde com o aprovado, sempre com o que falta na razão (a revisão, o card fora da coluna, card não achado,
+bilhete sem card ou etapa sem coluna). A aba **Ao vivo** mostra o mesmo "agora" e os mesmos portões no
+bloco "Onde estamos", pela mesma regra; só ali, quando a execução parou, a etapa 3 fica em destaque, vermelha. Os lotes colados na conversa, de antes da ponte, contam pelo `andamento.md`, não pelo
 `ponte.md`.
 
 **Aba Trilha: como projeta e o que não projeta.**
@@ -214,6 +227,13 @@ razão. Portões 1 e 2 verdes quando há bilhete do chat do lote; Portão 3 âmb
   a revisão do chat, as decisões do dono e as pausas.
 - Se o tamanho dos lotes mudar, a projeção muda junto: ela não sabe quantos itens o próximo lote tem.
 
+**O1 e O5 na aba Placar.** O1: a versão do plano na linha `DET` do bilhete do chat daquele lote (por exemplo,
+`v0.7`). O5: o resultado da revisão daquele lote, em verde sem correção obrigatória e em âmbar com correção ("sem
+correção obrigatória · 2 sugestões · às 15:02"). Vale o arquivo da execução mais recente do lote, com etapa e lote
+iguais aos dela; ilegível, campo obrigatório faltando, número negativo ou que não é inteiro: não conta como revisado,
+com o motivo à vista. A nota é opcional. O observa só lê: quem grava é o chat (`knowledge-bridge\regras\trabalho.md`
+§9). As linhas O1 e O5 da aba Ciclo dizem a mesma fonte.
+
 Regras visuais: número sempre com escopo; sem visual de Kanban; valor sem fonte é "—" com a razão ao lado.
 
 ## 6. O que o método não mede
@@ -226,4 +246,4 @@ Limites já decididos; em cada um, o valor fica "—" ou fora da tela, nunca est
 | Tokens por item | O SDK mede a execução inteira. O custo por item vem do contador (§4); tokens por item, não |
 | Fatura real | O SDK devolve custo equivalente (preço de tabela), não o que se paga na assinatura (§2) |
 | O que roda fora da ponte | Sem execução da ponte não há `estado.json` nem placar (lote colado à mão, trabalho no terminal) |
-| Revisão do lote e versão do DET | Enquanto não houver fonte gravada do veredicto da revisão e da versão do DET numa cópia de cliente (cartões no quadro do modelo) |
+| Perguntas abertas do DET | Sem fonte gravada |

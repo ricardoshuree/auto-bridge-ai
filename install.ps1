@@ -38,8 +38,16 @@
 #
 # -Projeto: instala o auto-bridge numa pasta de projeto, com um
 # comando só. Opções: -Projeto <pasta> -Nome <nome> -Servidor <ponte-x> -Prefixo <ponte_x_>
-# -Regra '<regra 1>|<regra 2>' [-ComCodigo] [-Testes '<comando de testes>']. Sem -Projeto, faz o que
-# está acima. Ordem: confere os valores; confere a pasta (com código e sem -ComCodigo: recusa antes de
+# -Regra '<regra 1>|<regra 2>' [-ComCodigo] [-Testes '<comando de testes>'] [-Autonomia ligada|desligada]
+# [-Tester ligado|desligado] [-Revisor ligado|desligado] [-Fila ligada|desligada].
+# -Autonomia vai para o campo autonomia do bridge.yaml da cópia (sem ela, ligada: true; desligada: false);
+# -Tester, para o campo tester (sem ela, ligado: true, um programa roda os testes numa cópia a cada commit;
+# desligado: false, o desenvolvedor roda os testes); -Revisor, para o campo revisor (sem ela, ligado: true, outro
+# Claude só de leitura revisa a entrega no fim do lote e grava um parecer; desligado: false, sem revisor); -Fila,
+# para o campo fila (sem ela, ligada: true, até 3 lotes aprovados rodam um depois do outro e param ao primeiro sinal
+# ruim; desligada: false, cada lote espera o chat entregar); outro valor, nas quatro, recusa antes de gravar. Numa cópia
+# que já existe, o valor escrito no bridge.yaml fica. Sem
+# -Projeto, faz o que está acima. Ordem: confere os valores; confere a pasta (com código e sem -ComCodigo: recusa antes de
 # gravar, com os arquivos que provam; a varredura que chega a 20.000 itens sem achar código também
 # recusa, salvo com -ComCodigo); com -ComCodigo, o git do projeto: instala no branch em
 # que a pasta está, sem trocar de branch; trabalho por guardar vira aviso; para antes de gravar se o
@@ -61,7 +69,8 @@
 #         -Servidor 'ponte-x' -Prefixo 'ponte_x_' -Regra 'regra 1|regra 2'
 
 param([switch]$SoConferir, [string]$Projeto, [string]$Nome, [string]$Servidor, [string]$Prefixo, [string]$Regra,
-      [string]$Testes, [switch]$ComCodigo)
+      [string]$Testes, [switch]$ComCodigo, [string]$Autonomia, [string]$Tester, [string]$Revisor,
+      [string]$Fila)
 
 $Raiz = $PSScriptRoot
 $OK = [string][char]0x2705
@@ -460,6 +469,10 @@ function Get-ProblemasDosValores($V) {
     elseif ($nomes.Prefixos -contains $V.Prefixo) { [void]$p.Add("-Prefixo $($V.Prefixo) é o do modelo: escolha um prefixo próprio do projeto") }
     foreach ($r in $V.Regras) { if (Test-Controle $r) { [void]$p.Add("-Regra com quebra de linha ou tab: $r") } }
     if ($null -ne $V.Testes -and (-not "$($V.Testes)".Trim() -or (Test-Controle $V.Testes))) { [void]$p.Add('-Testes vazio ou com quebra de linha') }
+    if ($V.Autonomia -notin @('ligada', 'desligada')) { [void]$p.Add("-Autonomia aceita ligada ou desligada (veio: $($V.AutonomiaLida))") }
+    if ($V.Tester -notin @('ligado', 'desligado')) { [void]$p.Add("-Tester aceita ligado ou desligado (veio: $($V.TesterLido))") }
+    if ($V.Revisor -notin @('ligado', 'desligado')) { [void]$p.Add("-Revisor aceita ligado ou desligado (veio: $($V.RevisorLido))") }
+    if ($V.Fila -notin @('ligada', 'desligada')) { [void]$p.Add("-Fila aceita ligada ou desligada (veio: $($V.FilaLida))") }
     return @($p)
 }
 
@@ -667,7 +680,8 @@ function Invoke-ProjetoGitInit([string]$Pasta) { Invoke-Nativo 'git' @('-C', $Pa
 function Invoke-ProjetoIniciar($V) {
     # Valores no formato --opção=valor: um valor que começa com "-" não vira opção.
     $a = @((Join-Path $Raiz 'tools-bridge\iniciar\iniciar.py'), "--destino=$($V.Projeto)", "--nome=$($V.Nome)",
-        "--servidor=$($V.Servidor)", "--prefixo=$($V.Prefixo)", '--porta-observa=auto', '--pelo-install', '--sem-perguntas')
+        "--servidor=$($V.Servidor)", "--prefixo=$($V.Prefixo)", '--porta-observa=auto', "--autonomia=$($V.Autonomia)",
+        "--tester=$($V.Tester)", "--revisor=$($V.Revisor)", "--fila=$($V.Fila)", '--pelo-install', '--sem-perguntas')
     if ($null -ne $V.Testes) { $a += "--testes=$($V.Testes)" }
     foreach ($r in $V.Regras) { $a += "--regra=$r" }
     Invoke-Nativo (Join-Path $Raiz 'tools-bridge\.venv\Scripts\python.exe') $a
@@ -812,7 +826,7 @@ function Invoke-InstalacaoProjeto($V) {
     $copia = Join-Path $proj 'auto-bridge'
     $regras = @($V.Regras).Count
     $comTestes = if ($null -ne $V.Testes) { ' · com o comando de testes' } else { '' }
-    Add-Passo 'valores' 'os valores' 'feito' "projeto $($V.Nome.Trim()) · ponte $($V.Servidor) · prefixo $($V.Prefixo) · $regras regra(s)$comTestes"
+    Add-Passo 'valores' 'os valores' 'feito' "projeto $($V.Nome.Trim()) · ponte $($V.Servidor) · prefixo $($V.Prefixo) · $regras regra(s)$comTestes · autonomia $($V.Autonomia) · tester $($V.Tester) · revisor $($V.Revisor) · fila $($V.Fila)"
 
     # 2. A pasta
     if (-not (Test-Path -LiteralPath $proj -PathType Container)) {
@@ -1011,23 +1025,36 @@ function Invoke-InstalacaoProjeto($V) {
 }
 
 function New-ValoresDoProjeto([string]$Projeto, [string]$Nome, [string]$Servidor, [string]$Prefixo, [string]$Regra,
-                              [string]$Testes, [bool]$ComTestes, [bool]$SoConferir, [bool]$ComCodigo = $false) {
+                              [string]$Testes, [bool]$ComTestes, [bool]$SoConferir, [bool]$ComCodigo = $false,
+                              [string]$Autonomia = $null, [bool]$ComAutonomia = $false,
+                              [string]$Tester = $null, [bool]$ComTester = $false,
+                              [string]$Revisor = $null, [bool]$ComRevisor = $false,
+                              [string]$Fila = $null, [bool]$ComFila = $false) {
     # -Regra: várias, separadas por |; as vazias (como um | no fim) são ignoradas.
+    # -Autonomia: sem ela, ligada; com ela, ligada ou desligada, sem diferença de maiúscula (outro valor é conferido
+    # em Get-ProblemasDosValores, com o valor lido). -Tester e -Revisor: sem elas, ligado; com elas, ligado ou desligado,
+    # igual. -Fila: sem ela, ligada; com ela, ligada ou desligada, igual.
     @{
         Projeto = $Projeto; Nome = $Nome; Servidor = "$Servidor".Trim(); Prefixo = "$Prefixo".Trim()
         Regras = @("$Regra" -split '\|' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
         Testes = $(if ($ComTestes) { $Testes } else { $null }); SoConferir = $SoConferir; ComCodigo = $ComCodigo
+        Autonomia = $(if ($ComAutonomia) { "$Autonomia".Trim().ToLowerInvariant() } else { 'ligada' }); AutonomiaLida = $Autonomia
+        Tester = $(if ($ComTester) { "$Tester".Trim().ToLowerInvariant() } else { 'ligado' }); TesterLido = $Tester
+        Revisor = $(if ($ComRevisor) { "$Revisor".Trim().ToLowerInvariant() } else { 'ligado' }); RevisorLido = $Revisor
+        Fila = $(if ($ComFila) { "$Fila".Trim().ToLowerInvariant() } else { 'ligada' }); FilaLida = $Fila
     }
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
     $codificacaoAntes = [Console]::OutputEncoding
     try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
-    $doProjeto = @('Projeto', 'Nome', 'Servidor', 'Prefixo', 'Regra', 'Testes', 'ComCodigo' | Where-Object { $PSBoundParameters.ContainsKey($_) })
+    $doProjeto = @('Projeto', 'Nome', 'Servidor', 'Prefixo', 'Regra', 'Testes', 'ComCodigo', 'Autonomia', 'Tester', 'Revisor', 'Fila' | Where-Object { $PSBoundParameters.ContainsKey($_) })
     try {
         if ($doProjeto.Count -gt 0) {
             Invoke-InstalacaoProjeto (New-ValoresDoProjeto $Projeto $Nome $Servidor $Prefixo $Regra $Testes `
-                $PSBoundParameters.ContainsKey('Testes') $SoConferir.IsPresent $ComCodigo.IsPresent)
+                $PSBoundParameters.ContainsKey('Testes') $SoConferir.IsPresent $ComCodigo.IsPresent `
+                $Autonomia $PSBoundParameters.ContainsKey('Autonomia') $Tester $PSBoundParameters.ContainsKey('Tester') `
+                $Revisor $PSBoundParameters.ContainsKey('Revisor') $Fila $PSBoundParameters.ContainsKey('Fila'))
         } else { Invoke-Instalacao -SoConferir:$SoConferir }
     }
     finally { try { [Console]::OutputEncoding = $codificacaoAntes } catch { } }

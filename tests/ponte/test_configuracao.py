@@ -376,3 +376,88 @@ def test_colunas_do_quadro_sem_statuses_e_as_do_backlog_md(tmp_path):
     _escrever(arq, "statuses: texto\n")
     with pytest.raises(configuracao.ErroConfiguracao, match="não é uma lista"):
         configuracao.colunas_do_quadro(arq)
+
+
+# ── A autonomia do chat (autonomia, no primeiro nível) ───────────────────────
+
+
+def _com_autonomia(tmp_path, linha: str | None):
+    arq = escrever_bridge_yaml(tmp_path / "ab")
+    if linha is not None:
+        with arq.open("a", encoding="utf-8") as f:
+            f.write(linha)
+    return arq
+
+
+def test_autonomia_no_modelo_e_no_template_logo_depois_do_bloco_projeto():
+    """O campo fica no primeiro nível, logo depois do bloco projeto, true de fábrica, com o comentário
+    que explica os dois valores; os dois arquivos seguem em CRLF."""
+    raiz = PASTA_PONTE.parents[1]
+    for arq in (raiz / "bridge.yaml", raiz / "templates" / "bridge.yaml"):
+        dados = configuracao.ler_dados(arq)
+        chaves = list(dados)
+        assert chaves[chaves.index("projeto") + 1] == "autonomia", arq
+        assert dados["autonomia"] is True
+        linhas = arq.read_bytes().decode("utf-8").split("\r\n")
+        k = next(i for i, x in enumerate(linhas) if x.startswith("autonomia:"))
+        assert linhas[k].startswith("autonomia: true ") and "# true:" in linhas[k] and "Entregue" in linhas[k], arq
+        assert linhas[k + 1].lstrip().startswith("# false:") and "esperam o dono" in linhas[k + 1], arq
+        assert linhas[k + 1].index("#") == linhas[k].index("#"), arq
+        assert linhas[k - 1].startswith("  "), arq  # a última linha do bloco projeto
+        assert b"\n" not in arq.read_bytes().replace(b"\r\n", b""), arq
+        assert configuracao.autonomia_do_projeto(dados, arq) == (True, None)
+
+
+def test_autonomia_ausente_vale_false_sem_aviso(tmp_path):
+    """Cópia já instalada, sem o campo: desligada, sem aviso."""
+    arq = _com_autonomia(tmp_path, None)
+    assert configuracao.autonomia_do_projeto(configuracao.ler_dados(arq), arq) == (False, None)
+    assert configuracao.autonomia(arq) == (False, None)
+
+
+@pytest.mark.parametrize(("linha", "esperado"), [("autonomia: true\n", True), ("autonomia: True\n", True),
+                                                 ("autonomia: TRUE\n", True), ("autonomia: false\n", False),
+                                                 ("autonomia: False  # comentário\n", False)])  # fmt: skip
+def test_autonomia_true_ou_false_tambem_com_maiuscula(tmp_path, linha, esperado):
+    arq = _com_autonomia(tmp_path, linha)
+    assert configuracao.autonomia(arq) == (esperado, None)
+
+
+@pytest.mark.parametrize(("linha", "valor", "motivo"), [
+    ("autonomia: sim\n", "'sim'", "é um texto, não true nem false"),
+    ('autonomia: "true"\n', "'true'", "é um texto, não true nem false"),
+    ("autonomia: 1\n", "1", "é um número, não true nem false"),
+    ("autonomia: 0\n", "0", "é um número, não true nem false"),
+    ("autonomia:\n", "None", "está vazio"),
+    ('autonomia: ""\n', "''", "está vazio"),
+    ("autonomia: [true]\n", "[True]", "não é true nem false"),
+])  # fmt: skip
+def test_autonomia_invalida_vale_false_com_campo_valor_e_motivo(tmp_path, linha, valor, motivo):
+    """Outro valor: vale false e o aviso diz o campo, o valor e o motivo; carregar nunca cai por ele."""
+    arq = _com_autonomia(tmp_path, linha)
+    assert configuracao.carregar(arq).nome_projeto  # nunca derruba a ponte
+    ligada, aviso = configuracao.autonomia(arq)
+    assert ligada is False
+    assert aviso.startswith(f"autonomia inválido no bridge.yaml ({arq}): {valor} ({motivo}).")
+    assert "Vale false até corrigir" in aviso and "autonomia: true" in aviso and "autonomia: false" in aviso
+
+
+def test_autonomia_lida_do_disco_a_cada_chamada(tmp_path):
+    """Mudar o valor vale na consulta seguinte, sem reiniciar nada."""
+    arq = _com_autonomia(tmp_path, "autonomia: true\n")
+    assert configuracao.autonomia(arq) == (True, None)
+    arq.write_text(arq.read_text(encoding="utf-8").replace("autonomia: true", "autonomia: false"), encoding="utf-8")
+    assert configuracao.autonomia(arq) == (False, None)
+    arq.write_text(arq.read_text(encoding="utf-8").replace("autonomia: false", "autonomia: sim"), encoding="utf-8")
+    assert configuracao.autonomia(arq)[0] is False and configuracao.autonomia(arq)[1]
+    arq.write_text(arq.read_text(encoding="utf-8").replace("autonomia: sim", "autonomia: true"), encoding="utf-8")
+    assert configuracao.autonomia(arq) == (True, None)
+
+
+def test_autonomia_com_bridge_yaml_ilegivel_vale_false_com_aviso_sem_levantar(tmp_path):
+    arq = tmp_path / "bridge.yaml"
+    arq.write_text("projeto: [\n", encoding="utf-8")
+    ligada, aviso = configuracao.autonomia(arq)
+    assert ligada is False and "autonomia" in aviso and "ilegível" in aviso
+    ligada, aviso = configuracao.autonomia(tmp_path / "nao-existe.yaml")
+    assert ligada is False and aviso

@@ -11,7 +11,8 @@ Registro de cada execução em <bridge-notes>/execucoes/<id>/ (fora do git):
   estado.json    estado, início, fim, pid, sessão do SDK, custo, turnos, tokens, duration_ms,
                  duration_api_ms, subtype, modelo, commit_inicio e commit_fim, erro e a hora da
                  parada (parado_em); parou (hora, último evento e primeiro item sem [x], quando
-                 o processo morreu com o estado "rodando")
+                 o processo morreu com o estado "rodando"); vazia (true quando a execução voltou
+                 com zero turnos, sem erro e sem bilhete novo: nada foi feito)
   eventos.jsonl  eventos resumidos (texto, ferramenta, resultado, erro), um por linha
   saida.md       texto final da execução
   stderr.log     saída de erro do Claude Code (CLI)
@@ -21,6 +22,9 @@ Registro de cada execução em <bridge-notes>/execucoes/<id>/ (fora do git):
                  hora dentro): o executor entrega o recado ao agente principal
                  no retorno da ferramenta seguinte, uma vez, e o estado fica "parado" no fim
   custo.json     o custo correndo (contador.py)
+  fila.json      só na execução que veio da fila de bilhetes (fila.py): a posição (k de n), os ids dos
+                 lotes que já rodaram nela e o arquivo do bilhete; o campo fila do estado.json guarda a
+                 decisão do fim do lote (seguiu, parou com o motivo, terminou ou passando, com o passo)
 
 Placar de cada execução em <bridge-notes>/placares/<id>.json (versionado; gravado pelo executor
 com tools-bridge/placar/placar.py; a ação placar só lê).
@@ -33,7 +37,9 @@ Estados: rodando · esperando resposta · terminado · parado · erro.
 Uma execução por vez: com uma "rodando" (e o processo vivo), outra entrega é recusada.
 Com ANTHROPIC_API_KEY no ambiente, entregar, responder e o executor recusam.
 Entregar e responder conferem o bridge.yaml do disco antes de criar a execução (conferir_configuracao):
-arquivo que não carrega ou parada automática inválida recusa; aviso de custo inválido só avisa.
+arquivo que não carrega ou parada automática inválida recusa; aviso de custo inválido e autonomia
+inválida só avisam. autonomia() lê o campo autonomia do disco a cada chamada; o servidor devolve o valor
+em entregar, responder e andamento, e o texto do campo proximo muda com ele.
 """
 
 from __future__ import annotations
@@ -45,8 +51,7 @@ import shutil
 import subprocess
 import sys
 import time
-import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -104,8 +109,8 @@ def conferir_configuracao() -> list[str]:
     """Confere o bridge.yaml que está no disco agora (o mesmo arquivo que o servidor leu ao subir),
     antes de criar a execução: carregar e a regra única dos limites (configuracao.py). Arquivo que
     não carrega ou parada automática inválida → ErroPonte com o campo, o valor, o motivo e o que fazer
-    (nada é criado nem lançado). Aviso de custo inválido não recusa: volta na lista, para o chat
-    contar ao dono. Só lê: o prefixo e as pastas do servidor que já subiu não mudam."""
+    (nada é criado nem lançado). Aviso de custo inválido e autonomia inválida (vale false) não recusam:
+    voltam na lista, para o chat contar ao dono. Só lê: o prefixo e as pastas do servidor que já subiu não mudam."""
     arquivo = config().arquivo
     de_novo = "entregue de novo; o Claude Desktop não precisa reiniciar."
     nada = "Entrega recusada, nada foi criado nem lançado:"
@@ -120,11 +125,15 @@ def conferir_configuracao() -> list[str]:
             f"{nada} o {configuracao.ARQUIVO} ({arquivo}) não carrega: {str(e).rstrip('.')}. Corrija o "
             f"{configuracao.ARQUIVO} (o doctor.ps1 mostra o mesmo motivo) e {de_novo}"
         ) from e
+    avisos = []
     try:
         configuracao.teto_do_lote(dados, arquivo)
     except configuracao.LimiteInvalido as e:
-        return [f"{e} O lote segue sem o aviso de custo."]
-    return []
+        avisos.append(f"{e} O lote segue sem o aviso de custo.")
+    _, aviso_autonomia = configuracao.autonomia_do_projeto(dados, arquivo)
+    if aviso_autonomia:
+        avisos.append(aviso_autonomia)
+    return avisos
 
 
 def _notas(raiz: Path | None = None) -> Path:
@@ -194,7 +203,10 @@ def ler_eventos(pasta: Path, ultimos: int = ULTIMOS_EVENTOS) -> list[dict]:
     eventos = []
     for linha in linhas[-ultimos:]:
         try:
-            eventos.append(json.loads(linha))
+            ev = json.loads(linha)
+            if isinstance(ev, dict):
+                ev.pop("inteiro", None)  # a fala inteira é da aba Terminal do observa; o status segue com o resumo
+            eventos.append(ev)
         except json.JSONDecodeError:
             eventos.append({"tipo": "ilegível", "texto": linha[:200]})
     return eventos
@@ -232,9 +244,18 @@ def _hora_curta(iso: str | None) -> str | None:
         return None
 
 
+SO_LEITURA = "PONTE_SO_LEITURA"  # "1" só no processo da ponte que o doctor sobe: o andamento conta, não grava
+
+
+def so_leitura() -> bool:
+    """O processo da ponte foi subido só para ler (o doctor, também pelo botão Conferir instalação)."""
+    return os.environ.get(SO_LEITURA) == "1"
+
+
 def conferir_estado(pasta: Path, raiz: Path | None = None) -> dict:
     """Lê o estado; "rodando" com o executor morto é PAROU: vira erro, com o motivo, o último
-    evento e o primeiro item sem [x] do andamento.md, gravados no estado (campo parou)."""
+    evento e o primeiro item sem [x] do andamento.md, gravados no estado (campo parou). Com
+    PONTE_SO_LEITURA=1 (o processo do doctor), o PAROU volta igual, mas nada é gravado."""
     estado = ler_json(pasta / "estado.json")
     if estado.get("estado") == RODANDO and estado.get("pid") and not processo_vivo(estado["pid"]):
         anteriores = ler_eventos(pasta, ultimos=1)
@@ -246,6 +267,8 @@ def conferir_estado(pasta: Path, raiz: Path | None = None) -> dict:
             f"{ultimo or '?'} · "
             + (f"{pendente} sem [x]" if pendente else "nenhum item sem [x] no andamento")
         )
+        if so_leitura():
+            return {**estado, "estado": ERRO, "fim": agora(), "erro": motivo, "parou": parou}
         estado = atualizar_estado(pasta, estado=ERRO, fim=agora(), erro=motivo, parou=parou)
         registrar_evento(pasta, "erro", motivo)
     return estado
@@ -261,18 +284,46 @@ def em_curso(base: Path | None = None) -> Path | None:
 # ── Disparo do executor ──────────────────────────────────────────────────────
 
 
-def novo_id() -> str:
-    return datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
+FORMATO_ID = "%Y%m%d-%H%M%S-%f"  # data, hora e os microssegundos com 6 algarismos: 20261226-215618-604213
+_RX_ID_COM_MICROSSEGUNDOS = re.compile(r"^\d{8}-\d{6}-\d{6}$")
+
+
+def novo_id(base: Path | None = None, agora_: datetime | None = None) -> str:
+    """O id da execução nova: a data e a hora com os microssegundos, sempre maior que o último id do
+    mesmo formato na pasta das execuções (a ordem dos nomes é a ordem de criação, também dentro do
+    mesmo segundo) e nunca um que já existe: se o relógio não andou (ou voltou), avança um
+    microssegundo. Os ids antigos (o fim com 6 letras e algarismos ao acaso) seguem valendo."""
+    t = agora_ or datetime.now()
+    pasta = _execucoes(base)
+    existentes = {p.name for p in pasta.iterdir()} if pasta.is_dir() else set()
+    for nome in sorted((n for n in existentes if _RX_ID_COM_MICROSSEGUNDOS.match(n)), reverse=True):
+        try:
+            ultimo = datetime.strptime(nome, FORMATO_ID)
+        except ValueError:  # 6 algarismos que não são uma data: não é um id desta ponte
+            continue
+        if t <= ultimo:
+            t = ultimo + timedelta(microseconds=1)
+        break
+    while t.strftime(FORMATO_ID) in existentes:
+        t += timedelta(microseconds=1)
+    return t.strftime(FORMATO_ID)
 
 
 def flags_destacado() -> int:
-    """Processo que sobrevive ao fechamento do Claude Desktop: grupo novo, sem console e
-    fora do job do Desktop (CREATE_BREAKAWAY_FROM_JOB)."""
+    """Processo que sobrevive ao fechamento do Claude Desktop: grupo novo, fora do job do Desktop
+    (CREATE_BREAKAWAY_FROM_JOB) e com um console próprio escondido (CREATE_NO_WINDOW).
+
+    O console escondido é herdado por tudo o que o executor abre sem pedir console (o Python de
+    verdade que o lançador do .venv abre, o claude.exe do Agent SDK, o git, o tester): ninguém
+    ganha console novo, e nenhuma janela aparece. Sem console nenhum (DETACHED_PROCESS, como era
+    antes), cada um desses ganhava um console novo e visível, e o Windows Terminal abria uma
+    janela na frente das outras. O console é só dele: Ctrl+C de outro processo não chega, e
+    fechar quem o lançou não o fecha."""
     if sys.platform != "win32":
         return 0
     return (
         subprocess.CREATE_NEW_PROCESS_GROUP
-        | subprocess.DETACHED_PROCESS
+        | subprocess.CREATE_NO_WINDOW
         | subprocess.CREATE_BREAKAWAY_FROM_JOB
     )
 
@@ -295,7 +346,7 @@ def lancar_executor(pasta: Path) -> int:
     try:
         return subprocess.Popen(cmd, creationflags=flags_destacado(), **comum).pid
     except OSError:
-        # o job do Desktop pode não permitir sair dele: sem o BREAKAWAY, segue destacado
+        # o job do Desktop pode não permitir sair dele: sem o BREAKAWAY, segue com o console escondido
         flags = flags_destacado() & ~subprocess.CREATE_BREAKAWAY_FROM_JOB
         return subprocess.Popen(cmd, creationflags=flags, **comum).pid
 
@@ -426,6 +477,17 @@ def _abrir(r: dict, janela: bool, abridor) -> dict:
     return r
 
 
+def autonomia() -> tuple[bool, str | None]:
+    """A autonomia do chat em vigor (campo autonomia do bridge.yaml que o servidor leu ao subir), lida do
+    disco a cada chamada: mudar o valor vale na consulta seguinte, sem reiniciar o Claude Desktop.
+    (ligada, aviso): ausente vale false sem aviso; inválido vale false com o aviso. Nunca levanta."""
+    try:
+        arquivo = config().arquivo
+    except ErroPonte as e:
+        return False, f"{configuracao.CAMPO_AUTONOMIA} vale false: {e}"
+    return configuracao.autonomia(arquivo)
+
+
 def entregar(
     mensagem: str,
     *,
@@ -464,7 +526,7 @@ def entregar(
         )
     etapa_lote = etapa_e_lote_do_pedido()  # a janela mostra a etapa e o lote desta execução
     base.mkdir(parents=True, exist_ok=True)
-    pasta = base / novo_id()
+    pasta = base / novo_id(base)
     pasta.mkdir()
     gravar_json(
         pasta / "pedido.json",
@@ -570,7 +632,10 @@ def parar(
     base = _execucoes(base)
     pasta = em_curso(base)
     if pasta is None:
-        raise ErroPonte("Não há execução em curso para parar.")
+        no_intervalo = _fila().decidindo(base)
+        if no_intervalo is None:
+            raise ErroPonte("Não há execução em curso para parar.")
+        return _parar_no_intervalo(no_intervalo, base, raiz, espera_s)
     (pasta / "parar").write_text(agora(), encoding="utf-8")
     registrar_evento(pasta, "parar", "interrupção pedida pela ação parar")
     limite = time.monotonic() + espera_s
@@ -600,6 +665,51 @@ def parar(
         "ultimo_feito": itens["ultimo_feito"],
         "primeiro_pendente": itens["primeiro_pendente"],
         "trava_livre": em_curso(base) is None,
+    }
+
+
+def _fila():
+    """tools-bridge/ponte/fila.py, importado no uso (a fila importa a ponte)."""
+    import fila
+
+    return fila
+
+
+def _parar_no_intervalo(pasta: Path, base: Path, raiz: Path | None, espera_s: float) -> dict:
+    """O Parar com a fila decidindo ou passando de um lote para o outro: o pedido fica na pasta da execução que
+    terminou, e a fila o confere antes de cada passo e logo antes de começar o lote. Espera o executor sair (sem
+    encerrá-lo: a passagem grava cada passo); se o lote seguinte já começou, o pedido vai para ele."""
+    f = _fila()
+    hora, _ = gravar_pedido(pasta, ARQUIVO_PARAR)
+    registrar_evento(pasta, "parar", "interrupção pedida pela ação parar com a fila decidindo: vale para a fila", origem="operador")
+    limite = time.monotonic() + espera_s
+    while time.monotonic() < limite and processo_vivo(ler_json(pasta / "estado.json").get("pid")):
+        time.sleep(0.2)
+    nova = f.repassar_se_seguiu(pasta)
+    if nova is not None:  # o lote seguinte já começou: o pedido vale para ele
+        try:
+            r = parar(base=base, raiz=raiz, espera_s=espera_s)
+        except ErroPonte:  # parou sozinho com o pedido repassado
+            est = ler_json(nova / "estado.json")
+            itens = itens_marcados(raiz)
+            r = {"id": nova.name, "estado": est.get("estado"), "sessao": est.get("sessao"),
+                 "hora_parada": est.get("parado_em") or est.get("fim") or hora, "ultimo_feito": itens["ultimo_feito"],
+                 "primeiro_pendente": itens["primeiro_pendente"], "trava_livre": em_curso(base) is None}  # fmt: skip
+        r["fila"] = {"pedido_em": pasta.name, "situacao": "o lote seguinte da fila já tinha começado: o pedido foi para ele"}
+        return r
+    est = ler_json(pasta / "estado.json")
+    dec = est.get("fila") if isinstance(est.get("fila"), dict) else {}
+    itens = itens_marcados(raiz)
+    return {
+        "id": pasta.name,
+        "estado": est.get("estado"),
+        "sessao": est.get("sessao"),
+        "hora_parada": hora,
+        "ultimo_feito": itens["ultimo_feito"],
+        "primeiro_pendente": itens["primeiro_pendente"],
+        "trava_livre": em_curso(base) is None,
+        "fila": {"situacao": dec.get("situacao") or "decidindo", "motivo": dec.get("motivo"),
+                 "nota": "o lote já tinha terminado; o pedido vale para a fila, que para antes do próximo passo"},
     }
 
 
@@ -644,14 +754,31 @@ def gravar_pedido(pasta: Path, arquivo: str) -> tuple[str | None, bool]:
 
 
 def _pedir_parada(execucao: str, arquivo: str, texto: str, modo: str, base: Path | None) -> dict:
+    """Com a execução rodando, o pedido vai para ela. No intervalo da fila (a execução já terminou e a fila decide
+    ou passa), o pedido fica nela e a fila para antes do próximo passo; se o lote seguinte da fila já começou, o
+    pedido vai para ele. Fora disso, ErroPonte, sem gravar nada."""
     pasta = _pasta_da_execucao(execucao, base)
+    nota = None
+    no_intervalo = False
     if not rodando_agora(pasta):
-        raise ErroPonte(f"A execução {execucao} não está rodando: não há o que parar.")
+        f = _fila()
+        nova = f.lote_seguinte(base, pasta.name)
+        if nova is not None and rodando_agora(nova):
+            pasta, nota = nova, f"o lote seguinte da fila ({nova.name}) já começou: o pedido foi para ele"
+        elif f.decidindo(base) == pasta:
+            no_intervalo = True
+            nota = "o lote já terminou e a fila está decidindo: ela para antes do próximo passo"
+        else:
+            raise ErroPonte(f"A execução {execucao} não está rodando: não há o que parar.")
     hora, criado = gravar_pedido(pasta, arquivo)
-    if not criado:
-        return {"id": pasta.name, "modo": modo, "pedido_em": hora, "repetido": True}
-    registrar_evento(pasta, "parar", texto, modo=modo, origem="operador")
-    return {"id": pasta.name, "modo": modo, "pedido_em": hora, "repetido": False}
+    if no_intervalo:
+        _fila().repassar_se_seguiu(pasta)  # o lote seguinte começou entre a conferência e o pedido
+    r = {"id": pasta.name, "modo": modo, "pedido_em": hora, "repetido": not criado}
+    if nota:
+        r["fila"] = nota
+    if criado:
+        registrar_evento(pasta, "parar", texto + (f" ({nota})" if nota else ""), modo=modo, origem="operador")
+    return r
 
 
 def pedir_parada_no_item(execucao: str, *, base: Path | None = None) -> dict:
@@ -764,6 +891,51 @@ def itens_marcados(raiz: Path | None = None) -> dict:
     }
 
 
+PASTA_REVISOES = "revisoes"  # bridge-notes\revisoes\<id da execução>.json, gravado pelo chat
+
+
+# Tokens e modelo da execução, no andamento: só o que tem fonte; sem fonte, null com o motivo (nunca estimado).
+TOKENS_SO_NO_FIM = "rodando: o Agent SDK só manda os tokens no resultado final, e o contador soma só o custo"
+TOKENS_SEM_USAGE = "o resultado final do Agent SDK veio sem os tokens (usage)"
+TOKENS_DE_ANTES = "execução antiga: o estado.json dela não guarda os tokens"
+TOKENS_SEM_RESULTADO = 'a execução acabou em "{estado}" sem o resultado final do Agent SDK, que traz os tokens'
+MODELO_AINDA_NAO = "rodando: a sessão ainda não mandou o evento inicio, que traz o modelo"
+MODELO_SEM = "o estado.json não tem o modelo (execução antiga, ou a sessão não o mandou no evento inicio)"
+
+
+def tokens_e_modelo(est: dict) -> dict:
+    """Tokens e modelo do estado.json: os tokens são gravados pelo executor no fim (resultado do SDK);
+    o modelo, no começo (evento inicio da sessão). O que falta sai null, com o motivo."""
+    rodando = est.get("estado") == RODANDO
+    tokens = est.get("tokens") if isinstance(est.get("tokens"), dict) else None
+    if tokens is not None:
+        motivo_tokens = None
+    elif rodando:
+        motivo_tokens = TOKENS_SO_NO_FIM
+    elif "tokens" in est:
+        motivo_tokens = TOKENS_SEM_USAGE
+    elif est.get("custo_usd") is not None or est.get("turnos") is not None:
+        motivo_tokens = TOKENS_DE_ANTES
+    else:
+        motivo_tokens = TOKENS_SEM_RESULTADO.format(estado=est.get("estado") or "?")
+    modelo = est.get("modelo") if isinstance(est.get("modelo"), str) and est.get("modelo") else None
+    motivo_modelo = None if modelo else (MODELO_AINDA_NAO if rodando else MODELO_SEM)
+    return {"tokens": tokens, "tokens_motivo": motivo_tokens, "modelo": modelo, "modelo_motivo": motivo_modelo}
+
+
+def revisor_do_estado(est: dict) -> dict | None:
+    """O revisor da execução para o andamento: a situação, a frase de resumo, o motivo do não revisou, o custo
+    dele (à parte do custo do lote) e o caminho do parecer.json. Sem o campo (revisor desligado ou execução
+    de antes dele): None. O parecer é apoio: a revisão do chat continua sendo a que vale."""
+    r = est.get("revisor")
+    if not isinstance(r, dict):
+        return None
+    if not r.get("ligado"):
+        return {"ligado": False}
+    return {"ligado": True, **{c: r.get(c) for c in ("situacao", "resumo", "motivo", "parecer", "custo_usd", "custo_contador_usd",
+                                                     "inicio", "fim")}}  # fmt: skip
+
+
 def resumo_andamento(base: Path | None = None, raiz: Path | None = None) -> dict:
     base = _execucoes(base)
     ultima = ultima_execucao(base)
@@ -771,6 +943,7 @@ def resumo_andamento(base: Path | None = None, raiz: Path | None = None) -> dict
     if ultima is None:
         resp["execucao"] = None
         resp["aviso"] = "Nenhuma execução da ponte registrada ainda."
+        resp["fila"] = fila_do_andamento(None, {})
         return resp
     est = conferir_estado(ultima, raiz)
     pedido = ler_json(ultima / "pedido.json")
@@ -788,11 +961,28 @@ def resumo_andamento(base: Path | None = None, raiz: Path | None = None) -> dict
         "liberar": pedido.get("liberar") or [],
         "parado_em": est.get("parado_em"),
         "parou": est.get("parou"),
+        "vazia": est.get("vazia") is True,  # voltou vazia: zero turnos, nada feito (estado.json antigo: False)
+        **tokens_e_modelo(est),
+        # onde o chat grava (e o observa e o doctor leem) o resultado da revisão desta execução
+        "arquivo_revisao": str(_notas(raiz) / PASTA_REVISOES / f"{ultima.name}.json"),
+        "revisao_gravada": (_notas(raiz) / PASTA_REVISOES / f"{ultima.name}.json").is_file(),
+        "revisor": revisor_do_estado(est),
     }
     if est.get("parou"):
         resp["PAROU"] = est.get("erro")
+    resp["fila"] = fila_do_andamento(ultima, est)
     resp["ultimos_eventos"] = ler_eventos(ultima)
     return resp
+
+
+def fila_do_andamento(pasta: Path | None, est: dict) -> dict | None:
+    """A fila de bilhetes (fila.para_o_andamento): None sem bilhete esperando e sem fila nesta execução."""
+    try:
+        import fila
+
+        return fila.para_o_andamento(pasta, est)
+    except Exception as e:  # noqa: BLE001 (o andamento nunca cai pela fila)
+        return {"situacao": "parou", "motivo": f"a fila não se lê: {type(e).__name__}: {e}"}
 
 
 # ── Placar (bridge-notes/placares; gravado pelo executor ao fim de cada execução) ──

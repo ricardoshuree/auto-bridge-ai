@@ -267,6 +267,11 @@ def test_ambiente_do_claude_code():
         (0.5, 1.5, None, True, {"diferenca_usd": None, "motivo": "continuação sem o custo da execução de origem"}),
         (0.5, None, None, False, {"diferenca_usd": None, "motivo": "o Agent SDK não trouxe o custo final"}),
         (None, 1.5, None, False, {"diferenca_usd": None, "motivo": "o contador não recebeu nenhum evento"}),
+        # execução vazia numa continuação: o SDK devolve 0; nunca o próprio negativo (0 − 0,337)
+        (0.019999, 0.0, 0.3374772, True, {"custo_sdk_proprio_usd": None, "diferenca_usd": None,
+                                          "motivo": contador.VAZIA_SEM_PROPRIO, "contador_usd": 0.019999}),
+        # a continuação seguinte desconta o 0 do SDK da vazia
+        (0.173998, 0.1739982, 0.0, True, {"custo_sdk_proprio_usd": 0.173998, "diferenca_usd": 0.0}),
     ],
 )
 def test_comparar_com_o_custo_final(contador_usd, sdk, origem, continuacao, esperado):
@@ -467,3 +472,14 @@ def test_custo_no_commit_falha_do_contador_nunca_levanta():
     assert executor.custo_no_commit(Quebra()) == (None, "contador sem resposta: RuntimeError: travado")
     assert executor.custo_no_commit(SemNumero()) == (None, "contador sem número")
     assert executor.custo_no_commit(None) == (None, executor.SEM_CONTADOR_NO_COMMIT)
+
+
+@pytest.mark.parametrize(("cont", "sdk", "origem", "cont_"), [(0.0769999, 0.077, None, False), (-0.0, 0.0, None, False),
+                                                              (0.5, 1.5, 1.0000000001, True)])  # fmt: skip
+def test_comparar_nunca_devolve_menos_zero(cont, sdk, origem, cont_):
+    """Diferença que arredonda a zero sai 0.0, nunca -0.0 (o placar e a tela mostravam "-0.0")."""
+    import math
+
+    r = contador.comparar(cont, sdk, origem, cont_)
+    assert r["diferenca_usd"] == 0 and math.copysign(1, r["diferenca_usd"]) == 1
+    assert json.dumps(r["diferenca_usd"]) == "0.0" and math.copysign(1, r["custo_sdk_proprio_usd"]) == 1

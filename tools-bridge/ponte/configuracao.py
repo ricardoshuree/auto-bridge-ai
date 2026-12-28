@@ -20,7 +20,12 @@ O bridge.yaml fica na raiz do auto-bridge (a pasta acima de tools-bridge\). Dele
     nunca fora dela) e kanban.etapas (etapa do método → nome da coluna; ausente: as colunas do método,
     A fazer, Especificar, Em execução, Em teste e Entregue). achar_quadro procura o quadro que o projeto
     já tem (backlog.config.yml com backlog_directory, backlog\config.yml, .backlog\config.yml) e
-    casar_etapas liga as etapas às colunas de nome igual; os dois só leem.
+    casar_etapas liga as etapas às colunas de nome igual; os dois só leem;
+  - a autonomia do chat (autonomia, no primeiro nível; true de fábrica no templates\bridge.yaml):
+    true, a revisão do chat vale como o "Entregue" do dono e o chat entrega o próximo lote da fila que o
+    dono aprovou; false, o chat só confere e conta. Ausente (cópia instalada antes do campo) vale false,
+    sem aviso; outro valor vale false, com o campo, o valor e o motivo no aviso (autonomia_do_projeto).
+    autonomia() lê do disco a cada chamada e nunca levanta: nunca derruba a ponte nem a entrega.
 
 Sem escolha do operador, nada para sozinho: a parada automática só existe quando ligada. O campo custo.freio_lote_usd foi
 aposentado: ele não entra na Configuracao e não derruba o carregamento, seja qual for o valor. Com valor
@@ -52,6 +57,7 @@ OBRIGATORIOS = ("projeto.nome", "projeto.pasta", "mcp.servidor", "mcp.prefixo_to
 
 CAMPO_APOSENTADO = "freio_lote_usd"  # custo.freio_lote_usd: aposentado, sem efeito
 CAMPO_PARADA = "parada_lote_usd"  # custo.parada_lote_usd: a parada automática, opcional
+CAMPO_AUTONOMIA = "autonomia"  # autonomia, no primeiro nível: a revisão do chat vale como o Entregue
 
 _RX_SERVIDOR = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 _RX_PREFIXO = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
@@ -186,6 +192,58 @@ def parada_do_lote(dados: dict, arquivo: Path) -> float | None:
     if custo is None or CAMPO_PARADA not in custo:
         return None
     return _limite(custo, CAMPO_PARADA, arquivo, "lote sem parada automática")
+
+
+# ── A autonomia do chat ─────────────────────────────────────────────────────
+
+
+def motivo_autonomia_invalida(valor) -> str | None:
+    """A regra do campo autonomia: true ou false valem (o YAML aceita True e TRUE); o resto devolve o
+    motivo. Campo ausente é decidido por quem chama (vale false, sem aviso)."""
+    if isinstance(valor, bool):
+        return None
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return "está vazio"
+    if isinstance(valor, str):
+        return "é um texto, não true nem false"
+    if isinstance(valor, int | float):
+        return "é um número, não true nem false"
+    return "não é true nem false"
+
+
+def _aviso_autonomia(arquivo, valor, motivo: str) -> str:
+    onde = f"{ARQUIVO} ({arquivo})" if arquivo else ARQUIVO
+    return (
+        f"{CAMPO_AUTONOMIA} inválido no {onde}: {valor!r} ({motivo}). Vale false até corrigir: escreva "
+        f"{CAMPO_AUTONOMIA}: true (a revisão do chat vale como o Entregue do dono e o chat entrega o próximo "
+        f"lote da fila aprovada) ou {CAMPO_AUTONOMIA}: false (o chat só confere e conta), no primeiro nível do "
+        f"{ARQUIVO}."
+    )
+
+
+def autonomia_do_projeto(dados: dict, arquivo: Path | None = None) -> tuple[bool, str | None]:
+    """O campo autonomia (primeiro nível): ausente → (False, None), a cópia instalada antes dele;
+    true ou false → (o valor, None); outro valor → (False, o aviso com o campo, o valor e o motivo).
+    Nunca levanta."""
+    if not isinstance(dados, dict) or CAMPO_AUTONOMIA not in dados:
+        return False, None
+    valor = dados[CAMPO_AUTONOMIA]
+    motivo = motivo_autonomia_invalida(valor)
+    if motivo is not None:
+        return False, _aviso_autonomia(arquivo, valor, motivo)
+    return valor, None
+
+
+def autonomia(arquivo: Path | None = None) -> tuple[bool, str | None]:
+    """A autonomia em vigor, lida do disco a cada chamada (mudar o bridge.yaml vale na consulta seguinte,
+    sem reiniciar o Claude Desktop). bridge.yaml que não se lê → (False, o aviso com o motivo). Nunca
+    levanta: a autonomia nunca derruba a ponte nem a entrega."""
+    arquivo = Path(arquivo or arquivo_padrao())
+    try:
+        dados = ler_dados(arquivo)
+    except ErroConfiguracao as e:
+        return False, f"{CAMPO_AUTONOMIA} vale false: o {ARQUIVO} não se lê agora ({str(e).rstrip('.')})."
+    return autonomia_do_projeto(dados, arquivo)
 
 
 def dinheiro(valor: float) -> str:

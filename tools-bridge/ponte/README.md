@@ -40,7 +40,7 @@ Os nomes abaixo usam `<p>` para o `mcp.prefixo_tools` do projeto.
 | Ação | O que faz |
 |---|---|
 | `<p>entregar(mensagem, liberar, janela)` | Entrega o pedido (ex.: "Leia o último bilhete no fim de bridge-notes/ponte.md e execute o lote 3.") e devolve na hora o id da execução. Recusa se já houver uma rodando. Antes de criar a execução, confere o `bridge.yaml` que está no disco: se ele não carrega ou a parada automática (`custo.parada_lote_usd`) é inválida, recusa com o campo, o valor, o motivo e o que fazer, sem criar nada; aviso de custo (`custo.teto_lote_usd`) inválido não recusa e volta em `avisos_configuracao`. Confere o último bilhete do chat contra o molde e devolve os achados em `avisos_molde` (só avisa, nunca bloqueia). O campo `proximo` diz ao chat o que fazer em seguida (seção 2.1). |
-| `<p>andamento()` | Estado da última execução, início, fim, custo, últimos eventos e os itens do lote no `andamento.md`. Acusa **PAROU** quando o processo morreu com o estado "rodando". O campo `proximo` muda com o estado (seção 2.1). |
+| `<p>andamento()` | Estado da última execução, início, fim, custo, últimos eventos e os itens do lote no `andamento.md`. Acusa **PAROU** quando o processo morreu com o estado "rodando" (e grava no estado; no processo que o doctor sobe, só conta). Com `vazia: true`, a execução voltou vazia: zero turnos, sem erro e sem bilhete novo, nada feito. `tokens` e `modelo` vêm do `estado.json`: o modelo desde o começo da sessão; os tokens só no fim (o Agent SDK só os manda no resultado final). Sem fonte, `null` com o motivo em `tokens_motivo` e `modelo_motivo`; nunca estimados. `arquivo_revisao` é o caminho onde o chat grava o resultado da revisão desta execução (`bridge-notes\revisoes\<id>.json`), e `revisao_gravada` diz se ele já existe. O campo `proximo` muda com o estado (seção 2.1). |
 | `<p>bilhete()` | O último bilhete Claude Code → Claude do chat do `bridge-notes\ponte.md`, inteiro. |
 | `<p>responder(mensagem, liberar, janela)` | Continua a mesma sessão do Claude Code (quando o lote parou esperando o dono). Recusa se a execução ainda estiver rodando. O `proximo` é o mesmo do `<p>entregar`. |
 | `<p>parar()` | Interrompe a execução em curso. Devolve a hora da parada, o último item feito e o primeiro sem `[x]` do andamento, e se a trava ficou livre. A sessão continua disponível para o `<p>responder`. |
@@ -73,22 +73,33 @@ resultado; na volta, `<p>andamento`; terminado, `<p>bilhete`, confira e responda
 chat não entrega outro lote, não junta branch e não publica, mesmo com um sim dado antes (o que depende do dono fica
 preparado, à espera da resposta dele); sem ferramenta de agendar, diga isso e peça ao dono para escrever
 "terminou" quando o observa mostrar o fim. O texto nunca cita o nome de uma ferramenta de agendar: ele muda com a
-versão do Claude Desktop.
+versão do Claude Desktop. Esse é o texto com a autonomia desligada (abaixo).
 
-O `proximo` do `<p>andamento`, conforme o estado:
+**A autonomia do chat.** `<p>entregar`, `<p>responder` e `<p>andamento` devolvem `autonomia` (true ou false): o campo
+`autonomia` do `bridge.yaml`, lido do disco a cada chamada (mudar o valor vale na consulta seguinte, sem reiniciar o
+Claude Desktop). Ausente vale false; outro valor vale false, com o aviso em `avisos_configuracao` (entregar e
+responder) e em `aviso_autonomia` (andamento). Com false, o `proximo` é o de sempre. Com true, a mensagem agendada pede
+conferir, revisar e, passando em todos os critérios, seguir a fila: terminado, revisar pelos critérios do
+`trabalho.md` §9, gravar a revisão, levar o card a Entregue e entregar o próximo lote da fila aprovada pelo dono, com a
+junção no item 1, contando ao dono o que aprovou; falhando um, ou sem próximo lote, parar e contar. Com os dois
+valores, nunca: publicar no GitHub público, reiniciar programa, aprovar pedido de permissão, contornar passo barrado,
+seguir lote parado, com erro, vazio ou esperando.
+
+O `proximo` do `<p>andamento`, conforme o estado (com true, só rodando e terminado mudam):
 
 | Estado | `proximo` |
 |---|---|
-| rodando | uma linha ao dono e outra volta agendada, para daqui a 10 minutos, com a hora |
-| terminado | ler o bilhete com `<p>bilhete`, conferir os arquivos e o git e responder sem esperar a pergunta; voltar não é aprovar: nada de outro lote, junção ou publicação |
+| rodando | uma linha ao dono e outra volta agendada, para daqui a 10 minutos, com a hora (com true, a mensagem agendada pede conferir, revisar e seguir a fila) |
+| terminado | ler o bilhete com `<p>bilhete`, conferir os arquivos e o git e responder sem esperar a pergunta; voltar não é aprovar: nada de outro lote, junção ou publicação (com true: revisar pelos critérios e, passando em todos, seguir a fila aprovada) |
 | esperando resposta | ler o bilhete parcial, explicar o que ele pede e dizer o que o dono decide; a resposta vai com `<p>responder` |
+| esperando, com `vazia` | contar ao dono que a execução voltou vazia e nada foi feito (não é uma pergunta do Claude Code); reenviar a mesma mensagem com `<p>responder` só com o sim do dono; a volta agendada nunca reenvia sozinha |
 | parado | explicar onde parou e dizer o que o dono decide |
 | PAROU | explicar o último evento e o primeiro item sem `[x]` e dizer o que o dono decide |
 | erro | explicar o motivo e dizer o que o dono decide |
 | sem execução | nada a acompanhar |
 
-As instruções do servidor e a descrição do `<p>entregar` dizem o mesmo em uma frase, com "a volta só confere e conta
-o resultado".
+As instruções do servidor e a descrição do `<p>entregar` dizem o mesmo em uma frase: o que a volta faz depende do
+campo `autonomia` (false, só confere e conta o resultado; true, revisa e segue a fila aprovada).
 
 ## 3. Instalar e desfazer
 
@@ -130,13 +141,16 @@ existe, ele chama o **`diagnostico.py`** (esta pasta), que faz as conferências 
 e os limites de custo valem (a mesma regra que a entrega usa para recusar: limite inválido sai em ❌ com o campo,
 o valor e o motivo), o quadro do Backlog.md, as instruções sem `{{ }}` sobrando, as linhas do método no
 `CLAUDE.md` e no `.gitignore` do projeto, o registro no Claude Desktop sem colisão de nome nem de prefixo, a porta
-do observa, o CRLF e as checagens. Cada linha sai com ✅, ⚠️ ou ❌; em cada ⚠️ ou ❌, a linha de baixo diz o que
+do observa, as revisões do chat em `bridge-notes\revisoes\` (a mesma regra da página: arquivo com defeito
+sai em ⚠️, com o arquivo e o motivo), o CRLF e as checagens. Cada linha sai com ✅, ⚠️ ou ❌; em cada ⚠️ ou ❌, a linha de baixo diz o que
 fazer. O botão **Conferir instalação**, na aba Configurações do observa, roda o mesmo doctor.
 
 **A prova pelo stdio:** o diagnóstico sobe o `servidor.py` desta cópia como o Claude Desktop faria (com o Python do
 `.venv` e o `bridge.yaml` da raiz), lista as ferramentas, confere as sete com o prefixo do `bridge.yaml`, chama só a
-do andamento e encerra o processo, com limite de 20 s. Sai ✅ com o número de ferramentas, ou ❌ com o motivo (não
-subiu, não respondeu no limite, prefixo trocado, andamento com erro). Nunca entrega, para nem grava nada.
+do andamento e encerra o processo, com limite de 60 s. Sai ✅ com o número de ferramentas, ou ❌ com o motivo (não
+subiu, não respondeu no limite, prefixo trocado, andamento com erro). Nunca entrega, para nem grava nada: o processo
+sobe com `PONTE_SO_LEITURA=1`, e o andamento conta o **PAROU** de uma execução com o processo morto sem gravá-lo na
+execução (no chat, o andamento segue gravando).
 
 **Quando usar:** depois de instalar ou de mudar o `bridge.yaml`; antes de entregar o primeiro lote numa máquina; e
 quando a ponte não aparece no chat ou uma entrega é recusada pela configuração. Na raiz do auto-bridge:
@@ -152,7 +166,12 @@ Saída 0 sem ❌; 1 com algum ❌. O `diagnostico.py` também roda sozinho:
 
 ## 4. Acompanhar ao vivo
 
-A tela padrão é a página **Ao vivo** do observa (`.\start.ps1`, campo `pagina` acima). Com `janela=True`, a cada
+A tela padrão é a página **Ao vivo** do observa (`.\start.ps1`, campo `pagina` acima). A aba **Terminal** do observa
+mostra o lote como conversa corrida do Desenvolvedor ou do Revisor: o pedido, as falas inteiras (o executor grava a
+fala inteira, com um teto de 20 mil caracteres, ao lado do resumo de 300 que o resto usa) e cada ação com o resumo do
+resultado. Ela não mostra conteúdo de arquivo nem a saída inteira dos comandos, só o resumo que o `eventos.jsonl` já
+guarda; o status da ponte segue devolvendo o resumo. Só lê: a rota `GET /api/terminal` só aceita GET, com as mesmas
+guardas das outras rotas do observa, também com `--rede`, e a página só pede o que ainda não tem. Com `janela=True`, a cada
 entrega e resposta abre também a janela **Ponte ao vivo · Fase N · Lote M** (ou **Onda N · Lote M**) com a
 execução certa. A etapa e o lote vêm da linha `Fase: N · Lote: M` (ou `Onda: N · Lote: M`) logo abaixo do cabeçalho
 do último bilhete do chat no `bridge-notes\ponte.md`, lida na entrega e gravada no `pedido.json` (sem a linha:
@@ -172,7 +191,7 @@ do último bilhete do chat no `bridge-notes\ponte.md`, lida na entrega e gravada
 
 | Linha | O quê |
 |---|---|
-| Início | etapa, lote e sessão do Claude Code, em laranja (#D97757; sem cor de 24 bits no console: amarelo-escuro) |
+| Início | etapa, lote, sessão e modelo do Claude Code, em laranja (#D97757; sem cor de 24 bits no console: amarelo-escuro) |
 | Claude | o que o Claude Code escreveu |
 | Leitura | arquivo lido |
 | Edição | arquivo editado, com linhas acrescentadas e tiradas (+N -M) |
@@ -183,7 +202,9 @@ do último bilhete do chat no `bridge-notes\ponte.md`, lida na entrega e gravada
 | ... | batimento: a cada 2 min sem evento novo, confere se o processo está vivo |
 | PAROU | o processo não existe mais com o estado "rodando": último evento e primeiro item sem `[x]` |
 
-No fim: "terminou (custo, duração)" e a janela espera uma tecla. **Fechar a janela não para nada**: o executor segue
+A linha Início traz o modelo da sessão. Rodando, o batimento lembra que os tokens só chegam no fim. No fim:
+"terminou (custo, duração)", com o modelo e os tokens do `estado.json`, e a janela espera uma tecla. Sem fonte, "—" com
+o motivo entre parênteses. **Fechar a janela não para nada**: o executor segue
 sozinho. Nada de segredo vai para o log (chaves, senhas e tokens viram `***`).
 
 Reabrir a qualquer hora, na raiz do auto-bridge (execução mais recente, ou uma em particular com `-Id`):
@@ -213,7 +234,7 @@ Cada execução tem a sua pasta em `bridge-notes\execucoes\<id>\` (o id começa 
 | Arquivo | Conteúdo |
 |---|---|
 | `pedido.json` | a mensagem, a sessão a continuar, a execução de origem, o que foi liberado, a etapa e o lote |
-| `estado.json` | estado, início, fim, pid, sessão, custo, turnos, erro, hora da parada e o PAROU |
+| `estado.json` | estado, início, fim, pid, sessão, custo, turnos, erro, hora da parada, o PAROU e `vazia` (a execução voltou com zero turnos: nada foi feito) |
 | `eventos.jsonl` | os eventos resumidos, um por linha (o que a janela mostra) |
 | `saida.md` | o texto final da execução |
 | `stderr.log` | a saída de erro do Claude Code |

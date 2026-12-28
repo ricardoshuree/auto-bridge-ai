@@ -209,6 +209,27 @@ def test_backup_que_falha_nao_grava(tmp_path):
     assert arq.read_bytes() == MODELO
 
 
+def test_backup_com_o_relogio_parado_ganha_um_numero_e_o_anterior_fica(tmp_path, monkeypatch):
+    """O relógio repete o carimbo (parado aqui): o segundo backup ganha um número, sem perder nem trocar o primeiro."""
+    import datetime as dt
+
+    class Parado(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 27, 6, 30, 0, 123456)
+
+    monkeypatch.setattr(ajustes, "datetime", Parado)
+    arq = _yaml_temp(tmp_path)
+    primeiro = ajustes.gravar(arq, _pedido(arq, 9))["backup"]
+    depois_do_primeiro = arq.read_bytes()
+    segundo = ajustes.gravar(arq, _pedido(arq, 10))["backup"]
+    terceiro = ajustes.gravar(arq, _pedido(arq, 11))["backup"]
+    assert primeiro.endswith(".20261227-063000-123456"), primeiro
+    assert segundo == primeiro + "-2" and terceiro == primeiro + "-3", (primeiro, segundo, terceiro)
+    assert Path(primeiro).read_bytes() == MODELO and Path(segundo).read_bytes() == depois_do_primeiro
+    assert len(list((arq.parent / "x_backup" / "observa").iterdir())) == 3
+
+
 def test_conferencia_cancela_se_outra_linha_mudar(tmp_path, monkeypatch):
     arq = _yaml_temp(tmp_path)
     troca = ajustes.trocar

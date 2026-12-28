@@ -1,0 +1,290 @@
+"""O tester dentro do lote: o executor sobe o tester, o recado da falha chega pelo gancho da parada, o texto
+do começo muda com o campo e o lote só fecha com o último commit de código passando. Cliente falso (sem
+custo) que faz commits num auto-bridge temporário com git; o tester roda de verdade, como processo."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+RAIZ = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(RAIZ / "tools-bridge" / "ponte"))
+sys.path.insert(0, str(RAIZ / "tools-bridge" / "tester"))
+
+import configuracao  # noqa: E402
+import executor  # noqa: E402
+import ponte  # noqa: E402
+import tester  # noqa: E402
+
+PY = f'"{sys.executable}"'
+
+PONTE_MD = """\
+# Ponte
+
+🟪 BILHETE · Claude do chat → Claude Code
+Fase: 1 · Lote: 1
+
+1. item
+FIM DO BILHETE
+"""
+
+ANDAMENTO = """\
+# Andamento
+
+## Itens do lote atual (Fase 1 · Lote 1)
+
+- [ ] 1/2 · Primeiro
+- [ ] 2/2 · Segundo
+"""
+
+PARTE = """\
+import sys, time, pathlib
+time.sleep(float(sys.argv[2]) if len(sys.argv) > 2 else 0)
+if pathlib.Path("codigo.txt").read_text().strip() == "ruim" and sys.argv[1] == "um":
+    print("FAILED tests/test_um.py::test_soma - assert 1 == 2")
+    print("1 failed, 3 passed in 0.10s")
+    sys.exit(1)
+print("4 passed in 0.10s")
+"""
+
+
+def _git(raiz: Path, *args: str) -> str:
+    amb = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t"}  # fmt: skip
+    return subprocess.run(["git", *args], cwd=raiz, env=amb, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def _commit(raiz: Path, arquivo: str, texto: str, msg: str) -> str:
+    (raiz / arquivo).write_text(texto, encoding="utf-8")
+    _git(raiz, "add", "-A")
+    _git(raiz, "commit", "-q", "-m", msg)
+    return _git(raiz, "rev-parse", "HEAD")
+
+
+def _bridge_yaml(raiz: Path, extra: str) -> Path:
+    arq = raiz / "bridge.yaml"
+    arq.write_text('projeto:\n  nome: "t"\n  pasta: "."\nmcp:\n  servidor: "ponte-t"\n  prefixo_tools: "pt_"\n' + extra,
+                   encoding="utf-8")  # fmt: skip
+    return arq
+
+
+LIGADO = f"tester: true\nexecucao:\n  partes_testes: ['{PY} parte.py um', '{PY} parte.py dois']\n  partes_juntas: 2\n  timeout_testes_s: 60\n"
+
+
+@pytest.fixture()
+def ab(tmp_path, monkeypatch):
+    """Um auto-bridge temporário com git (pasta "."), as notas e as partes; a ponte usa esta configuração."""
+    raiz = tmp_path / "ab com espaço"
+    (raiz / "bridge-notes").mkdir(parents=True)
+    (raiz / "bridge-notes" / "ponte.md").write_text(PONTE_MD, encoding="utf-8")
+    (raiz / "bridge-notes" / "andamento.md").write_text(ANDAMENTO, encoding="utf-8")
+    (raiz / "parte.py").write_text(PARTE, encoding="utf-8")
+    (raiz / "codigo.txt").write_text("bom\n", encoding="utf-8")
+    (raiz / ".gitignore").write_text("bridge-notes/execucoes/\n", encoding="utf-8")
+    _git(raiz, "init", "-q", "-b", "main")
+    _git(raiz, "add", "-A")
+    _git(raiz, "commit", "-q", "-m", "começo")
+
+    def configurar(extra: str = LIGADO) -> Path:
+        arq = _bridge_yaml(raiz, extra)
+        _git(raiz, "add", "-A")
+        _git(raiz, "commit", "-q", "-m", "bridge.yaml")
+        monkeypatch.setenv(configuracao.VARIAVEL, str(arq))
+        monkeypatch.setattr(ponte, "_config", configuracao.carregar(arq))
+        return raiz
+
+    monkeypatch.setattr(ponte, "abrir_janela", lambda *_: None)
+    monkeypatch.setattr(ponte, "abrir_pagina", lambda *a, **k: "http://127.0.0.1:1/ (teste)")
+    monkeypatch.setattr(executor, "abrir_contador", lambda pasta: None)
+    monkeypatch.setattr(executor, "INTERVALO_TESTER_S", 0.2)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    return configurar
+
+
+class Desenvolvedor(executor.ClienteFalso):
+    """Roteiro: ("commit", arquivo, texto, msg); ("ferramenta",) chama o gancho como o SDK; ("recado", trecho)
+    chama o gancho até um recado com o trecho (até 60 s); ("veredicto",) espera o tester dar o veredicto do
+    HEAD; ("item", k); ("bilhete",) grava a volta; ("agora",) pede a parada já e espera a interrupção."""
+
+    roteiro: list = []
+    recados: list = []
+    pedidos: list = []
+
+    async def query(self, texto):
+        self.pedido = texto
+        type(self).pedidos.append(texto)
+
+    async def _gancho(self) -> str:
+        entrada = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {}, "tool_use_id": "t", "session_id": "s"}
+        r = await self.opcoes["hooks"]["PostToolUse"][0](entrada, "t", {"signal": None})
+        texto = (r or {}).get("hookSpecificOutput", {}).get("additionalContext") or ""
+        if texto:
+            type(self).recados.append(texto)
+        return texto
+
+    async def receive_response(self):
+        sessao = self.opcoes.get("resume") or "sessao-falsa"
+        yield executor.SystemMessage({"session_id": sessao, "model": "modelo-falso", "tools": [], "mcp_servers": []})
+        cfg = ponte.config()
+        raiz = cfg.raiz_auto_bridge
+        pasta = ponte.ultima_execucao()
+        for passo in self.roteiro:
+            if passo[0] == "commit":
+                _commit(raiz, *passo[1:])
+            elif passo[0] == "ferramenta":
+                await self._gancho()
+            elif passo[0] == "recado":
+                fim = time.monotonic() + 60
+                while time.monotonic() < fim and passo[1] not in await self._gancho():
+                    await asyncio.sleep(0.2)
+            elif passo[0] == "veredicto":
+                h = _git(raiz, "rev-parse", "HEAD")
+                fim = time.monotonic() + 60
+                while time.monotonic() < fim:
+                    est = tester.ler_json(pasta / "tester.json")
+                    if any(c["commit"] == h and c.get("veredicto") for c in est.get("commits", [])):
+                        break
+                    await asyncio.sleep(0.2)
+            elif passo[0] == "item":
+                arq = raiz / "bridge-notes" / "andamento.md"
+                arq.write_text(arq.read_text(encoding="utf-8").replace(f"- [ ] {passo[1]}/2", f"- [x] {passo[1]}/2"), encoding="utf-8")
+            elif passo[0] == "bilhete":
+                with cfg.ponte_md.open("a", encoding="utf-8") as f:
+                    f.write(f"\n---\n\n{ponte.CABECALHO_VOLTA}\nFase: 1 · Lote: 1\n\nfeito\n")
+            elif passo[0] == "agora":
+                ponte.pedir_parada_agora(pasta.name)
+                fim = asyncio.get_running_loop().time() + 20
+                while not self.interrompido and asyncio.get_running_loop().time() < fim:
+                    await asyncio.sleep(0.05)
+                if self.interrompido:
+                    return
+        yield executor.ResultMessage("fim do turno", sessao)
+
+
+def _lote(roteiro: list, resume: bool = False) -> tuple[dict, Path]:
+    class Cliente(Desenvolvedor):
+        pass
+
+    Cliente.roteiro, Cliente.recados, Cliente.pedidos = roteiro, [], []
+    r = ponte.entregar("execute o lote", lancador=lambda p: os.getpid())
+    pasta = ponte.config().execucoes / r["id"]
+    if resume:
+        pedido = ponte.ler_json(pasta / "pedido.json")
+        ponte.gravar_json(pasta / "pedido.json", {**pedido, "resume": "sessao-antiga"})
+    est = asyncio.run(executor.executar(pasta, Cliente))
+    _lote.cliente = Cliente
+    return est, pasta
+
+
+def _sem_copias(raiz: Path) -> bool:
+    return tester.copias_registradas(raiz) == []
+
+
+def test_passa_e_o_lote_fecha_terminado(ab):
+    raiz = ab()
+    est, pasta = _lote([("commit", "codigo.txt", "bom \n", "Fase 1 · Lote 1 · item 1/2: um"), ("item", 1), ("item", 2),
+                        ("veredicto",), ("bilhete",)])  # fmt: skip
+    assert est["estado"] == ponte.TERMINADO and est["tester_veredicto"] == "passou"
+    assert "passou no tester" in est["tester_fechamento"] and est["tester"]["ligado"] is True
+    t = tester.ler_json(pasta / "tester.json")
+    assert t["fim"] and t["encerrado_por"] == "fim do lote" and _sem_copias(raiz)
+    pedido = _lote.cliente.pedidos[0]
+    assert executor.TEXTO_TESTER_LIGADO.split("{")[0] in pedido and "tester.py --esperar" in pedido
+    assert pedido.endswith(executor.LEMBRETE_PORTUGUES)
+    tipos = [e["tipo"] for e in ponte.ler_eventos(pasta, ultimos=80)]
+    assert "tester" in tipos and "recado_tester" not in tipos
+
+
+def test_falha_avisa_uma_vez_corrige_e_fecha(ab):
+    raiz = ab()
+    est, pasta = _lote([("commit", "codigo.txt", "ruim\n", "Fase 1 · Lote 1 · item 1/2: quebra"), ("recado", "achou falha"),
+                        ("ferramenta",), ("ferramenta",),
+                        ("commit", "codigo.txt", "bom\n", "Fase 1 · Lote 1 · item 1/2: corrige"), ("item", 1), ("item", 2),
+                        ("veredicto",), ("bilhete",)])  # fmt: skip
+    recados = _lote.cliente.recados
+    assert len(recados) == 1  # uma vez por falha
+    r = recados[0]
+    assert "do item 1/2" in r and "parte 1" in r and "tests/test_um.py::test_soma" in r and "parte1.txt" in r
+    assert "Corrija antes de começar outro item" in r
+    assert est["estado"] == ponte.TERMINADO and est["tester_veredicto"] == "passou" and _sem_copias(raiz)
+
+
+def test_falha_e_nao_corrige_o_lote_espera_resposta(ab):
+    raiz = ab()
+    est, pasta = _lote([("commit", "codigo.txt", "ruim\n", "Fase 1 · Lote 1 · item 1/2: quebra"), ("recado", "achou falha"),
+                        ("item", 1), ("item", 2), ("bilhete",)])  # fmt: skip
+    assert est["estado"] == ponte.ESPERANDO and "falhou no tester" in est["motivo"] and "parte 1" in est["motivo"]
+    assert est["tester_veredicto"] == "falhou" and _sem_copias(raiz)
+
+
+def test_tester_que_nao_rodou_avisa_e_o_lote_fecha_como_antes(ab):
+    raiz = ab("tester: true\nexecucao:\n  timeout_testes_s: 60\n")  # sem comando de testes
+    est, pasta = _lote([("recado", "o tester não testou"), ("ferramenta",), ("commit", "codigo.txt", "bom \n", "Fase 1 · Lote 1 · item 1/2: um"),
+                        ("item", 1), ("item", 2), ("bilhete",)])  # fmt: skip
+    recados = _lote.cliente.recados
+    assert len(recados) == 1 and "o tester não testou" in recados[0] and "não quer dizer que passou" in recados[0]
+    assert est["estado"] == ponte.TERMINADO and "não rodou" in est["tester_fechamento"]
+    assert tester.ler_json(pasta / "tester.json")["situacao"] == tester.SEM_TESTES and _sem_copias(raiz)
+
+
+def test_parar_no_meio_encerra_o_tester_e_tira_a_copia(ab):
+    raiz = ab(f"tester: true\nexecucao:\n  partes_testes: ['{PY} parte.py um 60']\n  timeout_testes_s: 120\n")
+    est, pasta = _lote([("commit", "codigo.txt", "bom \n", "Fase 1 · Lote 1 · item 1/2: um"), ("ferramenta",), ("agora",)])
+    assert est["estado"] == ponte.PARADO
+    t = tester.ler_json(pasta / "tester.json")
+    assert t["fim"] and t["situacao"] in (tester.ENCERRADO, tester.ESPERANDO_COMMIT) and _sem_copias(raiz)
+
+
+
+def test_continuacao_comeca_pelo_commit_atual(ab):
+    raiz = ab()
+    h = _git(raiz, "rev-parse", "HEAD")
+    est, pasta = _lote([("veredicto",), ("item", 1), ("item", 2), ("bilhete",)], resume=True)
+    t = tester.ler_json(pasta / "tester.json")
+    assert t["commits"][0]["commit"] == h and est["estado"] == ponte.TERMINADO and est["tester_veredicto"] == "passou"
+
+
+def test_desligado_nada_muda(ab):
+    raiz = ab("tester: false\nexecucao:\n  comando_testes: 'x'\n")
+    est, pasta = _lote([("ferramenta",), ("commit", "codigo.txt", "ruim\n", "Fase 1 · Lote 1 · item 1/2: x"), ("item", 1),
+                        ("item", 2), ("bilhete",)])  # fmt: skip
+    assert est["estado"] == ponte.TERMINADO and not (pasta / "tester.json").exists() and "tester_fechamento" not in est
+    assert executor.TEXTO_TESTER_LIGADO.split("{")[0] not in _lote.cliente.pedidos[0]
+
+
+def test_bilhete_que_chega_a_fila_na_espera_do_veredicto_fica_marcado_na_hora(ab, monkeypatch):
+    """A marca da fila também na espera do veredicto do tester, que prende o laço do executor: o bilhete chega
+    nessa espera, e a marca está no estado.json antes de o veredicto sair."""
+    raiz = ab()
+    vistos: dict = {"voltas": 0}
+
+    class Espia:
+        def __getattr__(self, nome):
+            return getattr(tester, nome)
+
+        def ler_json(self, arq):
+            real = tester.ler_json(arq)
+            pasta = Path(arq).parent
+            if Path(arq).name != "tester.json" or "tester_fechando" not in ponte.ler_json(pasta / "estado.json"):
+                return real
+            vistos["voltas"] += 1
+            if vistos["voltas"] == 1:  # já na espera do veredicto: chega um bilhete à fila
+                (raiz / "bridge-notes" / "fila").mkdir(exist_ok=True)
+                (raiz / "bridge-notes" / "fila" / "1-lote-2.md").write_text("bilhete esperando", encoding="utf-8")
+            if vistos["voltas"] <= 2:  # duas voltas sem veredicto, e na segunda a marca já tem de estar lá
+                if vistos["voltas"] == 2:
+                    vistos["marca"] = ponte.ler_json(pasta / "estado.json").get("fila_vista")
+                return {**real, "commits": [], "fim": None}
+            return real
+
+    espia = Espia()
+    monkeypatch.setattr(executor, "_modulo_tester", lambda: espia)
+    est, pasta = _lote([("commit", "codigo.txt", "bom \n", "Fase 1 · Lote 1 · item 1/2: um"), ("item", 1), ("item", 2), ("bilhete",)])
+    assert vistos["voltas"] >= 3 and est["tester_veredicto"] == "passou", (vistos, est.get("tester_fechamento"))
+    assert vistos["marca"] and vistos["marca"]["bilhetes"] == ["1-lote-2.md"], vistos

@@ -87,33 +87,46 @@ def pagina(tmp_path, monkeypatch):
     threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
     perfil = tmp_path / "edge"
     url = f"http://127.0.0.1:{srv.server_port}/#ao-vivo"
-    edge = subprocess.Popen([str(EDGE), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
-                             "--no-first-run", "--disable-extensions", "--window-size=1280,900", url],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
+    saida_edge = tmp_path / "edge-saida.txt"  # a saída inteira do Edge, para o relatório se o preparo falhar
+    t0 = time.monotonic()
+    with open(saida_edge, "wb") as saida:
+        edge = subprocess.Popen([str(EDGE), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
+                                 "--no-first-run", "--disable-extensions", "--window-size=1280,900", url],
+                                stdout=saida, stderr=subprocess.STDOUT)  # fmt: skip
+    etapa = "a porta de depuração do Edge (DevToolsActivePort)"
     try:
-        porta = None
-        for _ in range(150):
-            arq_porta = perfil / "DevToolsActivePort"
-            try:  # o Edge pode estar gravando o arquivo (PermissionError no Windows): tenta de novo
-                texto_porta = arq_porta.read_text() if arq_porta.is_file() else ""
-            except OSError:
-                texto_porta = ""
-            if texto_porta.strip():
-                porta = int(texto_porta.split()[0])
-                break
-            time.sleep(0.1)
-        assert porta, "o Edge não abriu a porta de depuração"
-        ws = None
-        for _ in range(100):
-            with urllib.request.urlopen(f"http://127.0.0.1:{porta}/json/list", timeout=5) as r:
-                abas = [x for x in json.load(r) if x.get("type") == "page" and x.get("url", "").startswith("http://127.0.0.1")]
-            if abas:
-                ws = abas[0]["webSocketDebuggerUrl"]
-                break
-            time.sleep(0.1)
-        assert ws, "a aba do observa não apareceu no Edge"
-        p.update(srv=srv, ws=ws, ob=ob)
-        esperar(p, '!document.getElementById("pn").hidden&&document.querySelector("#pn-v .pval")')
+        try:
+            porta = None
+            for _ in range(150):
+                arq_porta = perfil / "DevToolsActivePort"
+                try:  # o Edge pode estar gravando o arquivo (PermissionError no Windows): tenta de novo
+                    texto_porta = arq_porta.read_text() if arq_porta.is_file() else ""
+                except OSError:
+                    texto_porta = ""
+                if texto_porta.strip():
+                    porta = int(texto_porta.split()[0])
+                    break
+                time.sleep(0.1)
+            assert porta, "o Edge não abriu a porta de depuração"
+            etapa = "a aba do observa no Edge (/json/list)"
+            ws = None
+            for _ in range(100):
+                with urllib.request.urlopen(f"http://127.0.0.1:{porta}/json/list", timeout=5) as r:
+                    abas = [x for x in json.load(r) if x.get("type") == "page" and x.get("url", "").startswith("http://127.0.0.1")]
+                if abas:
+                    ws = abas[0]["webSocketDebuggerUrl"]
+                    break
+                time.sleep(0.1)
+            assert ws, "a aba do observa não apareceu no Edge"
+            p.update(srv=srv, ws=ws, ob=ob)
+            etapa = "a página do observa carregada"
+            # o endereço aparece na lista antes de a página carregar: até lá, a aba é o documento vazio inicial (onde o
+            # localStorage é negado); espera a página do observa carregar, como no test_onde_pagina
+            esperar(p, 'location.protocol==="http:"&&document.readyState==="complete"', 20000)
+            etapa = "o painel do custo na página (#pn)"
+            esperar(p, '!document.getElementById("pn").hidden&&document.querySelector("#pn-v .pval")')
+        except Exception as e:  # o preparo não subiu: a mensagem traz tudo o que se viu, sem repetir nem esperar mais
+            raise AssertionError(relatorio_do_preparo(etapa, time.monotonic() - t0, e, edge, saida_edge, srv, p["log"])) from e
         yield p
     finally:
         edge.kill()
@@ -123,6 +136,53 @@ def pagina(tmp_path, monkeypatch):
             pass
         srv.shutdown()
         srv.server_close()
+
+
+def relatorio_do_preparo(etapa: str, esperou_s: float, erro: BaseException, edge, saida_edge: Path, srv, log: list) -> str:
+    """A mensagem do preparo que falhou: a etapa, quanto esperou, o erro, o Edge (se ainda roda e a saída inteira
+    dele) e o servidor do observa (se responde e o log inteiro). A causa dos erros de preparo vistos uma vez é
+    desconhecida: o que se quer é ver a causa, não esconder a falha."""
+    codigo = edge.poll()
+    try:
+        saida = saida_edge.read_bytes().decode("utf-8", errors="replace")
+    except OSError as e:
+        saida = f"(não li a saída do Edge: {type(e).__name__}: {e})"
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_port}/api/ao-vivo", timeout=5) as r:
+            servidor = f"respondeu {r.status} em /api/ao-vivo"
+    except Exception as e:  # noqa: BLE001 (relatório: qualquer falha do servidor entra no texto)
+        servidor = f"não respondeu em /api/ao-vivo: {type(e).__name__}: {e}"
+    return "\n".join([
+        f"o preparo da página não subiu: {etapa}, depois de {esperou_s:.1f} s",
+        f"erro: {type(erro).__name__}: {erro}",
+        f"Edge: {'ainda rodando' if codigo is None else f'saiu com o código {codigo}'}; saída inteira ({len(saida)} caracteres):",
+        saida if saida.strip() else "(vazia)",
+        f"servidor do observa (porta {srv.server_port}): {servidor}; log inteiro ({len(log)} linhas):",
+        "\n".join(log) if log else "(vazio)",
+    ])  # fmt: skip
+
+
+def test_relatorio_do_preparo_traz_a_saida_inteira_e_quanto_esperou(tmp_path):
+    """Sem subir nada: o Edge que saiu, a saída dele num arquivo e um servidor que não responde."""
+    import socket
+
+    with socket.socket() as s:  # uma porta livre, fechada logo depois: ninguém responde nela
+        s.bind(("127.0.0.1", 0))
+        porta = s.getsockname()[1]
+    saida = tmp_path / "edge-saida.txt"
+    texto = "".join(f"[{k}] linha do Edge {k}\n" for k in range(300)) + "ERROR:gpu_init.cc falhou\n"
+    saida.write_bytes(texto.encode("utf-8"))  # os bytes como o Edge grava
+    edge = type("Edge", (), {"poll": lambda self: 21})()
+    srv = type("Srv", (), {"server_port": porta})()
+    msg = relatorio_do_preparo("a aba do observa no Edge (/json/list)", 12.34, AssertionError("a aba não apareceu"),
+                               edge, saida, srv, ["GET / 200", "GET /api/ao-vivo 200"])  # fmt: skip
+    assert msg.startswith("o preparo da página não subiu: a aba do observa no Edge (/json/list), depois de 12.3 s")
+    assert "erro: AssertionError: a aba não apareceu" in msg and "Edge: saiu com o código 21" in msg
+    assert texto in msg  # a saída inteira, sem corte
+    assert f"servidor do observa (porta {porta}): não respondeu em /api/ao-vivo" in msg
+    assert msg.endswith("log inteiro (2 linhas):\nGET / 200\nGET /api/ao-vivo 200")
+    saida.unlink()
+    assert "(não li a saída do Edge" in relatorio_do_preparo("x", 0.0, OSError("y"), edge, saida, srv, [])
 
 
 def _estado(p: dict, **extra) -> None:
@@ -137,13 +197,10 @@ def _custo(p: dict, valor, chamadas, **extra) -> None:
     (p["pasta"] / "custo.json").write_text(json.dumps(dados), encoding="utf-8")
 
 
-def js(p: dict, expressao: str):
-    r = subprocess.run([NODE, str(CDP), p["ws"]], input=expressao, capture_output=True, text=True,
-                       encoding="utf-8", timeout=40, check=False)  # fmt: skip
-    assert r.returncode == 0, r.stderr
-    saida = json.loads(r.stdout)
-    assert "exceptionDetails" not in saida, saida
-    return saida["result"].get("value")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+# a mesma espera dos outros testes de página: resposta do navegador sem "result" conta como "ainda não", dentro do
+# prazo; no fim do prazo, a falha mostra a resposta crua
+from test_configuracoes_pagina import esperar, js  # noqa: E402
 
 
 def cdp(p: dict, cmds: list) -> list:
@@ -152,12 +209,6 @@ def cdp(p: dict, cmds: list) -> list:
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
 
-
-def esperar(p: dict, condicao: str, prazo_ms: int = 10000):
-    """Espera a condição (JS) ficar verdadeira na página e devolve o valor dela."""
-    return js(p, f"""new Promise((ok,no)=>{{const t0=Date.now();const f=()=>{{let r;try{{r=({condicao})}}catch(e){{}}
-        if(r)return ok(r);if(Date.now()-t0>{prazo_ms})return no(new Error("prazo: {condicao.replace('"', "'")}"));
-        setTimeout(f,100)}};f()}})""")
 
 
 TEXTO = "(id=>document.getElementById(id).innerText)"

@@ -424,6 +424,30 @@ SCRIPTS = [
         ],
     },
     {
+        "apelido": "tester",
+        "arquivo": "tools-bridge/tester/tester.py",
+        "grupo": CONFERIR,
+        "resumo": "Roda os testes numa cópia do projeto, sem gastar modelo",
+        "detalhe": [
+            ("PARA QUE SERVE", [
+                "O tester: um programa que roda os testes numa cópia (git worktree), fora do projeto.",
+                "Com tester: true no bridge.yaml, a ponte o sobe a cada lote e ele testa cada commit.",
+                "À mão: testa um commit e mostra cada parte, o tempo e o veredicto.",
+            ]),
+            ("COMO LANÇAR", [
+                "$ " + _UV + r"tools-bridge\tester\tester.py testar",
+                "$ " + _UV + r"tools-bridge\tester\tester.py testar <commit> --partes-juntas 2",
+                "$ " + _UV + r"tools-bridge\tester\tester.py --esperar",
+            ]),
+            ("OPÇÕES", [
+                "testar [<commit>]   de fábrica, o HEAD; vale também com o tester desligado",
+                "--partes-juntas N   quantas partes rodam ao mesmo tempo (de fábrica, o do bridge.yaml)",
+                "--esperar           o veredicto do último commit de código do lote em curso",
+            ]),
+            ("SAÍDA", ["0 passou; 1 falhou; 2 ainda testando (--esperar); 3 não rodou ou sem veredicto."]),
+        ],
+    },
+    {
         "apelido": "diagnostico",
         "arquivo": "tools-bridge/ponte/diagnostico.py",
         "grupo": INTERNO,
@@ -516,8 +540,12 @@ NAO_SE_LANCA = {
     "tools-bridge/observa/ajustes.py": "leitura e gravação do bridge.yaml da aba Configurações; o observa.py o importa",
     "tools-bridge/observa/ao_vivo.py": "só cálculo da aba Ao vivo; o observa.py o importa",
     "tools-bridge/observa/quadro.py": "só leitura do quadro do Backlog.md para a aba Backlog; o observa.py o importa",
+    "tools-bridge/observa/terminal.py": "só cálculo da aba Terminal; o observa.py o importa",
+    "tools-bridge/ponte/comum.py": "o que o iniciar.py e o diagnostico.py usam igual; os dois o importam",
     "tools-bridge/ponte/configuracao.py": "lê o bridge.yaml; a ponte, o observa e o doctor o importam",
     "tools-bridge/ponte/contador.py": "o contador do custo correndo (custo.json); o executor.py o abre a cada lote",
+    "tools-bridge/revisor/revisor.py": "o revisor, outro Claude que só lê; o executor.py o chama no fim do lote, com revisor: true",
+    "tools-bridge/ponte/fila.py": "a fila de bilhetes; o executor.py a chama no fim do lote, com fila: true e bilhetes em bridge-notes\\fila\\",
     "tools-bridge/ponte/ponte.py": "as ações da ponte; o servidor.py (MCP) o importa",
 }
 

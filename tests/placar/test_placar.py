@@ -421,3 +421,47 @@ def test_custo_por_item_execucao_antiga_e_placares_versionados_legiveis(projeto)
     for arq in sorted((RAIZ / "bridge-notes" / "placares").glob("*.json")):
         dados = json.loads(arq.read_text(encoding="utf-8"))
         assert isinstance(dados["lote"], dict) and dados["itens"] is None or isinstance(dados["itens"], list), arq.name
+
+
+# ── O commit apareceu nos eventos da execução ───────────────────────────────
+
+
+def test_commit_nos_eventos_true_e_o_de_outra_pessoa_false_e_continua_na_lista(projeto):
+    h = _quatro_commits(projeto)  # o segundo ("andamento no meio") foi de outra pessoa: o executor não o viu
+    _gravar(projeto["pasta"], "estado.json", {**ESTADO, "commit_inicio": projeto["base"], "commit_fim": h[-1]})
+    _gravar(projeto["pasta"], "eventos.jsonl", [{"tipo": "texto", "texto": "oi"}, _commit_ev(h[0], 1.0),
+                                                 _commit_ev(h[2], 2.0), _commit_ev(h[3], 3.0)])  # fmt: skip
+    p = placar.montar_placar(projeto["pasta"], projeto["raiz"])
+    assert len(p["itens"]) == 4  # o de outra pessoa continua na lista
+    assert [i["commit_nos_eventos"] for i in p["itens"]] == [True, False, True, True]
+    assert {i["commit_nos_eventos_motivo"] for i in p["itens"]} == {None}
+    assert p["fonte"]["commit_nos_eventos"] == placar.FONTE_COMMIT_NOS_EVENTOS
+    # o hash longo do evento casa com o curto do git, e vice-versa
+    itens = [{"hash": h[0][:7]}, {"hash": h[2][:12]}, {"hash": ""}]
+    placar.marcar_commit_nos_eventos(itens, [{"tipo": "commit", "hash": h[0]}, {"tipo": "commit", "hash": h[2][:7]}], None)
+    assert [i["commit_nos_eventos"] for i in itens] == [True, True, False]
+
+
+def test_commit_nos_eventos_null_com_o_motivo_sem_eventos(projeto):
+    fim = _dois_commits(projeto)
+    _gravar(projeto["pasta"], "estado.json", {**ESTADO, "commit_inicio": projeto["base"], "commit_fim": fim})
+    p = placar.montar_placar(projeto["pasta"], projeto["raiz"])  # sem eventos.jsonl
+    assert [i["commit_nos_eventos"] for i in p["itens"]] == [None, None]
+    assert {i["commit_nos_eventos_motivo"] for i in p["itens"]} == {placar.SEM_ARQUIVO_DE_EVENTOS}
+    (projeto["pasta"] / "eventos.jsonl").write_text("linha quebrada\n\n", encoding="utf-8")  # arquivo sem evento legível
+    p = placar.montar_placar(projeto["pasta"], projeto["raiz"])
+    assert [i["commit_nos_eventos"] for i in p["itens"]] == [None, None]
+    assert {i["commit_nos_eventos_motivo"] for i in p["itens"]} == {placar.SEM_EVENTOS}
+    # eventos sem nenhum commit: false, não null (os eventos existem e o commit não está neles)
+    _gravar(projeto["pasta"], "eventos.jsonl", [{"tipo": "texto", "texto": "oi"}])
+    p = placar.montar_placar(projeto["pasta"], projeto["raiz"])
+    assert [i["commit_nos_eventos"] for i in p["itens"]] == [False, False]
+
+
+def test_commit_nos_eventos_git_indisponivel_e_placar_antigo_sem_o_campo(projeto, tmp_path):
+    _gravar(projeto["pasta"], "estado.json", ESTADO)
+    p = placar.montar_placar(projeto["pasta"], tmp_path / "sem_git")
+    assert p["itens"] is None  # sem itens, nada a marcar
+    antigos = sorted((RAIZ / "bridge-notes" / "placares").glob("*.json"))
+    sem_campo = [a for a in antigos if all("commit_nos_eventos" not in i for i in (json.loads(a.read_text(encoding="utf-8"))["itens"] or []))]
+    assert sem_campo  # os gravados antes do campo não o têm e não são regravados

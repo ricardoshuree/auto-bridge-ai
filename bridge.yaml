@@ -2,12 +2,20 @@
 # Este é o do próprio modelo: o auto-bridge usa a sua ponte para se construir.
 # O iniciar deixa este arquivo de fora ao copiar o modelo para um projeto novo.
 
-versao_metodo: 0.4.0            # versão do auto-bridge de onde a cópia veio
+versao_metodo: 0.5.0            # versão do auto-bridge de onde a cópia veio
 projeto:
   nome: "auto-bridge"
   pasta: "."                    # raiz do projeto: "." é o próprio modelo (num projeto, "..")
   idioma_texto: pt-BR           # texto ao usuário e documentação
   idioma_codigo: en             # termos técnicos do código
+autonomia: true                 # true: a revisão do chat vale como o "Entregue" do dono, e o chat entrega o próximo lote da fila que o dono aprovou
+                                # false: o chat só confere e conta; "Entregue", junção e próximo lote esperam o dono
+tester: true                    # true: um programa roda os testes numa cópia do projeto, a cada commit, enquanto o desenvolvedor segue, e o lote só fecha com o último commit passando
+                                # false: o desenvolvedor roda os testes, como antes
+revisor: true                   # true: no fim do lote, depois do tester, outro Claude, numa sessão nova e só de leitura, revisa a entrega e grava um parecer, que é apoio: não muda o lote nem aprova nada
+                                # false: sem revisor; a revisão do chat segue como antes
+fila: true                      # true: até 3 lotes aprovados, do mesmo card e do mesmo branch, rodam um depois do outro (os que esperam ficam em bridge-notes\fila\); a fila para sozinha ao primeiro sinal ruim
+                                # false: cada lote espera o chat entregar, como antes
 kanban:
   nome: "auto-bridge"           # nome do quadro do Backlog.md deste projeto
   pasta: null                   # o quadro: null, o do auto-bridge (bridge-notes\backlog); senão, o caminho relativo à raiz do projeto
@@ -15,7 +23,7 @@ kanban:
     especificar: "Especificar"  # o chat especifica o card
     execucao: "Em execução"     # o Claude Code move no primeiro commit do lote
     teste: "Em teste"           # o Claude Code move no último commit; revisão do chat e teste do dono
-    entregue: "Entregue"        # só com o sim do dono, pelo chat
+    entregue: "Entregue"        # pelo chat, com o sim do dono ou, com a autonomia ligada, com a revisão dele
     a_fazer: "A fazer"          # a coluna dos cards novos
 mcp:
   servidor: "ponte-auto-bridge-ai"  # chave no claude_desktop_config.json; único por projeto
@@ -23,6 +31,37 @@ mcp:
 execucao:
   # a suíte inteira passa do limite de um comando: cada parte num comando, em primeiro plano (trabalho.md §10)
   comando_testes: 'uv run --project tools-bridge pytest tests/ajuda -q, uma pasta por comando (também checagens, iniciar, placar, ponte e publicar); install e observa, um arquivo por comando; tests/install/test_uninstall.py em duas partes: -k "volta or recusa or conferir" e -k "not (volta or recusa or conferir)"'
+  partes_testes:                # lista de comandos, um por parte (o tester roda cada um à parte); vazia: o comando_testes é a parte única
+    - 'uv run --project tools-bridge pytest tests/ajuda -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/checagens -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/iniciar -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/placar -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/publicar -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/ponte -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/install/test_install.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/install/test_instalar_projeto.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/install/test_projeto_com_codigo.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/install/test_uninstall.py -k "volta or recusa or conferir" -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/install/test_uninstall.py -k "not (volta or recusa or conferir)" -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_ajustes.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_ao_vivo.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_backlog_pagina.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_custo_e_log.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_configuracoes_pagina.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_doctor_pagina.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_observa.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_olho_pagina.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_onde_pagina.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_parar_pagina.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_quadro.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_rede.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_start.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_terminal.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_terminal_pagina.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/tester -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/revisor -q -p no:cacheprovider'
+  partes_juntas: 2              # quantas partes o tester roda ao mesmo tempo (1 de fábrica; 2 aqui, medido em dois lotes de verdade: metade do tempo da suíte em série)
+  preparo_testes: 'uv sync --project tools-bridge --locked'  # null, ou o comando que o tester roda uma vez na cópia antes dos testes (ex.: uv sync)
   timeout_testes_s: 590         # testes sempre em primeiro plano
   porta_reservada: null         # o modelo não tem app próprio
   porta_observa: 8799  # porta do observa do modelo; os projetos usam a primeira livre a partir da 8702

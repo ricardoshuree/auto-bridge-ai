@@ -10,6 +10,14 @@ projeto:
   pasta: ".."                       # raiz do projeto: o auto-bridge é subpasta dele; o Claude Code roda lá
   idioma_texto: pt-BR               # texto ao usuário e documentação
   idioma_codigo: en                 # termos técnicos do código
+autonomia: true                     # true: a revisão do chat vale como o "Entregue" do dono, e o chat entrega o próximo lote da fila que o dono aprovou
+                                    # false: o chat só confere e conta; "Entregue", junção e próximo lote esperam o dono
+tester: true                        # true: um programa roda os testes numa cópia do projeto, a cada commit, enquanto o desenvolvedor segue, e o lote só fecha com o último commit passando
+                                    # false: o desenvolvedor roda os testes, como antes
+revisor: true                       # true: no fim do lote, depois do tester, outro Claude, numa sessão nova e só de leitura, revisa a entrega e grava um parecer, que é apoio: não muda o lote nem aprova nada
+                                    # false: sem revisor; a revisão do chat segue como antes
+fila: true                          # true: até 3 lotes aprovados, do mesmo card e do mesmo branch, rodam um depois do outro (os que esperam ficam em bridge-notes\fila\); a fila para sozinha ao primeiro sinal ruim
+                                    # false: cada lote espera o chat entregar, como antes
 kanban:
   nome: "<nome do quadro>"          # nome do quadro do Backlog.md deste projeto
   pasta: null                       # o quadro: null, o do auto-bridge (bridge-notes\backlog); senão, o caminho relativo à raiz do projeto
@@ -17,13 +25,16 @@ kanban:
     especificar: "Especificar"      # o chat especifica o card
     execucao: "Em execução"         # o Claude Code move no primeiro commit do lote
     teste: "Em teste"               # o Claude Code move no último commit; revisão do chat e teste do dono
-    entregue: "Entregue"            # só com o sim do dono, pelo chat
+    entregue: "Entregue"            # pelo chat, com o sim do dono ou, com a autonomia ligada, com a revisão dele
     a_fazer: "A fazer"              # a coluna dos cards novos
 mcp:
   servidor: "<ponte-nome>"          # chave no claude_desktop_config.json; único por projeto (ex.: ponte-marketing)
   prefixo_tools: "<ponte_prefixo_>" # vira <prefixo>entregar, <prefixo>andamento... (ex.: ponte_mkt_)
 execucao:
   comando_testes: "<comando de testes do projeto>"  # ex.: poetry run pytest; roda na raiz do projeto
+  partes_testes: []                 # lista de comandos, um por parte (o tester roda cada um à parte); vazia: o comando_testes é a parte única
+  partes_juntas: 1                  # quantas partes o tester roda ao mesmo tempo (1 de fábrica)
+  preparo_testes: null              # null, ou o comando que o tester roda uma vez na cópia antes dos testes (ex.: uv sync)
   timeout_testes_s: 590             # testes sempre em primeiro plano, com este limite
   porta_reservada: null             # porta do app do projeto, se houver (ex.: 8700)
   porta_observa: null               # porta do módulo observa deste projeto, única por máquina (ex.: 8701)

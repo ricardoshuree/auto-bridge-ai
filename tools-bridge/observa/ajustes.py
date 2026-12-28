@@ -315,8 +315,15 @@ def _backup(arq: Path, dados: bytes) -> Path:
     try:
         pasta.mkdir(parents=True, exist_ok=True)
         alvo = pasta / f"{origem}.{carimbo}"
-        with open(alvo, "xb") as f:
-            f.write(dados)
+        for n in range(2, 1000):  # o relógio pode repetir o carimbo: o nome que já existe ganha um número, e o backup anterior fica
+            try:
+                with open(alvo, "xb") as f:
+                    f.write(dados)
+                break
+            except FileExistsError:
+                alvo = pasta / f"{origem}.{carimbo}-{n}"
+        else:
+            raise OSError(f"nomes de backup esgotados para o carimbo {carimbo}")
         if alvo.read_bytes() != dados:
             raise OSError("o backup gravado não confere com o arquivo")
     except OSError as e:

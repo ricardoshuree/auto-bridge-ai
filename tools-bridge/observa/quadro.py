@@ -23,6 +23,7 @@ formato em que a configuração do quadro fica na raiz). O ponte.md e os placare
 
 from __future__ import annotations
 
+import glob
 import re
 import sys
 from pathlib import Path
@@ -85,6 +86,35 @@ def ler_card(arquivo: Path) -> dict:
         "descricao": _descricao(corpo),
         "ordinal": ordinal if isinstance(ordinal, int | float) and not isinstance(ordinal, bool) else None,
     }
+
+
+def ler_cards_citados(pasta: Path | None, ids: list[str]) -> dict[str, dict | None]:
+    """Só os cards dos `ids` (o aprovado das abas Ciclo e Ao vivo): {id: card de ler_card, ou None se não foi
+    achado}. Abre só os arquivos cujo nome começa pelo id (o Backlog.md grava "task-35 - Título.md"), com as
+    mesmas portas de configuracao.arquivos_de_cards (tasks\\, completed\\ e archive\\tasks\\, só dentro da pasta do
+    quadro, sem atalho do sistema para fora); o id vale pelo campo do card, nunca pelo nome do arquivo. Um
+    arquivo ilegível com o nome do id fica como o card, com o erro, se nenhum outro tiver o id."""
+    achados: dict[str, dict | None] = {i: None for i in ids}
+    if pasta is None:
+        return achados
+    pasta = Path(pasta).resolve()
+    for sub in configuracao.PASTAS_DE_CARDS:
+        d = pasta / sub
+        if not d.is_dir() or not configuracao._dentro(d, pasta):  # noqa: SLF001 (a mesma conferência do configuracao)
+            continue
+        for id_ in ids:
+            if achados[id_] is not None and not achados[id_]["erro"]:
+                continue
+            for arq in sorted(d.glob(glob.escape(id_.lower()) + "*.md")):
+                if arq.name[len(id_):][:1].isdigit() or not arq.is_file() or not configuracao._dentro(arq, pasta):  # noqa: SLF001
+                    continue  # task-350 não é task-35
+                card = ler_card(arq)
+                if card["id"] == id_:
+                    achados[id_] = card
+                    break
+                if card["erro"] and achados[id_] is None:
+                    achados[id_] = card
+    return achados
 
 
 def config_permitida(pasta: Path, raiz: Path | None) -> Path | None:

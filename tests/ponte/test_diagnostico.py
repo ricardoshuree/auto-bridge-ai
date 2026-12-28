@@ -538,6 +538,27 @@ def test_parada_desligada_no_doctor_nao_diz_nada(projeto, tmp_path, linha):
 
 
 
+@pytest.mark.parametrize(("linha", "nivel", "trechos"), [
+    ("", OK, ("autonomia do chat desligada (campo autonomia ausente", 'Para ligar, acrescente a linha "autonomia: true"')),
+    ("autonomia: true\n", OK, ("autonomia do chat ligada (true)", "Entregue do dono")),
+    ("autonomia: True\n", OK, ("autonomia do chat ligada (true)",)),
+    ("autonomia: false\n", OK, ("autonomia do chat desligada (false): o chat só confere e conta",)),
+    ("autonomia: sim\n", AVISO, ("autonomia inválido", "'sim' (é um texto, não true nem false)", "Vale false até corrigir")),
+    ("autonomia: 1\n", AVISO, ("autonomia inválido", "1 (é um número, não true nem false)")),
+    ("autonomia:\n", AVISO, ("autonomia inválido", "None (está vazio)")),
+])  # fmt: skip
+def test_autonomia_no_doctor_sempre_numa_linha_com_o_valor_em_vigor(projeto, tmp_path, linha, nivel, trechos):
+    """O doctor mostra o valor em vigor; ausente, como ligar; inválido, ⚠️ com o campo, o valor e o
+    motivo (vale false), nunca ❌. Antes deste lote, o doctor não dizia nada da autonomia."""
+    _crlf(projeto / "bridge.yaml", BRIDGE_YAML.format(comando="pytest -q", regra="Nada se apaga.") + linha)
+    r = diagnostico.diagnosticar(projeto, _desktop(tmp_path, {"ponte-falso": _registrado(projeto)}))
+    (achado,) = [c for c in r if c.texto.startswith("bridge.yaml: autonomia")]
+    assert achado.nivel == nivel and all(t in achado.texto for t in trechos), achado.texto
+    if nivel == AVISO:
+        assert "autonomia: true ou autonomia: false" in achado.acao and "sem reiniciar" in achado.acao
+    assert ERRO not in _niveis(r)
+
+
 @pytest.mark.parametrize(("linha", "valor", "motivo"), [
     ("oito", "'oito'", "não é um número"),
     ("true", "True", "é um booleano, não um número"),
@@ -759,3 +780,108 @@ def test_ponte_de_verdade_responde_e_nao_grava_nada(projeto):
     assert c.nivel == OK and "7 ferramentas com o prefixo ponte_fx_" in c.texto and "ponte_fx_andamento respondeu" in c.texto, c.linhas()
     depois = {x: x.read_bytes() for x in pasta.rglob("*") if x.is_file() and ".git" not in x.parts}
     assert depois == antes
+
+
+def test_doctor_conta_o_parou_sem_gravar_na_execucao(projeto):
+    """Execução "rodando" com o processo morto (pid de mentira): antes, o andamento chamado pelo doctor
+    gravava o PAROU (estado, fim e evento) na execução. Agora estado.json e eventos.jsonl ficam iguais."""
+    for arq in (RAIZ_MODELO / "tools-bridge" / "ponte").glob("*.py"):
+        shutil.copy2(arq, projeto / "tools-bridge" / "ponte" / arq.name)
+    execucao = projeto / "bridge-notes" / "execucoes" / "20261226-100000-abc123"
+    execucao.mkdir(parents=True)
+    (execucao / "pedido.json").write_text(json.dumps({"mensagem": "lote", "resume": None}), encoding="utf-8")
+    (execucao / "estado.json").write_text(json.dumps({"id": execucao.name, "estado": "rodando", "pid": 999_999_999,
+                                                      "inicio": "2026-12-26T10:00:00-03:00"}), encoding="utf-8")  # fmt: skip
+    (execucao / "eventos.jsonl").write_text(json.dumps({"hora": "2026-12-26T10:01:00-03:00", "tipo": "texto", "texto": "x"}) + "\n",
+                                            encoding="utf-8")  # fmt: skip
+    pasta = projeto.parent
+    antes = {x: x.read_bytes() for x in pasta.rglob("*") if x.is_file() and ".git" not in x.parts}
+    (c,) = CONFERIR_PONTE(_cfg(projeto))
+    assert c.nivel == OK and "ponte_fx_andamento respondeu" in c.texto, c.linhas()
+    depois = {x: x.read_bytes() for x in pasta.rglob("*") if x.is_file() and ".git" not in x.parts}
+    assert depois[execucao / "estado.json"] == antes[execucao / "estado.json"]
+    assert depois[execucao / "eventos.jsonl"] == antes[execucao / "eventos.jsonl"]
+    assert depois == antes
+
+
+# ── As revisões do chat (bridge-notes\revisoes\), com a regra do observa ────
+
+ID_REV = "20261226-203748-508199"
+REVISAO_OK = {"etapa": "Fase 10", "lote": "21", "hora": "2026-12-26T21:55:00-03:00", "correcoes_obrigatorias": 0, "sugestoes": 2}
+
+
+def _placar_rev(ab: Path, id_: str = ID_REV, etapa: str = "Fase 10", lote: str = "21") -> None:
+    arq = ab / "bridge-notes" / "placares" / f"{id_}.json"
+    arq.parent.mkdir(parents=True, exist_ok=True)
+    arq.write_text(json.dumps({"execucao": {"id": id_, "etapa": etapa, "lote": lote, "estado": "terminado"},
+                               "lote": {"custo_usd_equivalente": 1.0, "turnos": 3}}), encoding="utf-8")  # fmt: skip
+
+
+def _revisao(ab: Path, dados, id_: str = ID_REV) -> None:
+    arq = ab / "bridge-notes" / "revisoes" / f"{id_}.json"
+    arq.parent.mkdir(parents=True, exist_ok=True)
+    arq.write_text(dados if isinstance(dados, str) else json.dumps(dados), encoding="utf-8")
+
+
+def _revs(ab: Path):
+    return diagnostico.conferir_revisoes(_cfg(ab))
+
+
+def test_revisoes_sem_a_pasta_nada(projeto):
+    assert _revs(projeto) == []
+    assert not [c for c in diagnostico.diagnosticar(projeto, None) if "revisões do chat" in c.texto or "revisoes" in c.texto.split(":")[0]]
+
+
+def test_revisoes_pasta_vazia_e_arquivo_valido_sao_ok(projeto):
+    (projeto / "bridge-notes" / "revisoes").mkdir(parents=True)
+    assert [(c.nivel, c.texto) for c in _revs(projeto)] == [(OK, "revisões do chat (bridge-notes\\revisoes\\): nenhum arquivo ainda")]
+    _placar_rev(projeto)
+    _revisao(projeto, REVISAO_OK)
+    assert [(c.nivel, c.texto) for c in _revs(projeto)] == [(OK, "revisões do chat (bridge-notes\\revisoes\\): 1 arquivo, sem defeito")]
+
+
+@pytest.mark.parametrize(
+    ("dados", "trecho"),
+    [
+        ({k: v for k, v in REVISAO_OK.items() if k != "hora"}, "falta o campo hora"),
+        ({**REVISAO_OK, "correcoes_obrigatorias": -1}, "correcoes_obrigatorias negativo"),
+        ({**REVISAO_OK, "sugestoes": "duas"}, "sugestoes não é um número inteiro"),
+        ({**REVISAO_OK, "lote": "20"}, "a revisão é de Fase 10 · Lote 20, não de Fase 10 · Lote 21: não vale"),
+        ({**REVISAO_OK, "hora": "21:55"}, "hora ilegível"),
+        ("{ não é json", "ilegível"),
+        ([1, 2], "não é um objeto JSON"),
+    ],
+)  # fmt: skip
+def test_revisao_com_defeito_e_aviso_com_o_arquivo_e_o_motivo(projeto, dados, trecho):
+    _placar_rev(projeto)
+    _revisao(projeto, dados)
+    r = _revs(projeto)
+    assert len(r) == 1 and r[0].nivel == AVISO, r
+    assert r[0].texto.startswith(f"bridge-notes\\revisoes\\{ID_REV}.json com defeito (não conta como revisado): ")
+    assert trecho in r[0].texto and "revisao.md" in r[0].acao
+
+
+def test_revisao_e_a_mesma_regra_do_observa(projeto, monkeypatch):
+    """Uma regra só: o doctor chama a defeito_da_revisao do observa, sem cópia."""
+    ob = diagnostico._observa()
+    vistos = []
+    monkeypatch.setattr(ob, "defeito_da_revisao", lambda dados, etapa, lote: vistos.append((etapa, lote)) or "defeito de teste")
+    _placar_rev(projeto)
+    _revisao(projeto, REVISAO_OK)
+    r = _revs(projeto)
+    assert vistos == [("Fase 10", "21")] and "defeito de teste" in r[0].texto
+    fonte = (PASTA_PONTE / "diagnostico.py").read_text(encoding="utf-8")
+    assert "def defeito_da_revisao" not in fonte and "CAMPOS_DA_REVISAO" not in fonte
+
+
+def test_revisao_sem_execucao_e_nome_invalido_e_leitura_que_falha(projeto, monkeypatch):
+    _revisao(projeto, REVISAO_OK)  # sem placar nem estado.json desse id
+    r = _revs(projeto)
+    assert r[0].nivel == AVISO and "não está nos placares nem nas execuções" in r[0].texto
+    _revisao(projeto, REVISAO_OK, id_="nome com espaço")
+    textos = [c.texto for c in _revs(projeto)]
+    assert any("nome com espaço.json" in x and "id de execução inválido" in x for x in textos)
+    monkeypatch.setattr(diagnostico, "_observa", lambda: (_ for _ in ()).throw(ImportError("sem o observa")))
+    r = _revs(projeto)
+    assert [c.nivel for c in r] == [AVISO] and "não conferidas" in r[0].texto and "sem o observa" in r[0].texto
+

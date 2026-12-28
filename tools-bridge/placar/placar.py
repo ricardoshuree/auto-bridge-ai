@@ -19,6 +19,11 @@ Blocos do placar (esquema 1):
             nos dois caminhos: mudar o bridge.yaml com o lote rodando não muda o aviso;
   itens     um por commit da execução, na ordem: hash curto, mensagem, arquivos, linhas_mais,
             linhas_menos (git, numstat) e o item lido da mensagem ("item k/M" → k; senão null);
+            commit_nos_eventos: true se o commit aparece num evento "commit" da execução (o executor
+            viu o git commit), false se não aparece (commit de outra pessoa no meio do lote, por
+            exemplo: continua na lista); null, com o motivo em commit_nos_eventos_motivo, quando a
+            execução não tem eventos (sem eventos.jsonl ou sem nenhum evento legível). Placar gravado
+            antes do campo não o tem e segue legível;
   testes    o último resultado de cada comando de teste (pytest ou ruff) visto nos eventos; um
             retorno sem "passed", "failed" ou "error" não conta, salvo se o evento tem erro
             (timeout ou queda do comando);
@@ -35,6 +40,25 @@ Blocos do placar (esquema 1):
             antes do último item: null, e o custo dele soma no item seguinte; commit depois do último item:
             null, entra no fechamento. Sem dado (executor de antes, contador sem número, commit sem evento):
             null, com o motivo em custo_motivo e custo_fechamento_motivo; nunca uma média;
+  tester    o tester do lote (tester.json, tester_esperas.jsonl e estado.json da execução): ligado,
+            commits_testados (com ao menos uma parte rodada), partes, partes_juntas, tempo_s (do início
+            da primeira parte ao fim da última), partes_que_falharam, veredicto (o do fechamento),
+            espera_desenvolvedor_s (a soma dos --esperar: quanto o desenvolvedor esperou no fim) e
+            espera_fechamento_s (o executor esperando o veredicto depois do desenvolvedor). Tester
+            desligado, ou execução de antes dele: null, com o motivo em fonte.tester. Placar gravado antes
+            do bloco não o tem e segue legível;
+  revisor   o revisor do lote (revisor\parecer.json e estado.json da execução): ligado, situacao (revisando,
+            sem_correcao, com_correcao ou nao_revisou), motivo (do não revisou), as contagens do parecer
+            (itens, itens_nao_cumpridos, correcoes_obrigatorias, sugestoes, nao_verificado), o custo dele à
+            parte (custo_usd da sessão do revisor e custo_contador_usd do contador dele: nunca somados ao
+            custo do lote), turnos, modelo, inicio, fim e o caminho do parecer. Sem parecer, as contagens
+            são null (nunca 0). Revisor desligado, ou execução de antes dele: null, com o motivo em
+            fonte.revisor. Placar gravado antes do bloco não o tem e segue legível;
+  fila      a posição do lote na fila de bilhetes (fila.json e o campo fila do estado.json): posicao e total
+            (k de n), ids (os lotes da fila até este, na ordem), anterior, o bilhete (em fila\entregues\), a
+            situacao da decisão do fim do lote (seguiu, parou, terminou ou passando), o motivo, a próxima
+            execução e quantos esperavam. O executor grava o placar de novo depois da decisão, com o bloco. Lote
+            fora da fila: null, com o motivo em fonte.fila;
   fonte     de onde veio cada bloco e o critério dos commits.
 
 Nada é estimado: valor sem fonte é null (nunca 0). Git indisponível: itens null, com o motivo em
@@ -99,6 +123,17 @@ def _ler_json(arq: Path) -> dict:
     if not isinstance(dados, dict):
         raise ErroPlacar(f"{arq} não é um objeto JSON")
     return dados
+
+
+SEM_ARQUIVO_DE_EVENTOS = "execução sem eventos.jsonl: não dá para saber se o commit é dela"
+SEM_EVENTOS = "eventos.jsonl sem nenhum evento legível: não dá para saber se o commit é dela"
+
+
+def motivo_sem_eventos(pasta: Path, eventos: list[dict]) -> str | None:
+    """Por que não dá para dizer se um commit apareceu nos eventos (None: dá)."""
+    if eventos:
+        return None
+    return SEM_EVENTOS if (Path(pasta) / "eventos.jsonl").is_file() else SEM_ARQUIVO_DE_EVENTOS
 
 
 def _ler_eventos(pasta: Path) -> list[dict]:
@@ -309,6 +344,7 @@ def bloco_do_contador(pasta: Path) -> tuple[dict | None, str]:
 
 FONTE_CUSTO_POR_ITEM = ("eventos (custo_usd do evento commit: o acumulado do contador naquele momento) e "
                         "custo.json (custo final do contador)")  # fmt: skip
+FONTE_COMMIT_NOS_EVENTOS = "eventos (evento commit com o hash do item, gravado pelo executor ao ver o git commit)"
 SEM_CUSTO_NO_COMMIT = "execução de antes do custo por item (o evento commit não traz custo_usd)"
 SOMA_NO_SEGUINTE = "commit sem número de item: o custo soma no item seguinte"
 NO_FECHAMENTO = "commit depois do último item: o custo entra no fechamento"
@@ -318,6 +354,19 @@ def _evento_do_commit(commits: list[dict], hash_: str) -> dict | None:
     """O evento "commit" do hash (curto no git e no evento, com comprimentos que podem diferir)."""
     achados = [e for e in commits if e.get("hash") and (str(e["hash"]).startswith(hash_) or hash_.startswith(str(e["hash"])))]
     return achados[-1] if achados else None
+
+
+def marcar_commit_nos_eventos(itens: list[dict] | None, eventos: list[dict], motivo: str | None) -> None:
+    """Preenche commit_nos_eventos e commit_nos_eventos_motivo de cada item (no lugar): true ou false
+    pelo evento "commit" com o mesmo hash; null com o motivo quando não há eventos."""
+    commits = [e for e in eventos if e.get("tipo") == "commit"]
+    for it in itens or []:
+        if motivo:
+            it["commit_nos_eventos"], it["commit_nos_eventos_motivo"] = None, motivo
+            continue
+        hash_ = str(it.get("hash") or "")
+        it["commit_nos_eventos"] = bool(hash_) and _evento_do_commit(commits, hash_) is not None
+        it["commit_nos_eventos_motivo"] = None
 
 
 def custo_por_item(itens: list[dict] | None, eventos: list[dict], contador: dict | None) -> tuple[float | None, str | None]:
@@ -368,6 +417,119 @@ def custo_por_item(itens: list[dict] | None, eventos: list[dict], contador: dict
 # ── Montar e gravar ──────────────────────────────────────────────────────────
 
 
+FONTE_TESTER = "tester.json, tester_esperas.jsonl e estado.json da execução"
+SEM_TESTER = "tester desligado neste lote, ou execução de antes do tester"
+
+
+def _hora(iso):
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(str(iso))
+    except (TypeError, ValueError):
+        return None
+
+
+def bloco_do_tester(pasta: Path, estado: dict) -> tuple[dict | None, str]:
+    """(bloco tester do placar, fonte). Sem tester neste lote: (None, motivo)."""
+    t = _ler_json(pasta / "tester.json")
+    cfg = estado.get("tester") if isinstance(estado.get("tester"), dict) else {}
+    if not t and not cfg.get("ligado"):
+        return None, SEM_TESTER
+    commits = [c for c in (t.get("commits") or []) if isinstance(c, dict)]
+    partes = [p for c in commits for p in (c.get("partes") or []) if isinstance(p, dict)]
+    rodadas = [p for p in partes if p.get("inicio")]
+    inicios = [h for h in (_hora(p.get("inicio")) for p in rodadas) if h]
+    fins = [h for h in (_hora(p.get("fim")) for p in rodadas) if h]
+    tempo = round((max(fins) - min(inicios)).total_seconds(), 1) if inicios and fins else None
+    esperas = []
+    arq = pasta / "tester_esperas.jsonl"
+    if arq.exists():
+        for linha in arq.read_text(encoding="utf-8").splitlines():
+            try:
+                esperas.append(_numero(json.loads(linha).get("segundos")))
+            except (ValueError, AttributeError):
+                continue
+    conf = t.get("config") if isinstance(t.get("config"), dict) else {}
+    return {
+        "ligado": bool(cfg.get("ligado", conf.get("ligado", True))),
+        "situacao": t.get("situacao"),
+        "commits_testados": sum(1 for c in commits if any(p.get("inicio") for p in c.get("partes") or [])),
+        "partes": _numero(cfg.get("partes")) if cfg.get("partes") is not None else len(conf.get("partes") or []) or None,
+        "partes_juntas": _numero(cfg.get("partes_juntas") or conf.get("partes_juntas")),
+        "tempo_s": tempo,
+        "partes_que_falharam": sum(1 for p in partes if p.get("estado") in ("falhou", "tempo")),
+        "veredicto": estado.get("tester_veredicto") or (commits[-1].get("veredicto") if commits else None),
+        "espera_desenvolvedor_s": round(sum(x for x in esperas if x is not None), 1) if esperas else None,
+        "espera_fechamento_s": _numero(estado.get("tester_espera_fim_s")),
+        "fechamento": estado.get("tester_fechamento"),
+    }, FONTE_TESTER
+
+
+FONTE_REVISOR = "revisor\\parecer.json e estado.json da execução"
+SEM_REVISOR = "revisor desligado neste lote, ou execução de antes do revisor"
+
+
+def bloco_do_revisor(pasta: Path, estado: dict) -> tuple[dict | None, str]:
+    """(bloco revisor do placar, fonte). Sem revisor neste lote: (None, motivo). O custo do revisor fica
+    aqui, à parte: o custo do lote (bloco lote e contador) não o inclui."""
+    arq = pasta / "revisor" / "parecer.json"
+    r = _ler_json(arq)
+    cfg = estado.get("revisor") if isinstance(estado.get("revisor"), dict) else {}
+    if not r and not cfg.get("ligado"):
+        return None, SEM_REVISOR
+    p = r.get("parecer") if isinstance(r.get("parecer"), dict) else None
+
+    def _conta(chave: str):
+        v = (p or {}).get(chave)
+        return len(v) if isinstance(v, list) else None
+
+    itens = (p or {}).get("itens") if isinstance((p or {}).get("itens"), list) else None
+    return {
+        "ligado": bool(cfg.get("ligado", True)),
+        "situacao": r.get("situacao") or cfg.get("situacao"),
+        "motivo": r.get("motivo") or cfg.get("motivo"),
+        "itens": len(itens) if itens is not None else None,
+        "itens_nao_cumpridos": sum(1 for x in itens if isinstance(x, dict) and x.get("cumpriu") == "nao") if itens is not None else None,
+        "correcoes_obrigatorias": _conta("correcoes_obrigatorias"),
+        "sugestoes": _conta("sugestoes"),
+        "nao_verificado": _conta("nao_verificado"),
+        "custo_usd": _numero(r.get("custo_usd")),
+        "custo_contador_usd": _numero(r.get("custo_contador_usd")),
+        "custo_motivo": r.get("custo_motivo"),
+        "turnos": _numero(r.get("turnos")),
+        "modelo": r.get("modelo") if isinstance(r.get("modelo"), str) else None,
+        "inicio": r.get("inicio") or cfg.get("inicio"),
+        "fim": r.get("fim") or cfg.get("fim"),
+        "parecer": str(arq) if arq.exists() else None,
+    }, FONTE_REVISOR
+
+
+FONTE_FILA = "fila.json e o campo fila do estado.json da execução"
+SEM_FILA = "lote fora da fila de bilhetes"
+
+
+def bloco_da_fila(pasta: Path, estado: dict) -> tuple[dict | None, str]:
+    """(bloco fila do placar, fonte). Lote fora da fila: (None, motivo)."""
+    elo = _ler_json(pasta / "fila.json")
+    dec = estado.get("fila") if isinstance(estado.get("fila"), dict) else {}
+    if not elo and not dec:
+        return None, SEM_FILA
+    posicao = _numero(dec.get("posicao")) or _numero(elo.get("posicao")) or 1
+    ids = dec.get("ids") if isinstance(dec.get("ids"), list) else [*(elo.get("ids") or []), pasta.name]
+    return {
+        "posicao": posicao,
+        "total": _numero(dec.get("total")) or _numero(elo.get("total")),
+        "ids": ids,
+        "anterior": elo.get("anterior"),
+        "bilhete": elo.get("bilhete") or dec.get("bilhete"),
+        "situacao": dec.get("situacao"),
+        "motivo": dec.get("motivo"),
+        "proxima_execucao": dec.get("proxima_execucao"),
+        "esperando": _numero(dec.get("esperando")),
+    }, FONTE_FILA
+
+
 def montar_placar(pasta: Path, raiz_git: Path, teto_lote_usd: float | None = None,
                   fonte_teto: str = FONTE_TETO) -> dict:  # fmt: skip
     """O placar da execução em `pasta`, com os commits do git em `raiz_git`."""
@@ -388,6 +550,9 @@ def montar_placar(pasta: Path, raiz_git: Path, teto_lote_usd: float | None = Non
         "versao_esquema": VERSAO_ESQUEMA,
     }
     bloco_contador, fonte["contador"] = bloco_do_contador(pasta)
+    bloco_tester, fonte["tester"] = bloco_do_tester(pasta, estado)
+    bloco_revisor, fonte["revisor"] = bloco_do_revisor(pasta, estado)
+    bloco_fila, fonte["fila"] = bloco_da_fila(pasta, estado)
     try:
         hashes, criterio = commits_da_execucao(Path(raiz_git), estado)
         itens = [item_do_commit(Path(raiz_git), h) for h in hashes]
@@ -396,6 +561,8 @@ def montar_placar(pasta: Path, raiz_git: Path, teto_lote_usd: float | None = Non
         itens = None
         fonte["itens"] = f"git indisponível: {e}"
     eventos = _ler_eventos(pasta)
+    marcar_commit_nos_eventos(itens, eventos, motivo_sem_eventos(pasta, eventos))
+    fonte["commit_nos_eventos"] = FONTE_COMMIT_NOS_EVENTOS
     fechamento, motivo_fechamento = custo_por_item(itens, eventos, bloco_contador)
     fonte["custo_por_item"] = FONTE_CUSTO_POR_ITEM
     return {
@@ -423,6 +590,9 @@ def montar_placar(pasta: Path, raiz_git: Path, teto_lote_usd: float | None = Non
         "itens": itens,
         "testes": testes_dos_eventos(eventos),
         "contador": bloco_contador,
+        "tester": bloco_tester,
+        "revisor": bloco_revisor,
+        "fila": bloco_fila,
         "fonte": fonte,
     }
 

@@ -316,7 +316,7 @@ def test_pagina_com_o_nome_do_projeto_escapado_e_as_quatro_abas(bridge_yaml):
     # a Ao vivo é a primeira aba e a que abre em "/" (sem #); as outras começam escondidas
     assert '<nav><a href="#ao-vivo" data-aba="ao-vivo">Ao vivo</a>' in pagina
     assert '<section class="aba" id="aba-ao-vivo">' in pagina and '(location.hash||"#ao-vivo")' in pagina
-    for aba in ("Ciclo", "Trilha", "Placar"):
+    for aba in ("Ciclo", "Terminal", "Trilha", "Placar"):
         assert f'data-aba="{aba.lower()}">{aba}</a>' in pagina
         assert f'<section class="aba" id="aba-{aba.lower()}" hidden>' in pagina
     assert 'class="proto"' not in pagina and "Rascunho." not in pagina  # sem a barra do rascunho
@@ -327,7 +327,7 @@ def test_pagina_com_o_nome_do_projeto_escapado_e_as_quatro_abas(bridge_yaml):
 def test_pagina_le_os_dados_so_pelas_rotas_do_observa():
     pagina = observa.PAGINA.read_text(encoding="utf-8")
     rotas = set(re.findall(r'api\("([^"]+)"', pagina))
-    assert rotas == {"/api/placares", "/api/placar/", "/api/etapas/", "/api/ciclo", "/api/trilha", "/api/ao-vivo",
+    assert rotas == {"/api/placares", "/api/placar/", "/api/etapas/", "/api/ciclo", "/api/trilha", "/api/ao-vivo", "/api/terminal?",
                      "/api/configuracoes", "/api/backlog"}  # fmt: skip
     # todo GET passa pela função api(); os outros fetch são os três POST: o pedido de parada do painel da aba Ao vivo,
     # a gravação da aba Configurações e o Conferir instalação
@@ -453,7 +453,8 @@ def _funcao_js(nome: str) -> str:
 
 
 def _rodar_js(codigo: str) -> str:
-    r = subprocess.run([NODE, "-e", codigo], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    # o código vai pela entrada padrão: pelo -e, a página inteira passa do limite da linha de comando do Windows
+    r = subprocess.run([NODE], input=codigo, capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert r.returncode == 0, r.stderr
     return r.stdout
 
@@ -573,9 +574,10 @@ def test_ciclo_com_a_amostra_e_os_placares_da_amostra(notas_amostra):
     assert [f["nome"] for f in c["fases"]] == list(observa.ETAPAS)
     assert [f["cor"] for f in c["fases"]] == ["ok", "ok", "ok", "ok", "none", "none", "none"]
     assert c["agora"]["n"] is None and "sem bilhete de volta" in c["agora"]["razao"]
-    assert [(p["n"], p["cor"], p["depois"]) for p in c["portoes"]] == [(1, "ok", 1), (2, "ok", 2), (3, "warn", 5)]
+    assert [(p["n"], p["cor"], p["depois"]) for p in c["portoes"]] == [(1, "ok", 1), (2, "ok", 2), (3, "none", 5)]
     assert [f["o"]["codigo"] for f in c["fases"]] == [f"O{k}" for k in range(7)]
-    assert [f["o"]["tipo"] for f in c["fases"]] == ["parcial", "—", "medido", "medido", "medido", "—", "parcial"]
+    assert [f["o"]["tipo"] for f in c["fases"]] == ["parcial", "medido", "medido", "medido", "medido", "—", "parcial"]
+    assert c["fases"][1]["o"]["texto"] == "linha DET do bilhete do chat (v0.7)"  # a do bilhete da Fase 22 · Lote 2
     assert all(f["o"]["texto"] for f in c["fases"])
     lotes = {x["etapa"]: x for x in c["lotes_por_etapa"]}
     assert [x["etapa"] for x in c["lotes_por_etapa"]] == ["Fase 20", "Fase 21", "Fase 22"]
@@ -613,6 +615,18 @@ def test_ciclo_agora_esperando_resposta_e_bilhete_de_volta(notas_amostra):
     _estado_json(notas_amostra, "20270310-100000-cccccc", "Fase 22", "2", "esperando resposta",
                  "2027-03-10T10:00:00-03:00", "2027-03-10T10:20:00-03:00")  # fmt: skip
     assert _ciclo(notas_amostra)["agora"]["n"] == 4
+    assert "bilhete parcial" in _ciclo(notas_amostra)["agora"]["razao"]
+
+
+def test_ciclo_agora_execucao_que_voltou_vazia_nao_e_bilhete_parcial(notas_amostra):
+    id_ = "20270310-100000-cccccc"
+    _estado_json(notas_amostra, id_, "Fase 22", "2", "esperando resposta",
+                 "2027-03-10T10:00:00-03:00", "2027-03-10T10:00:10-03:00")  # fmt: skip
+    arq = notas_amostra / "execucoes" / id_ / "estado.json"
+    arq.write_text(json.dumps({**json.loads(arq.read_text(encoding="utf-8")), "vazia": True, "turnos": 0, "custo_usd": 0}), encoding="utf-8")
+    agora = _ciclo(notas_amostra)["agora"]
+    assert agora["n"] == 4 and "bilhete parcial" not in agora["razao"]
+    assert agora["razao"] == f"a execução {id_} de Fase 22 · Lote 2 voltou vazia: nada foi feito (zero turnos, sem bilhete novo)"
 
 
 def test_ciclo_agora_volta_sem_bilhete_mais_novo_e_revisar(notas):
@@ -623,6 +637,335 @@ def test_ciclo_agora_volta_sem_bilhete_mais_novo_e_revisar(notas):
     assert [f["cor"] for f in c["fases"]][:5] == ["ok"] * 5
     assert c["status_por_lote"][-1]["DONE"] == 2
 
+
+# ── O aprovado com fonte: o card do bilhete na coluna de kanban.etapas.entregue ─────────────────────
+
+
+def _card(quadro: Path, id_: str, coluna: str, titulo: str = "Um card", nome: str | None = None) -> None:
+    """Um card do Backlog.md em LF (como o Backlog.md grava), só na pasta temporária do teste."""
+    (quadro / "tasks").mkdir(parents=True, exist_ok=True)
+    nome = nome or f"{id_.lower()} - {titulo.replace(' ', '-')}.md"
+    (quadro / "tasks" / nome).write_bytes(
+        f"---\nid: {id_}\ntitle: {titulo}\nstatus: {coluna}\n---\n\n## Description\n\nx\n".encode("utf-8"))
+
+
+def _volta_com_card(cards: str | None) -> str:
+    """O VOLTA (Fase 23 · Lote 1, itens DONE) com a linha Card no bilhete do chat (None: sem a linha)."""
+    texto = VOLTA.format(status="DONE")
+    return texto if cards is None else texto.replace("Fase: 23 · Lote: 1\n\nITENS", f"Fase: 23 · Lote: 1\nCard: {cards}\n\nITENS", 1)
+
+
+def _ciclo_com_quadro(notas: Path, cards: str | None, colunas: dict[str, str], entregue: str | None = "Entregue",
+                      vivo: bool = True) -> dict:  # fmt: skip
+    quadro = notas / "backlog"
+    for id_, coluna in colunas.items():
+        _card(quadro, id_, coluna)
+    (notas / "ponte.md").write_text(_volta_com_card(cards), encoding="utf-8")
+    if not (notas / "placares" / f"{ID_FALSO3}.json").exists():
+        _placar_falso(notas, ID_FALSO3, "Fase 23", "1", "2027-03-10T09:00:00-03:00", "2027-03-10T09:20:00-03:00", 1.0)
+    etapas = {**observa.configuracao.COLUNAS_DO_METODO, "entregue": entregue}
+    return observa.Observa(notas, b"", vivo=lambda pid: vivo, quadro_pasta=quadro, kanban_etapas=etapas).ciclo()
+
+
+def test_aprovado_card_em_entregue_da_portao_3_verde_e_agora_6(notas):
+    """Antes: com o bilhete de volta e o card já em Entregue, o "agora" ficava na 5 e o Portão 3 âmbar."""
+    c = _ciclo_com_quadro(notas, "TASK-7", {"TASK-7": "Entregue"})
+    assert c["agora"]["n"] == 6 and "TASK-7" in c["agora"]["razao"] and '"Entregue"' in c["agora"]["razao"]
+    assert c["portoes"][2]["cor"] == "ok" and "TASK-7" in c["portoes"][2]["razao"]
+    assert c["fases"][5]["cor"] == "ok" and c["fases"][5]["onde"] and c["fases"][5]["o"]["codigo"] == "O5"
+    assert c["fases"][5]["o"]["tipo"] == "—"  # sem o arquivo da revisão, o O5 fica sem fonte
+    assert c["fases"][6]["cor"] == "none"
+
+
+def test_aprovado_card_em_teste_fica_na_5_com_o_motivo(notas):
+    c = _ciclo_com_quadro(notas, "TASK-7", {"TASK-7": "Em teste"})
+    assert c["agora"]["n"] == 5 and c["portoes"][2]["cor"] == "none" and c["fases"][5]["cor"] == "none"
+    assert 'o card TASK-7 está em "Em teste", não em "Entregue"' in c["portoes"][2]["razao"]
+
+
+def test_aprovado_dois_cards_um_so_em_entregue(notas):
+    c = _ciclo_com_quadro(notas, "TASK-7, TASK-9", {"TASK-7": "Entregue", "TASK-9": "Em teste"})
+    assert c["agora"]["n"] == 5 and c["portoes"][2]["cor"] == "none"
+    assert "TASK-9" in c["portoes"][2]["razao"] and "TASK-7 está" not in c["portoes"][2]["razao"]
+
+
+def test_aprovado_dois_cards_em_entregue(notas):
+    c = _ciclo_com_quadro(notas, "TASK-7, TASK-9", {"TASK-7": "Entregue", "TASK-9": "Entregue"})
+    assert c["agora"]["n"] == 6 and "TASK-7, TASK-9" in c["portoes"][2]["razao"]
+
+
+def test_aprovado_card_nao_achado(notas):
+    c = _ciclo_com_quadro(notas, "TASK-7", {"TASK-70": "Entregue"})  # task-70 não é task-7
+    assert c["agora"]["n"] == 5 and "o card TASK-7 não foi achado no quadro" in c["portoes"][2]["razao"]
+
+
+def test_aprovado_o_id_vale_pelo_campo_e_nao_pelo_nome_do_arquivo(notas):
+    _card(notas / "backlog", "TASK-8", "Entregue", nome="task-7 - Outro.md")
+    c = _ciclo_com_quadro(notas, "TASK-7", {})
+    assert c["agora"]["n"] == 5 and "não foi achado" in c["portoes"][2]["razao"]
+
+
+def test_aprovado_card_ilegivel(notas):
+    (notas / "backlog" / "tasks").mkdir(parents=True)
+    (notas / "backlog" / "tasks" / "task-7 - Ruim.md").write_text("sem cabeçalho\n", encoding="utf-8")
+    c = _ciclo_com_quadro(notas, "TASK-7", {})
+    assert c["agora"]["n"] == 5 and "TASK-7 está ilegível" in c["portoes"][2]["razao"]
+
+
+def test_aprovado_colunas_com_outros_nomes(notas):
+    """O nome vem de kanban.etapas.entregue: "Concluído" vale; "Entregue" num quadro que chama a etapa de
+    "Concluído" não vale."""
+    assert _ciclo_com_quadro(notas, "TASK-7", {"TASK-7": "Concluído"}, entregue="Concluído")["agora"]["n"] == 6
+    c = _ciclo_com_quadro(notas, "TASK-7", {"TASK-7": "Entregue"}, entregue="Concluído")
+    assert c["agora"]["n"] == 5 and 'não em "Concluído"' in c["portoes"][2]["razao"]
+
+
+def test_aprovado_entregue_null(notas):
+    c = _ciclo_com_quadro(notas, "TASK-7", {"TASK-7": "Entregue"}, entregue=None)
+    assert c["agora"]["n"] == 5 and "kanban.etapas.entregue é null" in c["portoes"][2]["razao"]
+
+
+def test_aprovado_bilhete_sem_card(notas):
+    c = _ciclo_com_quadro(notas, None, {"TASK-7": "Entregue"})
+    assert c["agora"]["n"] == 5 and "não tem a linha Card" in c["portoes"][2]["razao"]
+
+
+def test_aprovado_sem_o_quadro_fica_como_antes(notas):
+    (notas / "ponte.md").write_text(_volta_com_card("TASK-7"), encoding="utf-8")
+    _placar_falso(notas, ID_FALSO3, "Fase 23", "1", "2027-03-10T09:00:00-03:00", "2027-03-10T09:20:00-03:00", 1.0)
+    c = _ciclo(notas)
+    assert c["agora"]["n"] == 5 and "kanban.pasta" in c["portoes"][2]["razao"]
+
+
+def test_aprovado_lote_rodando_com_o_card_ja_em_entregue(notas):
+    """Uma continuação do lote rodando: o "agora" é a 3, e o Portão 3 fica cinza, dizendo que falta o fim."""
+    _estado_json(notas, "20270310-100000-cccccc", "Fase 23", "1", "rodando", "2027-03-10T10:00:00-03:00")
+    c = _ciclo_com_quadro(notas, "TASK-7", {"TASK-7": "Entregue"}, vivo=True)
+    assert c["agora"]["n"] == 3 and c["portoes"][2]["cor"] == "none" and c["fases"][5]["cor"] == "none"
+    assert "TASK-7" in c["portoes"][2]["razao"] and "nada rodando" in c["portoes"][2]["razao"]
+
+
+def test_aprovado_bilhete_novo_do_chat_depois_volta_para_a_etapa_2(notas):
+    c = _ciclo_com_quadro(notas, "TASK-7", {"TASK-7": "Entregue"})
+    assert c["agora"]["n"] == 6
+    novo = "\n---\n\n🟪 BILHETE · Claude do chat → Claude Code\nFase: 23 · Lote: 2\nCard: TASK-9\n\nITENS\n\n1. Um\n\nFIM DO BILHETE\n"
+    (notas / "ponte.md").write_text(_volta_com_card("TASK-7") + novo, encoding="utf-8")
+    c = observa.Observa(notas, b"", quadro_pasta=notas / "backlog").ciclo()
+    assert c["lote"] == {"etapa": "Fase 23", "lote": "2"} and c["agora"]["n"] == 2
+    assert c["portoes"][2]["cor"] == "none" and "TASK-9 não foi achado" in c["portoes"][2]["razao"]
+
+
+
+# ── O resultado da revisão do chat: bridge-notes\\revisoes\\<id da execução>.json ─────────────────────
+
+
+def _rev(notas: Path, id_: str, texto: str | None = None, **campos) -> Path:
+    """revisoes\\<id>.json no formato do arquivo real do lote 19 (com os campos trocados), ou o texto cru."""
+    (notas / "revisoes").mkdir(exist_ok=True)
+    dados = {"etapa": "Fase 23", "lote": "1", "hora": "2027-03-10T09:40:00-03:00", "correcoes_obrigatorias": 0,
+             "sugestoes": 2, "nota": "Revisado sem correção."}  # fmt: skip
+    for k, v in campos.items():
+        if v is _SEM:
+            dados.pop(k)
+        else:
+            dados[k] = v
+    arq = notas / "revisoes" / f"{id_}.json"
+    arq.write_text(texto if texto is not None else json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
+    return arq
+
+
+_SEM = object()  # campo tirado do arquivo
+
+
+def _ciclo_rev(notas: Path) -> dict:
+    """O lote Fase 23 · 1 com o bilhete de volta (itens DONE) e o placar terminado de ID_FALSO3."""
+    (notas / "ponte.md").write_text(VOLTA.format(status="DONE"), encoding="utf-8")
+    if not (notas / "placares" / f"{ID_FALSO3}.json").exists():
+        _placar_falso(notas, ID_FALSO3, "Fase 23", "1", "2027-03-10T09:00:00-03:00", "2027-03-10T09:20:00-03:00", 1.0)
+    return _ciclo(notas)
+
+
+def test_fontes_leem_a_pasta_revisoes_so_json_com_id_valido(notas):
+    """Antes: o observa recusava a pasta revisoes (PermissionError)."""
+    arq = _rev(notas, ID_FALSO3)
+    fontes = observa.Fontes(notas)
+    assert fontes.permitido(arq) and json.loads(fontes.ler(arq))["lote"] == "1"
+    (notas / "revisoes" / "sub").mkdir()
+    for fora in ("x.txt", "sub/x.json", "../segredo.json", "-ruim.json", "a b.json"):
+        assert not fontes.permitido(notas / "revisoes" / fora), fora
+    assert fontes.revisao("../placares/x") == "id de execução inválido: '../placares/x'"
+
+
+def test_revisao_gravada_vale_com_os_numeros_a_hora_e_a_nota(notas):
+    _rev(notas, ID_FALSO3)
+    r = _ciclo_rev(notas)["revisao"]
+    assert r["estado"] == "gravada" and r["valida"] is True and r["motivo"] is None and r["id"] == ID_FALSO3
+    assert (r["correcoes_obrigatorias"], r["sugestoes"], r["hora"], r["nota"]) == (0, 2, "2027-03-10T09:40:00-03:00", "Revisado sem correção.")
+
+
+def test_revisao_a_nota_e_opcional(notas):
+    _rev(notas, ID_FALSO3, nota=_SEM)
+    r = _ciclo_rev(notas)["revisao"]
+    assert r["valida"] is True and r["nota"] is None
+
+
+def test_revisao_ausente_ainda_nao_gravada(notas):
+    r = _ciclo_rev(notas)["revisao"]
+    assert r["estado"] == "ausente" and r["valida"] is False and "revisão ainda não gravada" in r["motivo"]
+
+
+def test_revisao_so_da_primeira_execucao_do_lote_nao_vale(notas):
+    """Lote em duas execuções (uma continuação): vale só a revisão da mais recente."""
+    _rev(notas, ID_FALSO3)
+    _placar_falso(notas, ID_FALSO4, "Fase 23", "1", "2027-03-10T12:00:00-03:00", "2027-03-10T12:20:00-03:00", 2.0)
+    r = _ciclo_rev(notas)["revisao"]
+    assert r["id"] == ID_FALSO4 and r["estado"] == "ausente" and r["valida"] is False
+    assert f"a de {ID_FALSO3} é de uma execução anterior do lote e não vale" in r["motivo"]
+    _rev(notas, ID_FALSO4)
+    assert _ciclo(notas)["revisao"]["valida"] is True
+
+
+@pytest.mark.parametrize(("texto", "campos", "motivo"), [
+    ('{"etapa": "Fase 23", "lote": "1", "hora": "2027-03-10T09:40', {}, "ilegível: JSONDecodeError"),  # pela metade
+    ("", {}, "ilegível: JSONDecodeError"),
+    ("[1, 2]", {}, "não é um objeto JSON"),
+    (None, {"correcoes_obrigatorias": True}, "correcoes_obrigatorias não é um número inteiro (true)"),
+    (None, {"sugestoes": False}, "sugestoes não é um número inteiro (false)"),
+    (None, {"correcoes_obrigatorias": -1}, "correcoes_obrigatorias negativo"),
+    (None, {"sugestoes": 1.5}, "sugestoes não é um número inteiro (1.5)"),
+    (None, {"correcoes_obrigatorias": "0"}, 'correcoes_obrigatorias não é um número inteiro ("0")'),
+    (None, {"correcoes_obrigatorias": None}, "correcoes_obrigatorias não é um número inteiro (null)"),
+    (None, {"correcoes_obrigatorias": _SEM}, "falta o campo correcoes_obrigatorias"),
+    (None, {"hora": _SEM, "sugestoes": _SEM}, "faltam os campos hora, sugestoes"),
+    (None, {"etapa": "Fase 22"}, "a revisão é de Fase 22 · Lote 1, não de Fase 23 · Lote 1: não vale"),
+    (None, {"lote": "2"}, "não de Fase 23 · Lote 1: não vale"),
+    (None, {"hora": "ontem"}, "hora ilegível"),
+    (None, {"hora": "2027-03-10T09:40:00"}, "hora ilegível"),  # sem fuso
+    (None, {"nota": 7}, "nota não é texto"),
+])  # fmt: skip
+def test_revisao_com_defeito_nunca_conta_como_revisado(notas, texto, campos, motivo):
+    _rev(notas, ID_FALSO3, texto, **campos)
+    r = _ciclo_rev(notas)["revisao"]
+    assert r["estado"] == "com defeito" and r["valida"] is False, r
+    assert r["correcoes_obrigatorias"] is None and r["sugestoes"] is None
+    assert "não conta como revisado" in r["motivo"] and motivo in r["motivo"], r["motivo"]
+
+
+def test_revisao_le_so_o_arquivo_do_id_e_so_quando_muda(notas, monkeypatch):
+    """A aba pede a cada 2 s: só o arquivo da execução é aberto (nunca a pasta inteira), e de novo só quando a
+    data ou o tamanho mudam."""
+    for k in range(30):
+        _rev(notas, f"20270101-0000{k:02d}-aaaaaa")
+    _rev(notas, ID_FALSO3)
+    (notas / "ponte.md").write_text(VOLTA.format(status="DONE"), encoding="utf-8")
+    _placar_falso(notas, ID_FALSO3, "Fase 23", "1", "2027-03-10T09:00:00-03:00", "2027-03-10T09:20:00-03:00", 1.0)
+    obs = observa.Observa(notas, b"", vivo=lambda pid: True)
+    abertos, listados = [], []
+    ler, iterdir, glob = observa.Fontes.ler, pathlib.Path.iterdir, pathlib.Path.glob
+    monkeypatch.setattr(observa.Fontes, "ler", lambda self, arq: abertos.append(Path(arq).parent.name + "/" + Path(arq).name) or ler(self, arq))
+    monkeypatch.setattr(pathlib.Path, "iterdir", lambda self: listados.append(self.name) or iterdir(self))
+    monkeypatch.setattr(pathlib.Path, "glob", lambda self, *a, **k: listados.append(self.name) or glob(self, *a, **k))
+    assert obs.ciclo()["revisao"]["valida"] is True
+    assert [a for a in abertos if a.startswith("revisoes/") and a != f"revisoes/{ID_FALSO3}.json"] == []
+    assert abertos.count(f"revisoes/{ID_FALSO3}.json") == 1 and "revisoes" not in listados
+    abertos.clear()
+    obs.ciclo()
+    assert f"revisoes/{ID_FALSO3}.json" not in abertos  # nada mudou: não abre de novo
+    _rev(notas, ID_FALSO3, correcoes_obrigatorias=12)
+    assert obs.ciclo()["revisao"]["correcoes_obrigatorias"] == 12 and abertos.count(f"revisoes/{ID_FALSO3}.json") == 1
+
+
+@pytest.mark.parametrize(("campos", "momento", "portao", "ponto5"), [
+    (None, "em revisão", "none", "none"),
+    ({}, "revisado", "warn", "warn"),
+    ({"correcoes_obrigatorias": 1}, "correção", "none", "err"),
+    ({"correcoes_obrigatorias": True}, "em revisão", "none", "none"),  # com defeito: nunca parece revisão boa
+])  # fmt: skip
+def test_ciclo_os_tres_momentos_da_etapa_5(notas, campos, momento, portao, ponto5):
+    """Antes: Portão 3 sempre âmbar na etapa 5, e o ponto 5 sem fonte."""
+    if campos is not None:
+        _rev(notas, ID_FALSO3, **campos)
+    c = _ciclo_rev(notas)
+    assert c["agora"]["n"] == 5 and c["revisao"]["momento"] == momento
+    assert c["portoes"][2]["cor"] == portao and c["fases"][5]["cor"] == ponto5
+    assert momento in c["agora"]["razao"] or (momento == "correção" and "correção obrigatória" in c["agora"]["razao"])
+
+
+# ── A aba Placar: O1 (a versão do plano na linha DET do bilhete do chat) e O5 (o resultado da revisão) ─────
+
+
+VOLTA_DET = VOLTA.format(status="DONE").replace("Fase: 23 · Lote: 1\n\nITENS", "Fase: 23 · Lote: 1\nDET: docs\\plano\\det.md v1.12 (§3: RQ-1).\n\nITENS", 1)
+
+
+@pytest.mark.parametrize(("ponte", "versao", "motivo"), [
+    (VOLTA_DET, "v1.12", None),
+    (VOLTA.format(status="DONE"), None, "não tem a linha DET"),
+    (VOLTA_DET.replace(" v1.12 ", " "), None, "não traz a versão"),
+    (VOLTA_DET.replace("v1.12", "vx.12"), None, "não traz a versão"),
+])  # fmt: skip
+def test_o1_a_versao_da_linha_det_do_bilhete_do_chat(notas, ponte, versao, motivo):
+    """Antes: o O1 era sempre "—" (sem fonte numa cópia)."""
+    (notas / "ponte.md").write_text(ponte, encoding="utf-8")
+    _placar_falso(notas, ID_FALSO3, "Fase 23", "1", "2027-03-10T09:00:00-03:00", "2027-03-10T09:20:00-03:00", 1.0)
+    e, c = _etapas(notas, ID_FALSO3), _ciclo(notas)
+    assert e["det"]["versao"] == versao and c["det"]["versao"] == versao
+    if versao:
+        assert e["det"]["linha"] == 3 and c["fases"][1]["o"] == {"codigo": "O1", "tipo": "medido", "texto": f"linha DET do bilhete do chat ({versao})"}
+    else:
+        assert motivo in e["det"]["motivo"] and c["fases"][1]["o"]["tipo"] == "—" and motivo in c["fases"][1]["o"]["texto"]
+
+
+def test_o1_sem_o_bilhete_do_lote_no_ponte_md(notas):
+    """O placar de um lote cujo bilhete do chat não está no ponte.md: "—" com o motivo."""
+    e = _etapas(notas, ID_LOTE2)
+    assert e["det"]["versao"] is None and "sem o bilhete do chat do lote" in e["det"]["motivo"]
+
+
+@pytest.mark.parametrize(("campos", "cor", "resultado"), [
+    ({}, "ok", "sem correção obrigatória · 2 sugestões · às 09:40"),
+    ({"correcoes_obrigatorias": 1, "sugestoes": 1}, "warn", "1 correção obrigatória · 1 sugestão · às 09:40"),
+    ({"correcoes_obrigatorias": 2, "sugestoes": 0}, "warn", "2 correções obrigatórias · 0 sugestões · às 09:40"),
+])  # fmt: skip
+def test_o5_o_resultado_da_revisao_na_aba_placar_e_na_linha_o5(notas, campos, cor, resultado):
+    """Antes: o O5 era sempre "—" e o ponto 5 cinza (sem fonte gravada)."""
+    _rev(notas, ID_FALSO3, **campos)
+    (notas / "ponte.md").write_text(VOLTA_DET, encoding="utf-8")
+    _placar_falso(notas, ID_FALSO3, "Fase 23", "1", "2027-03-10T09:00:00-03:00", "2027-03-10T09:20:00-03:00", 1.0)
+    e = _etapas(notas, ID_FALSO3)
+    assert e["revisao"]["valida"] is True and e["revisao"]["resultado"] == resultado
+    assert e["etapas"][5]["cor"] == cor and resultado in e["etapas"][5]["razao"]
+    o5 = _ciclo(notas)["fases"][5]["o"]
+    assert o5["tipo"] == "medido" and resultado in o5["texto"]
+
+
+def test_o5_na_aba_placar_vale_a_execucao_mais_recente_do_lote(notas):
+    """O placar da primeira execução de um lote com continuação: vale a revisão da mais recente, como nas abas
+    Ciclo e Ao vivo; a revisão só da primeira não conta."""
+    _rev(notas, ID_FALSO3)
+    (notas / "ponte.md").write_text(VOLTA_DET, encoding="utf-8")
+    _placar_falso(notas, ID_FALSO3, "Fase 23", "1", "2027-03-10T09:00:00-03:00", "2027-03-10T09:20:00-03:00", 1.0)
+    _placar_falso(notas, ID_FALSO4, "Fase 23", "1", "2027-03-10T12:00:00-03:00", "2027-03-10T12:20:00-03:00", 2.0)
+    e = _etapas(notas, ID_FALSO3)
+    assert e["revisao"]["id"] == ID_FALSO4 and e["revisao"]["valida"] is False
+    assert "execução anterior do lote e não vale" in e["revisao"]["motivo"] and e["etapas"][5]["cor"] == "none"
+
+
+@pytest.mark.parametrize("campos", [{"correcoes_obrigatorias": True}, {"sugestoes": -2}, {"lote": "9"}])
+def test_o5_com_defeito_fica_sem_resultado_com_o_motivo(notas, campos):
+    _rev(notas, ID_FALSO3, **campos)
+    (notas / "ponte.md").write_text(VOLTA_DET, encoding="utf-8")
+    _placar_falso(notas, ID_FALSO3, "Fase 23", "1", "2027-03-10T09:00:00-03:00", "2027-03-10T09:20:00-03:00", 1.0)
+    e = _etapas(notas, ID_FALSO3)
+    assert e["revisao"]["valida"] is False and "resultado" not in e["revisao"]
+    assert "não conta como revisado" in e["revisao"]["motivo"] and e["etapas"][5]["cor"] == "none"
+    assert _ciclo(notas)["fases"][5]["o"]["tipo"] == "—"
+
+
+def test_ciclo_o_momento_so_vale_na_etapa_5(notas):
+    _rev(notas, ID_FALSO3)
+    _estado_json(notas, ID_FALSO3, "Fase 23", "1", "rodando", "2027-03-10T09:00:00-03:00")
+    c = _ciclo_rev(notas)
+    assert c["agora"]["n"] == 3 and c["revisao"]["momento"] is None and c["portoes"][2]["cor"] == "none"
 
 
 def _par(lote: int, volta: str | None) -> str:
@@ -705,7 +1048,7 @@ def test_ciclo_sem_ponte_md_nem_execucao(tmp_path):
     vazio.mkdir()
     c = observa.Observa(vazio, b"").ciclo()
     assert c["lote"] is None and c["agora"]["n"] is None
-    assert [p["cor"] for p in c["portoes"]] == ["none", "none", "warn"]
+    assert [p["cor"] for p in c["portoes"]] == ["none", "none", "none"]
     assert c["lotes_por_etapa"] == [] and c["status_por_lote"] == []
     assert [f["o"]["tipo"] for f in c["fases"]] == ["—"] * 7
 

@@ -392,7 +392,8 @@ def test_nome_com_acento_e_espaco_caminho_com_espaco_e_aspas_simples_chegam_ao_i
               valores=_valores(p, nome="Gestão d'Água · Ação", regra=regra, testes="pytest -q 'tests\\ unitários\\'"))  # fmt: skip
     assert r["ultima"] == "INSTALAÇÃO PRONTA", r["saida"] + r["stderr"]
     dados = yaml.safe_load((p / "auto-bridge" / "bridge.yaml").read_text(encoding="utf-8"))
-    assert dados["projeto"]["nome"] == "Gestão d'Água · Ação"
+    assert dados["projeto"]["nome"] == "Gestão d'Água · Ação" and dados["autonomia"] is True  # sem -Autonomia: ligada
+    assert dados["tester"] is True  # sem -Tester: ligado
     assert dados["regras_do_dominio"] == ["nunca apagar 'clientes'", "dados\\ fora do git", "-começa com hífen", "pasta com espaço\\"]
     assert dados["execucao"]["comando_testes"] == "pytest -q 'tests\\ unitários\\'"
     assert isinstance(dados["execucao"]["porta_observa"], int) and dados["execucao"]["porta_observa"] >= 8702
@@ -425,6 +426,97 @@ def test_por_file_valores_com_acento_e_aspas_simples_chegam_inteiros(tmp_path):
     assert "projeto com código só instala com -ComCodigo, e falta combinar o roteiro B com o chat" in saida
     assert "FALTA RESOLVER: 1" in saida and "SAIDA=1" in saida
     assert not (p / "auto-bridge").exists()
+
+
+def test_autonomia_desligada_chega_ao_iniciar_de_verdade_e_o_padrao_e_ligada(tmp_path, git_global):
+    p = _projeto(tmp_path, "com autonomia")
+    r = rodar(p, git_global, iniciar_real=True, valores=_valores(p) + " $false 'desligada' $true")
+    assert r["ultima"] == "INSTALAÇÃO PRONTA", r["saida"] + r["stderr"]
+    assert yaml.safe_load((p / "auto-bridge" / "bridge.yaml").read_text(encoding="utf-8"))["autonomia"] is False
+    assert "· autonomia desligada" in r["saida"]
+
+
+def test_por_file_autonomia_invalida_recusa_com_o_valor_e_desligada_aparece_nos_valores(tmp_path):
+    p = tmp_path / "vazia"
+    p.mkdir()
+    saida = _por_file(tmp_path, f"$projeto = {_ps(p)}", "-Nome 'X' -Servidor 'ponte-x' -Prefixo 'ponte_x_' -Regra 'r' -Autonomia 'talvez'")
+    assert "-Autonomia aceita ligada ou desligada (veio: talvez)" in saida and "SAIDA=1" in saida, saida
+    assert not (p / "auto-bridge").exists()
+    q = tmp_path / "com código"
+    (q / "src").mkdir(parents=True)
+    (q / "src" / "a.py").write_text("x", encoding="utf-8")
+    saida = _por_file(tmp_path, f"$projeto = {_ps(q)}", "-Nome 'X' -Servidor 'ponte-x' -Prefixo 'ponte_x_' -Regra 'r' -Autonomia 'Desligada'")
+    assert "· 1 regra(s) · autonomia desligada · tester ligado" in saida, saida
+    assert not (q / "auto-bridge").exists()
+
+
+def test_por_file_tester_invalido_recusa_com_o_valor_e_desligado_aparece_nos_valores(tmp_path):
+    p = tmp_path / "vazia"
+    p.mkdir()
+    saida = _por_file(tmp_path, f"$projeto = {_ps(p)}", "-Nome 'X' -Servidor 'ponte-x' -Prefixo 'ponte_x_' -Regra 'r' -Tester 'talvez'")
+    assert "-Tester aceita ligado ou desligado (veio: talvez)" in saida and "SAIDA=1" in saida, saida
+    assert not (p / "auto-bridge").exists()
+    q = tmp_path / "com código"
+    (q / "src").mkdir(parents=True)
+    (q / "src" / "a.py").write_text("x", encoding="utf-8")
+    saida = _por_file(tmp_path, f"$projeto = {_ps(q)}", "-Nome 'X' -Servidor 'ponte-x' -Prefixo 'ponte_x_' -Regra 'r' -Tester 'Desligado'")
+    assert "· autonomia ligada · tester desligado" in saida, saida
+    assert not (q / "auto-bridge").exists()
+
+
+def test_tester_desligado_chega_ao_iniciar_de_verdade_e_o_padrao_e_ligado(tmp_path, git_global):
+    p = _projeto(tmp_path, "com tester")
+    r = rodar(p, git_global, iniciar_real=True, valores=_valores(p) + " $false 'ligada' $true 'desligado' $true")
+    assert r["ultima"] == "INSTALAÇÃO PRONTA", r["saida"] + r["stderr"]
+    assert yaml.safe_load((p / "auto-bridge" / "bridge.yaml").read_text(encoding="utf-8"))["tester"] is False
+    assert "· tester desligado" in r["saida"]
+
+
+def test_por_file_revisor_invalido_recusa_com_o_valor_e_desligado_aparece_nos_valores(tmp_path):
+    p = tmp_path / "vazia"
+    p.mkdir()
+    saida = _por_file(tmp_path, f"$projeto = {_ps(p)}", "-Nome 'X' -Servidor 'ponte-x' -Prefixo 'ponte_x_' -Regra 'r' -Revisor 'talvez'")
+    assert "-Revisor aceita ligado ou desligado (veio: talvez)" in saida and "SAIDA=1" in saida, saida
+    assert not (p / "auto-bridge").exists()
+    q = tmp_path / "com código"
+    (q / "src").mkdir(parents=True)
+    (q / "src" / "a.py").write_text("x", encoding="utf-8")
+    saida = _por_file(tmp_path, f"$projeto = {_ps(q)}", "-Nome 'X' -Servidor 'ponte-x' -Prefixo 'ponte_x_' -Regra 'r' -Revisor 'Desligado'")
+    assert "· tester ligado · revisor desligado" in saida, saida
+    assert not (q / "auto-bridge").exists()
+
+
+def test_revisor_desligado_chega_ao_iniciar_de_verdade_e_o_padrao_e_ligado(tmp_path, git_global):
+    p = _projeto(tmp_path, "com revisor")
+    r = rodar(p, git_global, iniciar_real=True, valores=_valores(p) + " $false 'ligada' $true 'ligado' $true 'desligado' $true")
+    assert r["ultima"] == "INSTALAÇÃO PRONTA", r["saida"] + r["stderr"]
+    dados = yaml.safe_load((p / "auto-bridge" / "bridge.yaml").read_text(encoding="utf-8"))
+    assert dados["revisor"] is False and dados["tester"] is True
+    assert "· revisor desligado" in r["saida"]
+
+
+def test_por_file_fila_invalida_recusa_com_o_valor_e_desligada_aparece_nos_valores(tmp_path):
+    p = tmp_path / "vazia"
+    p.mkdir()
+    saida = _por_file(tmp_path, f"$projeto = {_ps(p)}", "-Nome 'X' -Servidor 'ponte-x' -Prefixo 'ponte_x_' -Regra 'r' -Fila 'ligado'")
+    assert "-Fila aceita ligada ou desligada (veio: ligado)" in saida and "SAIDA=1" in saida, saida
+    assert not (p / "auto-bridge").exists()
+    q = tmp_path / "com código"
+    (q / "src").mkdir(parents=True)
+    (q / "src" / "a.py").write_text("x", encoding="utf-8")
+    saida = _por_file(tmp_path, f"$projeto = {_ps(q)}", "-Nome 'X' -Servidor 'ponte-x' -Prefixo 'ponte_x_' -Regra 'r' -Fila 'Desligada'")
+    assert "· revisor ligado · fila desligada" in saida, saida
+    assert not (q / "auto-bridge").exists()
+
+
+def test_fila_desligada_chega_ao_iniciar_de_verdade_e_o_padrao_e_ligada(tmp_path, git_global):
+    p = _projeto(tmp_path, "com fila")
+    r = rodar(p, git_global, iniciar_real=True,
+              valores=_valores(p) + " $false 'ligada' $true 'ligado' $true 'ligado' $true 'desligada' $true")  # fmt: skip
+    assert r["ultima"] == "INSTALAÇÃO PRONTA", r["saida"] + r["stderr"]
+    dados = yaml.safe_load((p / "auto-bridge" / "bridge.yaml").read_text(encoding="utf-8"))
+    assert dados["fila"] is False and dados["revisor"] is True
+    assert "· fila desligada" in r["saida"]
 
 
 def test_por_file_caminho_com_espaco_e_barra_no_fim_e_recusado_com_a_causa(tmp_path):
@@ -608,6 +700,67 @@ def test_o_comando_da_etapa_5_e_powershell_valido_e_so_usa_opcoes_do_install(tmp
     assert "INSTALAÇÃO PRONTA" in _bloco_do_prompt() and "FALTA RESOLVER" in _bloco_do_prompt()
     texto = INSTALL.read_bytes().decode("utf-8-sig")
     assert "'INSTALAÇÃO PRONTA'" in texto and '"FALTA RESOLVER: $faltas"' in texto
+
+
+def test_o_prompt_avisa_da_autonomia_na_etapa_3_e_passa_a_escolha_na_etapa_5():
+    """Etapa 3: nasce ligada, o que permite, o que nunca permite, como desligar e a pergunta; etapa 5: a
+    opção -Autonomia 'desligada', que o install.ps1 aceita."""
+    bloco = _bloco_do_prompt()
+    etapa3 = bloco.split("ETAPA 3 · ", 1)[1].split("ETAPA 4 · ", 1)[0]
+    for t in ("a autonomia do chat nasce ligada", 'a sua revisão vale como o meu "Entregue"', "você manda o próximo lote dessa fila",
+              "Ela nunca permite: publicar no GitHub público, reiniciar programas, aprovar pedido de permissão",
+              "Desligada, você só confere e conta", "autonomia: true por autonomia: false", "Pergunte se ela fica ligada."):  # fmt: skip
+        assert t in etapa3, t
+    etapa5 = bloco.split("ETAPA 5 · ", 1)[1].split("ETAPA 6 · ", 1)[0]
+    assert "termina com -Autonomia 'desligada'; ligada, não use a opção." in etapa5
+    texto = INSTALL.read_bytes().decode("utf-8-sig")
+    assert "[string]$Autonomia, [string]$Tester, [string]$Revisor,\n      [string]$Fila)" in texto.replace("\r\n", "\n")
+    assert "--autonomia=$($V.Autonomia)" in texto
+
+
+def test_o_prompt_avisa_do_revisor_na_etapa_3_e_passa_a_escolha_na_etapa_5():
+    """Etapa 3: nasce ligado, só lê, o parecer é apoio, o custo à parte, como desligar e a pergunta; etapa 5: a opção
+    -Revisor 'desligado', que o install.ps1 aceita."""
+    bloco = _bloco_do_prompt()
+    etapa3 = bloco.split("ETAPA 3 · ", 1)[1].split("ETAPA 4 · ", 1)[0]
+    for t in ("o revisor nasce ligado", "sem poder gravar nada", "O parecer é apoio", "a revisão do chat continua sendo a que vale",
+              "à parte do custo do lote", "revisor: true por revisor: false"):  # fmt: skip
+        assert t in etapa3, t
+    assert etapa3.count("Pergunte se ele fica ligado.") == 2
+    etapa5 = bloco.split("ETAPA 5 · ", 1)[1].split("ETAPA 6 · ", 1)[0]
+    assert "termina também com -Revisor 'desligado'; ligado, não use a opção." in etapa5
+    texto = INSTALL.read_bytes().decode("utf-8-sig")
+    assert '"--revisor=$($V.Revisor)"' in texto
+
+
+def test_o_prompt_avisa_da_fila_na_etapa_3_e_passa_a_escolha_na_etapa_5():
+    """Etapa 3: nasce ligada, até 3 lotes, para ao primeiro sinal ruim e no Parar, nada vai à linha principal, o chat
+    revisa todos no fim, como desligar e a pergunta; etapa 5: a opção -Fila 'desligada', que o install.ps1 aceita."""
+    bloco = _bloco_do_prompt()
+    etapa3 = bloco.split("ETAPA 3 · ", 1)[1].split("ETAPA 4 · ", 1)[0]
+    for t in ("a fila de bilhetes nasce ligada", "até 3 lotes", "sem nenhuma ressalva", "se eu clicar em Parar",
+              "Nada vai para a linha principal", "você revisa todos os lotes dela", "fila: true por fila: false",
+              "Pergunte se ela fica ligada."):  # fmt: skip
+        assert t in etapa3, t
+    etapa5 = bloco.split("ETAPA 5 · ", 1)[1].split("ETAPA 6 · ", 1)[0]
+    assert "termina também com -Fila 'desligada'; ligada, não use a opção." in etapa5
+    texto = INSTALL.read_bytes().decode("utf-8-sig")
+    assert '"--fila=$($V.Fila)"' in texto
+
+
+def test_o_prompt_avisa_do_tester_na_etapa_3_e_passa_a_escolha_na_etapa_5():
+    """Etapa 3: nasce ligado, que é um programa, a regra de fechar, as perguntas (comando, partes, preparo), como
+    desligar e a pergunta; etapa 5: a opção -Tester 'desligado', que o install.ps1 aceita."""
+    bloco = _bloco_do_prompt()
+    etapa3 = bloco.split("ETAPA 3 · ", 1)[1].split("ETAPA 4 · ", 1)[0]
+    for t in ("o tester nasce ligado", "um programa, que não usa o modelo", "o lote só fecha com o último commit passando",
+              "Pergunte o comando de testes", "se a suíte se divide em partes", "preparo", "tester: true por tester: false",
+              "Pergunte se ele fica ligado."):  # fmt: skip
+        assert t in etapa3, t
+    etapa5 = bloco.split("ETAPA 5 · ", 1)[1].split("ETAPA 6 · ", 1)[0]
+    assert "termina também com -Tester 'desligado'; ligado, não use a opção." in etapa5
+    texto = INSTALL.read_bytes().decode("utf-8-sig")
+    assert '"--tester=$($V.Tester)"' in texto
 
 
 @pytest.fixture(scope="module")
@@ -902,10 +1055,20 @@ def test_as_novidades_comecam_pela_versao_do_bridge_yaml_e_vao_da_mais_nova_para
     texto = LEIAME[idioma].read_text(encoding="utf-8")
     secao = texto.split("\n" + titulo, 1)[1].split("\n## ", 1)[0]
     versoes = re.findall(r"(?m)^### (\d+)\.(\d+)\.(\d+)\s*$", secao)
-    assert [".".join(v) for v in versoes] == ["0.4.0", "0.3.0", "0.2.0"]
+    assert [".".join(v) for v in versoes] == ["0.5.0", "0.4.0", "0.3.0", "0.2.0"]
     atual = re.search(r"(?m)^versao_metodo:\s*(\S+)", (RAIZ / "bridge.yaml").read_text(encoding="utf-8")).group(1)
     assert ".".join(versoes[0]) == atual
     assert versoes == sorted(versoes, key=lambda v: tuple(map(int, v)), reverse=True)
+
+
+def test_a_linha_do_tools_bridge_cita_o_tester_e_o_revisor_e_o_ingles_diz_your_yes():
+    pt, en = (LEIAME[k].read_text(encoding="utf-8") for k in ("pt", "en"))
+    linha_pt = next(x for x in pt.splitlines() if x.startswith("| [tools-bridge]"))
+    linha_en = next(x for x in en.splitlines() if x.startswith("| [tools-bridge]"))
+    assert "o tester" in linha_pt and "o revisor" in linha_pt, linha_pt
+    assert "the tester" in linha_en and "the reviewer" in linha_en, linha_en
+    assert "can count as your yes at delivery" in en and "the chat's review counts as your yes)" in en
+    assert "count as it" not in en and "counts as it" not in en
 
 
 @pytest.mark.parametrize("idioma", ["pt", "en"])

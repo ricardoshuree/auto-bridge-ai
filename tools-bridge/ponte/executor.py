@@ -8,6 +8,9 @@ como pedido; registra tudo na pasta da execução (ver ponte.py). No estado.json
 guarda os números do resultado do SDK (custo, tokens, turnos, duração, subtype, modelo) e os
 commits do início e do fim; em todo final, grava o placar (tools-bridge/placar/placar.py) em
 <bridge-notes>/placares/<id>.json (falha do placar vira evento "aviso", nunca derruba o lote).
+Execução que volta vazia (zero turnos no resultado do SDK, sem erro e sem bilhete de volta novo): segue
+"esperando resposta", com vazia=true no estado.json e o motivo dizendo que nada foi feito e que a mesma
+mensagem pode ser reenviada (MOTIVO_VAZIA_CONTINUACAO ou MOTIVO_VAZIA_ENTREGA); turnos ausentes não contam.
 
 Uso (normalmente só pelo servidor):  python tools-bridge/ponte/executor.py <pasta da execução>
 
@@ -67,6 +70,22 @@ que terminou inteiro (bilhete de volta completo e nenhum item sem [x]): "termina
 continua a sessão, como depois de qualquer parada. A ação parar (sinal parar) segue igual e vale
 também depois do pedido.
 
+O tester (tools-bridge/tester/tester.py, um programa que não gasta modelo): com tester: true no bridge.yaml
+(lido uma vez, no começo; campo tester no estado.json), o executor sobe o tester no começo do lote
+(vigiar, com o pid do executor e, numa continuação, --continuacao: começa pelo commit atual) e o encerra
+no fim (arquivo tester_parar; Parar também vale para ele). O pedido ganha o TEXTO_TESTER_LIGADO (testes
+só do que tocou, nada de suíte inteira, --esperar no fim). Falha de teste: o mesmo gancho da parada
+entrega o recado (RECADO_TESTER_FALHA) uma vez por parte e commit, com a parte, os testes e o arquivo
+da saída; tester que não testou (sem comando, preparo que falhou, erro): RECADO_TESTER_NAO_RODOU, uma vez.
+Fechar: com o tester ligado, "terminado" só com o último commit de código passando; o executor espera o
+veredicto (tester_fechando no estado.json). Falhou, ou ficou sem veredicto: "esperando resposta", com o
+motivo. O tester não rodou, ou nenhum commit de código: fecha como antes, com isso dito em
+tester_fechamento.
+
+A fila de bilhetes (fila.py): no fim de todo lote, depois do estado final e do placar gravados, a fila decide se
+o próximo bilhete de <bridge-notes>\\fila\\ começa (pela ponte.entregar, num executor novo) ou para, com o motivo no
+campo fila do estado.json. Sem bilhete esperando, nada muda.
+
 Ambiente: o executor recebe PONTE_BRIDGE_YAML do servidor (o bridge.yaml em uso), mas o Claude
 Code nasce sem ela (sem_variavel_da_ponte): um comando dele que importe a ponte de outra cópia leria
 o bridge.yaml errado.
@@ -85,6 +104,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -146,9 +166,12 @@ def apendice() -> str:
 LEMBRETE_PORTUGUES = "Escreva sempre em português, também nas mensagens curtas entre comandos."
 
 
-def mensagem_do_pedido(mensagem: str) -> str:
-    """O pedido que vai ao Claude Code, com o lembrete do português no fim (uma vez só)."""
+def mensagem_do_pedido(mensagem: str, texto_tester: str | None = None) -> str:
+    """O pedido que vai ao Claude Code, com o texto do tester (ligado) e o lembrete do português no fim
+    (cada um uma vez só)."""
     texto = (mensagem or "").rstrip()
+    if texto_tester and texto_tester not in texto:
+        texto = f"{texto}\n\n{texto_tester}"
     if LEMBRETE_PORTUGUES in texto:
         return texto
     return f"{texto}\n\n{LEMBRETE_PORTUGUES}"
@@ -272,8 +295,13 @@ def gancho_da_parada(pasta: Path, sinal: dict):
         try:
             if not isinstance(entrada, dict) or entrada.get("agent_id"):
                 return {}
+            textos = recados_do_tester(pasta, sinal)
+            evento = entrada.get("hook_event_name")
             if sinal.get("recado_em") or not (pasta / ponte.ARQUIVO_PARAR_NO_ITEM).exists():
-                return {}
+                if not textos:
+                    return {}
+                return {"hookSpecificOutput": {"hookEventName": evento if evento in EVENTOS_DO_GANCHO else "PostToolUse",
+                                               "additionalContext": "\n\n".join(textos)}}  # fmt: skip
             hora = ponte.agora()
             sinal["recado_em"] = hora
             if sinal.get("origem") is None:
@@ -281,9 +309,8 @@ def gancho_da_parada(pasta: Path, sinal: dict):
             ponte.atualizar_estado(pasta, recado_entregue_em=hora, parada_origem=sinal["origem"])
             ponte.registrar_evento(pasta, "recado_entregue", "recado de parada entregue ao agente principal",
                                    ferramenta=str(entrada.get("tool_name") or ""), origem=sinal["origem"])  # fmt: skip
-            evento = entrada.get("hook_event_name")
             return {"hookSpecificOutput": {"hookEventName": evento if evento in EVENTOS_DO_GANCHO else "PostToolUse",
-                                           "additionalContext": recado_da_parada(sinal)}}  # fmt: skip
+                                           "additionalContext": "\n\n".join([*textos, recado_da_parada(sinal)])}}  # fmt: skip
         except Exception as e:  # noqa: BLE001 (o gancho nunca derruba a ferramenta; o motivo vai no aviso)
             try:
                 ponte.registrar_evento(pasta, "aviso", f"gancho da parada falhou: {type(e).__name__}: {e}")
@@ -292,6 +319,352 @@ def gancho_da_parada(pasta: Path, sinal: dict):
             return {}
 
     return gancho
+
+
+# ── O tester ─────────────────────────────────────────────────────────────────
+
+TESTER = Path(__file__).resolve().parents[1] / "tester" / "tester.py"
+ESPERA_ENCERRAR_TESTER_S = 60  # quanto o executor espera o tester tirar as cópias e sair
+INTERVALO_TESTER_S = 1.0
+CAMPO_TESTER = "tester"  # estado.json: a configuração do tester no começo do lote
+_TESTERS: dict[str, subprocess.Popen] = {}  # pasta da execução → processo do tester
+
+TEXTO_TESTER_LIGADO = (
+    "O tester está ligado neste lote: um programa (não gasta modelo) roda os testes do projeto numa cópia, a "
+    "cada commit, enquanto você segue. Em cada item, rode só os testes do que tocou; não rode a suíte inteira. "
+    "Se a ponte avisar que um teste falhou, corrija antes de começar outro item. No fim, antes do bilhete de "
+    "volta, rode `{esperar}` e só feche o lote com o veredicto \"passou\" (se ele disser que ainda está "
+    "testando, rode de novo). Se a ponte avisar que o tester não rodou, rode os testes como antes e diga isso "
+    "no bilhete de volta."
+)
+RECADO_TESTER_FALHA = (
+    "Recado da ponte: o tester (o programa que roda os testes numa cópia) achou falha no commit {curto}{item}: "
+    "parte {indice} ({comando}), {estado}. Testes que falharam: {testes}. Saída inteira: {saida}. Corrija "
+    "antes de começar outro item: rode esses testes, corrija e faça o commit; o tester testa o commit novo "
+    "sozinho."
+)
+RECADO_TESTER_NAO_RODOU = (
+    "Recado da ponte: o tester não testou neste lote ({motivo}). Nada foi testado por ele, e isto não quer "
+    "dizer que passou. Rode os testes como antes (o comando_testes do bridge.yaml, em primeiro plano) e diga "
+    "no bilhete de volta que o tester não rodou."
+)
+
+
+def _modulo_tester():
+    """tools-bridge/tester/tester.py, importado no uso (os testes trocam esta função)."""
+    pasta = str(TESTER.parent)
+    if pasta not in sys.path:
+        sys.path.insert(0, pasta)
+    import tester
+
+    return tester
+
+
+def comando_esperar() -> str:
+    """O comando do --esperar como o Claude Code o roda, a partir da raiz do projeto."""
+    cfg = ponte.config()
+    ferramentas = cfg.raiz_auto_bridge / "tools-bridge"
+    return (f"uv run --project {cfg.relativo(ferramentas)} python "
+            f"{cfg.relativo(ferramentas / 'tester' / 'tester.py')} --esperar")  # fmt: skip
+
+
+def texto_do_tester(cfg_tester) -> str | None:
+    """O texto que o desenvolvedor recebe no começo: com o tester ligado, o TEXTO_TESTER_LIGADO; desligado,
+    nada muda."""
+    if cfg_tester is None or not cfg_tester.ligado:
+        return None
+    return TEXTO_TESTER_LIGADO.format(esperar=comando_esperar())
+
+
+def config_do_tester(pasta: Path):
+    """A configuração do tester, lida uma vez no começo do lote (campo tester no estado.json). Avisos
+    viram eventos "aviso"; falha ao ler: None, com o aviso. Nunca levanta."""
+    try:
+        cfg = _modulo_tester().ler_config(ponte.config().arquivo)
+    except Exception as e:  # noqa: BLE001 (o tester nunca derruba o lote)
+        ponte.registrar_evento(pasta, "aviso", f"tester não lido: {type(e).__name__}: {e}; o lote segue sem tester")
+        return None
+    for aviso in cfg.avisos:
+        ponte.registrar_evento(pasta, "aviso", aviso, campo="tester")
+    ponte.atualizar_estado(pasta, **{CAMPO_TESTER: {
+        "ligado": cfg.ligado, "partes": len(cfg.partes), "partes_juntas": cfg.partes_juntas,
+        "preparo": cfg.preparo, "timeout_s": cfg.timeout_s, "sem_testes": cfg.sem_testes, "invalido": cfg.invalido}})  # fmt: skip
+    return cfg
+
+
+def subir_tester(pasta: Path, pedido: dict, cfg_tester) -> subprocess.Popen | None:
+    """Sobe o tester (vigiar) com o pid do executor; numa continuação, --continuacao. Desligado: None.
+    Falha ao subir: tester.json com a situação erro (o recado diz que não rodou) e o aviso."""
+    if cfg_tester is None or not cfg_tester.ligado:
+        return None
+    cmd = [sys.executable, str(TESTER), "vigiar", str(pasta), "--pid-pai", str(os.getpid())]
+    if pedido.get("resume"):
+        cmd.append("--continuacao")
+    inicio = ponte.ler_json(pasta / "estado.json").get("commit_inicio")
+    if inicio:
+        cmd += ["--desde", str(inicio)]
+    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    try:
+        with (pasta / "tester.log").open("ab") as log:
+            proc = subprocess.Popen(cmd, cwd=str(ponte.config().raiz_projeto), stdin=subprocess.DEVNULL, stdout=log,
+                                    stderr=subprocess.STDOUT, creationflags=flags)  # fmt: skip
+    except OSError as e:
+        motivo = f"o tester não subiu: {type(e).__name__}: {e}"
+        ponte.registrar_evento(pasta, "aviso", motivo)
+        try:
+            _modulo_tester().gravar_json(pasta / "tester.json", {"situacao": "erro", "texto": "nada foi testado", "motivo": motivo,
+                                                                  "commits": [], "fim": ponte.agora()})  # fmt: skip
+        except Exception:  # noqa: BLE001, S110
+            pass
+        return None
+    _TESTERS[str(pasta)] = proc
+    ponte.registrar_evento(pasta, "tester", "tester subiu", pid=proc.pid, partes=len(cfg_tester.partes),
+                           partes_juntas=cfg_tester.partes_juntas)  # fmt: skip
+    return proc
+
+
+def encerrar_tester(pasta: Path) -> None:
+    """Pede ao tester que encerre (tester_parar) e espera ele tirar as cópias; se não sair a tempo,
+    encerra a árvore dele (as cópias que ficarem saem no próximo lote, e o doctor avisa). Sem tester: nada."""
+    proc = _TESTERS.pop(str(pasta), None)
+    if proc is None:
+        return
+    try:
+        (pasta / _modulo_tester().ARQUIVO_PARAR).write_text(ponte.agora(), encoding="utf-8")
+        proc.wait(ESPERA_ENCERRAR_TESTER_S)
+        ponte.registrar_evento(pasta, "tester", "tester encerrado")
+    except subprocess.TimeoutExpired:
+        ponte.encerrar_arvore(proc.pid)
+        ponte.registrar_evento(pasta, "aviso", f"o tester não encerrou em {ESPERA_ENCERRAR_TESTER_S} s: processo encerrado; "
+                               "a cópia que ficar sai no próximo lote, e o doctor avisa")  # fmt: skip
+    except Exception as e:  # noqa: BLE001 (encerrar o tester nunca derruba o lote)
+        ponte.registrar_evento(pasta, "aviso", f"encerrar o tester falhou: {type(e).__name__}: {e}")
+
+
+def recados_do_tester(pasta: Path, sinal: dict) -> list[str]:
+    """Os recados novos do tester para o desenvolvedor: uma vez por falha (parte e commit) e uma vez se o
+    tester não testou. Grava o evento recado_tester. Nunca levanta."""
+    try:
+        arq = pasta / "tester.json"
+        if not arq.exists():
+            return []
+        t = _modulo_tester()
+        est = t.ler_json(arq)
+        avisadas = sinal.setdefault("tester_avisadas", set())
+        textos = []
+        sit = est.get("situacao")
+        if sit in (t.SEM_TESTES, t.PREPARO_FALHOU, t.ERRO, t.NAO_RODOU) and "nao_rodou" not in avisadas:
+            avisadas.add("nao_rodou")
+            textos.append(RECADO_TESTER_NAO_RODOU.format(motivo=est.get("motivo") or est.get("texto") or sit))
+            ponte.registrar_evento(pasta, "recado_tester", "o tester não testou: recado entregue", situacao=sit)
+        for f in t.falhas_novas(est, avisadas):
+            avisadas.add(f["chave"])
+            c, p = f["commit"], f["parte"]
+            textos.append(RECADO_TESTER_FALHA.format(
+                curto=c.get("curto") or str(c.get("commit"))[:7], item=f", do item {c['item']}" if c.get("item") else "",
+                indice=p.get("indice"), comando=p.get("comando"),
+                estado="passou do tempo limite" if p.get("estado") == t.P_TEMPO else "falhou",
+                testes=", ".join(p.get("testes_falhos") or []) or "a saída não traz os nomes",
+                saida=p.get("saida")))  # fmt: skip
+            ponte.registrar_evento(pasta, "recado_tester", f"falha no commit {c.get('curto')}, parte {p.get('indice')}: recado entregue",
+                                   commit=c.get("commit"), parte=p.get("indice"))  # fmt: skip
+        return textos
+    except Exception as e:  # noqa: BLE001 (o recado nunca derruba a ferramenta)
+        try:
+            ponte.registrar_evento(pasta, "aviso", f"recado do tester falhou: {type(e).__name__}: {e}")
+        except OSError:
+            pass
+        return []
+
+
+def veredicto_no_fim(pasta: Path, cfg_tester, espera_max_s: float | None = None) -> dict:
+    """Espera o veredicto do último commit de código. Devolve {"tipo": passou | falhou | nao_rodou |
+    sem_codigo | sem_veredicto | parado, "commit": {...} | None, "motivo": str | None, "espera_s": s}."""
+    import math
+
+    t = _modulo_tester()
+    raiz = ponte.config().raiz_projeto
+    notas = t.pasta_das_notas(raiz)
+    if espera_max_s is None:
+        voltas = math.ceil(max(1, len(cfg_tester.partes)) / max(1, cfg_tester.partes_juntas)) + 1
+        espera_max_s = voltas * cfg_tester.timeout_s
+    t0 = time.monotonic()
+    ponte.atualizar_estado(pasta, tester_fechando=ponte.agora())
+
+    def fim(tipo, commit=None, motivo=None):
+        return {"tipo": tipo, "commit": commit, "motivo": motivo, "espera_s": round(time.monotonic() - t0, 1)}
+
+    while True:
+        est = t.ler_json(pasta / "tester.json")
+        sit = est.get("situacao")
+        h = commit_atual(raiz)
+        if (pasta / ponte.ARQUIVO_PARAR).exists():
+            return fim("parado", motivo="Parar com o lote esperando o veredicto do tester")
+        if sit in (t.SEM_TESTES, t.PREPARO_FALHOU, t.NAO_RODOU, t.ERRO, t.DESLIGADO) or not est:  # não rodou (ex.: pasta sem git): fecha como antes
+            return fim("nao_rodou", motivo=est.get("motivo") or est.get("texto") or "o tester não gravou o tester.json")
+        alvo = est.get("ultimo_commit_codigo")
+        inicio = est.get("commit_inicio")
+        if not alvo and h and (h == inicio or t.so_notas(raiz, inicio, h, notas)) and time.monotonic() - t0 >= 3:
+            return fim("sem_codigo")
+        ultimo = t.ultimo_commit_testado(est)
+        em_dia = bool(alvo) and h is not None and (h == alvo or t.so_notas(raiz, alvo, h, notas))
+        if em_dia and ultimo and ultimo.get("commit") == alvo and ultimo.get("veredicto"):
+            v = ultimo["veredicto"]
+            if v == t.NAO_RODOU:
+                return fim("nao_rodou", ultimo, ultimo.get("motivo"))
+            return fim(v, ultimo, ultimo.get("motivo"))
+        if est.get("fim"):
+            return fim("sem_veredicto", ultimo, est.get("motivo") or "o tester terminou antes do veredicto")
+        if time.monotonic() - t0 >= espera_max_s:
+            return fim("sem_veredicto", ultimo, f"o veredicto não veio em {espera_max_s:.0f} s")
+        marcar_fila_vista(pasta)  # esta espera prende o laço do asyncio: a vigia da fila não roda, então a marca é aqui
+        time.sleep(INTERVALO_TESTER_S)
+
+
+def fechar_com_tester(pasta: Path, cfg_tester, final: dict, espera_max_s: float | None = None) -> dict:
+    """Com o tester ligado, "terminado" só com o último commit de código passando. Falhou ou sem veredicto:
+    esperando resposta, com o motivo. Não rodou, ou nenhum commit de código: fecha como antes, com isso
+    dito em tester_fechamento. Encerra o tester em todos os casos."""
+    if cfg_tester is None or not cfg_tester.ligado or str(pasta) not in _TESTERS:
+        encerrar_tester(pasta)
+        return final
+    if final.get("estado") != ponte.TERMINADO:
+        encerrar_tester(pasta)
+        ponte.atualizar_estado(pasta, tester_fechamento=f"o lote terminou em \"{final.get('estado')}\": o tester foi encerrado sem esperar veredicto")
+        return final
+    r = veredicto_no_fim(pasta, cfg_tester, espera_max_s)
+    encerrar_tester(pasta)
+    c = r.get("commit") or {}
+    curto = c.get("curto") or "?"
+    if r["tipo"] == "passou":
+        nota = f"o último commit de código ({curto}) passou no tester, com as {len(c.get('partes') or [])} partes"
+    elif r["tipo"] == "falhou":
+        falhas = "; ".join(f"parte {p['indice']} ({p['comando']})" for p in c.get("partes") or [] if p.get("estado") in ("falhou", "tempo"))
+        nota = f"o último commit de código ({curto}) falhou no tester: {falhas}"
+        final = {"estado": ponte.ESPERANDO, "motivo": f"o tester: {nota}; o lote não fecha com teste falhando"}
+    elif r["tipo"] == "sem_veredicto":
+        nota = f"o tester não deu o veredicto do último commit de código ({curto}): {r.get('motivo')}; não testado não é passou"
+        final = {"estado": ponte.ESPERANDO, "motivo": f"o tester: {nota}"}
+    elif r["tipo"] == "parado":
+        nota = "parado com o lote esperando o veredicto do tester"
+        final = {"estado": ponte.PARADO, "motivo": f"interrompido pela ação parar ({nota})", "parado_em": ponte.agora()}
+    elif r["tipo"] == "sem_codigo":
+        nota = "nenhum commit de código neste lote: nada para o tester testar"
+    else:
+        nota = f"o tester não rodou ({r.get('motivo')}): o desenvolvedor rodou os testes como antes"
+    ponte.atualizar_estado(pasta, tester_fechamento=nota, tester_espera_fim_s=r["espera_s"], tester_veredicto=r["tipo"])
+    ponte.registrar_evento(pasta, "tester", f"fechamento: {nota}", veredicto=r["tipo"], espera_s=r["espera_s"])
+    return final
+
+
+# ── O revisor ────────────────────────────────────────────────────────────────
+
+REVISOR = Path(__file__).resolve().parents[1] / "revisor" / "revisor.py"
+CAMPO_REVISOR = "revisor"  # estado.json: ligado no começo e, no fim, a situação, o resumo e o caminho do parecer
+
+
+def _modulo_revisor():
+    """tools-bridge/revisor/revisor.py, importado no uso (os testes trocam esta função)."""
+    pasta = str(REVISOR.parent)
+    if pasta not in sys.path:
+        sys.path.insert(0, pasta)
+    import revisor
+
+    return revisor
+
+
+def config_do_revisor(pasta: Path):
+    """A configuração do revisor, lida uma vez no começo do lote (campo revisor no estado.json). Avisos
+    viram eventos "aviso"; falha ao ler: None, com o aviso. Nunca levanta."""
+    try:
+        cfg = _modulo_revisor().ler_config(ponte.config().arquivo)
+    except Exception as e:  # noqa: BLE001 (o revisor nunca derruba o lote)
+        ponte.registrar_evento(pasta, "aviso", f"revisor não lido: {type(e).__name__}: {e}; o lote segue sem revisor")
+        return None
+    for aviso in cfg.avisos:
+        ponte.registrar_evento(pasta, "aviso", aviso, campo="revisor")
+    ponte.atualizar_estado(pasta, **{CAMPO_REVISOR: {"ligado": cfg.ligado}})
+    return cfg
+
+
+def abrir_contador_do_revisor(pasta_revisor: Path) -> contador.Contador | None:
+    """O contador do revisor, com o custo.json dele em revisor\\custo.json: o custo.json do lote não muda.
+    Falha: None, com o aviso nos eventos do lote (o revisor segue com o custo da sessão)."""
+    pasta = pasta_revisor.parent
+    try:
+        pasta_revisor.mkdir(parents=True, exist_ok=True)
+        receptor = contador.Contador(pasta_revisor)
+        receptor.abrir()
+    except Exception as e:  # noqa: BLE001 (o contador nunca para o revisor)
+        motivo = f"o receptor do contador do revisor não abriu: {type(e).__name__}: {e}"
+        try:
+            contador.gravar_sem_contador(pasta_revisor, motivo)
+        except OSError:
+            pass
+        ponte.registrar_evento(pasta, "aviso", f"revisor sem contador de custo: {motivo}", agente=CAMPO_REVISOR)
+        return None
+    ponte.registrar_evento(pasta, "contador", f"contador de custo do revisor aberto em 127.0.0.1:{receptor.porta}",
+                           agente=CAMPO_REVISOR)  # fmt: skip
+    return receptor
+
+
+def fechar_contador_do_revisor(pasta_revisor: Path, receptor: contador.Contador | None) -> None:
+    """Fecha o custo.json do revisor, comparado com o custo que a sessão dele devolveu, e põe o número do
+    contador e a diferença no parecer.json. O custo do lote não muda. Nunca levanta."""
+    if receptor is None:
+        return
+    pasta = pasta_revisor.parent
+    try:
+        r = _modulo_revisor()
+        resumo = receptor.fechar()
+        arq = pasta_revisor / r.ARQUIVO_PARECER
+        custo_sessao = ponte.ler_json(arq).get("custo_usd") if arq.exists() else None
+        comparacao = contador.comparar(resumo.get("custo_usd"), custo_sessao, None, False)
+        final = receptor.concluir(comparacao)
+        r.gravar(pasta, custo_contador_usd=final.get("custo_usd"), custo_diferenca_usd=comparacao.get("diferenca_usd"),
+                 custo_comparacao_motivo=comparacao.get("motivo"))  # fmt: skip
+        ponte.registrar_evento(pasta, "contador", "contador de custo do revisor fechado", agente=CAMPO_REVISOR,
+                               custo_usd=final.get("custo_usd"), diferenca_usd=comparacao.get("diferenca_usd"))  # fmt: skip
+    except Exception as e:  # noqa: BLE001
+        ponte.registrar_evento(pasta, "aviso", f"contador do revisor não fechou: {type(e).__name__}: {e}", agente=CAMPO_REVISOR)
+
+
+def estado_do_revisor(r, d: dict, pasta: Path) -> dict:
+    """O campo revisor do estado.json a partir do parecer (lido ou devolvido)."""
+    arq = pasta / r.PASTA / r.ARQUIVO_PARECER
+    return {"ligado": True, "situacao": d.get("situacao"), "motivo": d.get("motivo"), "resumo": r.resumo(d),
+            "custo_usd": d.get("custo_usd"), "custo_contador_usd": d.get("custo_contador_usd"),
+            "parecer": str(arq) if arq.exists() else None, "inicio": d.get("inicio"), "fim": d.get("fim")}  # fmt: skip
+
+
+async def revisar_o_lote(pasta: Path, cfg_revisor, final: dict, fabrica) -> None:
+    """Com o revisor ligado e o lote "terminado", roda a revisão antes de o estado final ser gravado: o lote
+    segue "rodando" na tela e na trava enquanto o revisor lê. Não muda o estado do lote: o parecer aponta,
+    e quem decide é o chat ou o dono. Lote em outro estado: "não revisou", com o motivo, sem chamar o modelo."""
+    if cfg_revisor is None or not cfg_revisor.ligado:
+        return
+    try:
+        r = _modulo_revisor()
+    except Exception as e:  # noqa: BLE001 (o revisor nunca derruba o lote)
+        ponte.registrar_evento(pasta, "aviso", f"revisor não carregou: {type(e).__name__}: {e}", agente=CAMPO_REVISOR)
+        return
+    if final.get("estado") != ponte.TERMINADO:
+        motivo = f"o lote terminou em \"{final.get('estado')}\""
+        ponte.atualizar_estado(pasta, **{CAMPO_REVISOR: estado_do_revisor(r, {"situacao": r.NAO_REVISOU, "motivo": motivo}, pasta)})
+        return
+    ponte.atualizar_estado(pasta, **{CAMPO_REVISOR: {"ligado": True, "situacao": r.REVISANDO, "inicio": ponte.agora(),
+                                                     "resumo": r.resumo({"situacao": r.REVISANDO})}})  # fmt: skip
+    try:
+        cfg = ponte.config()
+        notas = Path(os.path.relpath(cfg.ponte_md.parent, cfg.raiz_projeto)).as_posix()
+        with sem_variavel_da_ponte(sem_conteudo=True):
+            d = await r.revisar(pasta, cfg.raiz_projeto, notas, fabrica, Tradutor(cfg.raiz_projeto, None), numeros_do_resultado,
+                                abrir_contador_do_revisor, fechar_contador_do_revisor,
+                                {k: v for k, v in AMBIENTE_CLAUDE_CODE.items() if k != configuracao.VARIAVEL}, BUFFER_MAXIMO,
+                                ponte.ultimo_bilhete_do_chat(), ponte.ultimo_bilhete_de_volta())  # fmt: skip
+    except Exception as e:  # noqa: BLE001 (o revisor nunca derruba o lote)
+        d = {"situacao": r.NAO_REVISOU, "motivo": f"erro do revisor: {type(e).__name__}: {e}"}
+    ponte.atualizar_estado(pasta, **{CAMPO_REVISOR: estado_do_revisor(r, d, pasta)})
 
 
 def montar_opcoes(pedido: dict, pasta: Path, receptor: contador.Contador | None = None,
@@ -356,6 +729,26 @@ def fabrica_sdk(opcoes: dict):
 def _curto(texto, n: int = 300) -> str:
     texto = " ".join(str(texto or "").split())
     return texto if len(texto) <= n else texto[: n - 1] + "…"
+
+
+TETO_FALA = 20000  # caracteres da fala inteira (campo inteiro), para a aba Terminal do observa
+
+
+def com_inteiro(ev: dict, bruto) -> dict:
+    """Põe no evento o campo inteiro (o texto com as quebras de linha, sem segredo, até TETO_FALA caracteres)
+    quando ele difere do texto resumido. O texto resumido fica como sempre: as outras telas e o status da ponte
+    seguem iguais; só a aba Terminal lê o inteiro."""
+    inteiro = sem_segredo(str(bruto or "").strip())
+    if len(inteiro) > TETO_FALA:
+        inteiro = inteiro[: TETO_FALA - 1] + "…"
+    if inteiro and inteiro != ev.get("texto"):
+        ev["inteiro"] = inteiro
+    return ev
+
+
+def evento_do_pedido(texto: str) -> dict:
+    """O evento "pedido": a mensagem que vai ao Claude Code (resumida no texto, inteira no inteiro)."""
+    return com_inteiro({"tipo": "pedido", "texto": sem_segredo(_curto(texto))}, texto)
 
 
 # Nada de segredo no log: chaves, senhas e tokens viram ***.
@@ -541,7 +934,7 @@ class Tradutor:
             for bloco in getattr(msg, "content", []) or []:
                 b = type(bloco).__name__
                 if b == "TextBlock" and getattr(bloco, "text", "").strip():
-                    eventos.append({"tipo": "texto", "texto": sem_segredo(_curto(bloco.text))})
+                    eventos.append(com_inteiro({"tipo": "texto", "texto": sem_segredo(_curto(bloco.text))}, bloco.text))
                 elif b == "ToolUseBlock":
                     eventos.append(self._uso(bloco))
             return eventos
@@ -733,6 +1126,16 @@ async def _vigiar_parada(pasta: Path, cliente, sinal: dict) -> None:
             ponte.registrar_evento(pasta, "parar", "interrompendo o Claude Code")
             await cliente.interrupt()
             return
+        if not sinal.get("fila_vista"):  # bilhete que chega à fila durante o lote: a marca fica (fila.situacao_da_fila)
+            sinal["fila_vista"] = marcar_fila_vista(pasta)
+
+
+async def _vigiar_fila(pasta: Path) -> None:
+    """A marca fila_vista do começo ao fim do lote: com o Claude Code, na leitura do revisor e no resto, até o fim do
+    executar. A espera do veredicto do tester prende o laço do asyncio, e a marca de lá vem do próprio laço dela
+    (veredicto_no_fim). Sai quando a marca está gravada."""
+    while not marcar_fila_vista(pasta):
+        await asyncio.sleep(INTERVALO_PARAR_S)
 
 
 ESPERA_SEM_NUMERO_S = 180.0  # parada ligada e nenhum envio do Claude Code nesse tempo: a telemetria não vem
@@ -832,9 +1235,31 @@ def estado_da_parada_no_item(raiz: Path | None = None, origem: str | None = None
     }
 
 
+MOTIVO_VAZIA_CONTINUACAO = (
+    "a continuação voltou vazia: o Claude Code terminou com zero turnos, sem erro e sem bilhete de volta novo; "
+    "nada foi feito e a mesma mensagem pode ser reenviada"
+)
+MOTIVO_VAZIA_ENTREGA = (
+    "a entrega voltou vazia: o Claude Code terminou com zero turnos, sem erro e sem bilhete de volta; "
+    "o lote não começou, nada foi feito e a mesma mensagem pode ser reenviada"
+)
+
+
+def _vazia(pasta: Path) -> dict:
+    """O estado da execução que voltou vazia: segue esperando resposta (o responder continua aceito), com o
+    campo vazia e o motivo da continuação ou da primeira entrega do lote (pedido.json com resume ou não)."""
+    try:
+        continuacao = bool(ponte.ler_json(pasta / "pedido.json").get("resume"))
+    except (OSError, ValueError):
+        continuacao = False
+    motivo = MOTIVO_VAZIA_CONTINUACAO if continuacao else MOTIVO_VAZIA_ENTREGA
+    return {"estado": ponte.ESPERANDO, "motivo": motivo, "vazia": True}
+
+
 def estado_final(pasta: Path, bilhete_antes: str | None, resultado: dict) -> dict:
     """Decide o estado ao fim do turno: terminado (bilhete de volta novo e não parcial) ou
-    esperando resposta (bilhete parcial, ou terminou sem bilhete novo)."""
+    esperando resposta (bilhete parcial, ou terminou sem bilhete novo). Sem bilhete novo e com zero
+    turnos no resultado do SDK (0, não ausente), a execução voltou vazia: nada foi feito (_vazia)."""
     if resultado.get("erro"):
         return {
             "estado": ponte.ERRO,
@@ -845,6 +1270,8 @@ def estado_final(pasta: Path, bilhete_antes: str | None, resultado: dict) -> dic
     except OSError as e:
         return {"estado": ponte.ERRO, "erro": f"não consegui ler o ponte.md: {e}"}
     if not depois or depois == bilhete_antes:
+        if resultado.get("turnos") == 0:  # 0 do SDK; None (ausente) fica como antes
+            return _vazia(pasta)
         return {
             "estado": ponte.ESPERANDO,
             "motivo": "o turno terminou sem bilhete de volta novo no ponte.md; leia o fim em saida.md",
@@ -894,12 +1321,12 @@ def _modulo_placar():
     return placar
 
 
-def gravar_o_placar(pasta: Path) -> None:
+def gravar_o_placar(pasta: Path, regravar: bool = False) -> None:
     """Grava o placar da execução (bridge-notes/placares/<id>.json). Se falhar, registra um
     evento "aviso" com o motivo e segue: o lote nunca cai pelo placar, e o erro nunca fica em
-    silêncio."""
+    silêncio. Com regravar (só a fila, depois da decisão), troca o placar que o fim do lote gravou."""
     try:
-        _modulo_placar().gravar_placar(pasta, ponte.config())
+        _modulo_placar().gravar_placar(pasta, ponte.config(), regravar=regravar)
     except Exception as e:  # noqa: BLE001 (o placar não derruba o lote; o motivo vai no aviso)
         ponte.registrar_evento(pasta, "aviso", f"placar não gravado: {type(e).__name__}: {e}")
 
@@ -914,6 +1341,7 @@ async def executar(pasta: Path, fabrica=fabrica_sdk) -> dict:
     campos = {"commit_inicio": commit_atual(raiz)}
     campos[CAMPO_LIMITES] = limites_do_inicio(pasta)
     ponte.atualizar_estado(pasta, **campos)
+    vigia_fila = asyncio.create_task(_vigiar_fila(pasta))
     try:
         await _executar_lote(pasta, fabrica)
     except ponte.ErroPonte as e:  # erro com motivo fora do trecho do modelo: nunca "rodando" para sempre
@@ -921,9 +1349,41 @@ async def executar(pasta: Path, fabrica=fabrica_sdk) -> dict:
         ponte.registrar_evento(pasta, "erro", motivo)
         ponte.atualizar_estado(pasta, estado=ponte.ERRO, fim=ponte.agora(), erro=motivo)
     finally:
+        vigia_fila.cancel()
+        encerrar_tester(pasta)  # em todo final (sem tester, nada)
+        marcar_fila_vista(pasta)  # antes do placar e da decisão: caindo entre os dois, a marca já está gravada
         ponte.atualizar_estado(pasta, commit_fim=commit_atual(raiz) if raiz else None)
         gravar_o_placar(pasta)
+    seguir_a_fila(pasta)  # depois do estado final e do placar gravados
     return ponte.ler_json(pasta / "estado.json")
+
+
+def _modulo_fila():
+    """tools-bridge/ponte/fila.py, importado no uso (os testes trocam esta função)."""
+    import fila
+
+    return fila
+
+
+def marcar_fila_vista(pasta: Path) -> bool:
+    """Bilhete esperando em bridge-notes\\fila\\ durante o lote: o campo fila_vista no estado.json (fila.marcar_vista),
+    uma vez só. É ele que separa o executor que caiu antes de decidir (a fila parou) dos bilhetes gravados depois do
+    lote (a fila ainda não começou). Nunca derruba o lote."""
+    try:
+        return bool(_modulo_fila().marcar_vista(pasta))
+    except Exception:  # noqa: BLE001 (a marca é só para mostrar; falhando, o lote segue)
+        return False
+
+
+def seguir_a_fila(pasta: Path) -> None:
+    """A fila de bilhetes decide no fim do lote (fila.decidir): segue com o próximo bilhete, para com o motivo no
+    campo fila do estado.json ou, sem bilhete esperando, não muda nada. Com decisão, o placar é gravado de novo,
+    com o bloco fila, pelo gancho placar: parando ou terminando, logo depois de gravar a decisão; seguindo, antes
+    de o próximo lote começar. Nunca derruba o fim do lote."""
+    try:
+        _modulo_fila().decidir(pasta, placar=lambda p: gravar_o_placar(p, regravar=True))
+    except Exception as e:  # noqa: BLE001 (a fila nunca derruba o lote; o motivo vai no aviso)
+        ponte.registrar_evento(pasta, "aviso", f"a fila não decidiu: {type(e).__name__}: {e}")
 
 
 def erro_de_configuracao(pasta: Path, e: BaseException) -> dict:
@@ -1020,12 +1480,18 @@ async def _executar_lote(pasta: Path, fabrica=fabrica_sdk) -> dict:
     except ponte.ErroPonte as e:
         ponte.registrar_evento(pasta, "erro", str(e))
         return ponte.atualizar_estado(pasta, estado=ponte.ERRO, fim=ponte.agora(), erro=str(e))
+    if (pasta / ponte.ARQUIVO_PARAR).exists():  # a fila repassou o Parar pedido entre dois lotes: nada roda
+        texto = "o Parar chegou antes de o lote começar (pedido no intervalo da fila): nada rodou"
+        ponte.registrar_evento(pasta, "parar", texto)
+        ponte.registrar_evento(pasta, "fim", texto)
+        return ponte.atualizar_estado(pasta, estado=ponte.PARADO, motivo=texto, parado_em=ponte.agora(), fim=ponte.agora())
     try:
         bilhete_antes = ponte.ultimo_bilhete_de_volta()
     except OSError:
         bilhete_antes = None
     limite = (limites_gravados(pasta) or {}).get(configuracao.CAMPO_PARADA)
     sinal = {"parado": False, "recado_em": None, "origem": None, "limite": _numero(limite)}
+    sinal["fila_vista"] = marcar_fila_vista(pasta)
     resultado: dict = {}
     textos: list[str] = []
     cliente = None
@@ -1034,6 +1500,9 @@ async def _executar_lote(pasta: Path, fabrica=fabrica_sdk) -> dict:
     receptor = abrir_contador(pasta)
     if receptor is None:
         conferir_limite(pasta, receptor, sinal, 0.0)  # parada ligada sem contador: o aviso sai já
+    cfg_tester = config_do_tester(pasta)
+    cfg_revisor = config_do_revisor(pasta)
+    subir_tester(pasta, pedido, cfg_tester)
     vigia_limite = None
     try:
         # o Claude Code nasce sem PONTE_BRIDGE_YAML (e, com o contador, sem OTEL_LOG_*)
@@ -1044,7 +1513,9 @@ async def _executar_lote(pasta: Path, fabrica=fabrica_sdk) -> dict:
         if sinal["limite"] is not None and not sinal.get("limite_encerrado"):
             vigia_limite = asyncio.create_task(_vigiar_limite(pasta, receptor, sinal))
         try:
-            await cliente.query(mensagem_do_pedido(pedido["mensagem"]))
+            mensagem = mensagem_do_pedido(pedido["mensagem"], texto_do_tester(cfg_tester))
+            ponte.registrar_evento(pasta, **evento_do_pedido(mensagem))
+            await cliente.query(mensagem)
             async for msg in cliente.receive_response():
                 for ev in tradutor(msg):
                     if ev["tipo"] == "inicio":
@@ -1082,6 +1553,7 @@ async def _executar_lote(pasta: Path, fabrica=fabrica_sdk) -> dict:
                         "erro": bool(getattr(msg, "is_error", False)),
                         "texto": getattr(msg, "result", None) or "",
                         "subtipo": getattr(msg, "subtype", None),
+                        "turnos": _numero(getattr(msg, "num_turns", None)),
                     }
                     ponte.atualizar_estado(pasta, **numeros_do_resultado(msg))
         finally:
@@ -1091,6 +1563,7 @@ async def _executar_lote(pasta: Path, fabrica=fabrica_sdk) -> dict:
     except Exception as e:  # noqa: BLE001 (erro nunca em silêncio)
         motivo = motivo_do_erro(e)
         ponte.registrar_evento(pasta, "erro", motivo)
+        encerrar_tester(pasta)
         return ponte.atualizar_estado(pasta, estado=ponte.ERRO, fim=ponte.agora(), erro=motivo)
     finally:
         if cliente is not None:
@@ -1103,6 +1576,7 @@ async def _executar_lote(pasta: Path, fabrica=fabrica_sdk) -> dict:
     saida = resultado.get("texto") or "\n\n".join(textos)
     (pasta / "saida.md").write_text(saida, encoding="utf-8")
     if sinal["parado"]:
+        encerrar_tester(pasta)
         final = {
             "estado": ponte.PARADO,
             "motivo": "interrompido pela ação parar",
@@ -1114,6 +1588,8 @@ async def _executar_lote(pasta: Path, fabrica=fabrica_sdk) -> dict:
             inteiro = final["estado"] == ponte.TERMINADO and ponte.itens_marcados()["primeiro_pendente"] is None
             if not inteiro:
                 final = estado_da_parada_no_item(origem=sinal.get("origem"), limite=sinal.get("limite"))
+        final = fechar_com_tester(pasta, cfg_tester, final)
+        await revisar_o_lote(pasta, cfg_revisor, final, fabrica)
     ponte.registrar_evento(
         pasta, "fim", final.get("motivo") or final.get("erro") or final["estado"]
     )

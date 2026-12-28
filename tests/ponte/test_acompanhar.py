@@ -221,7 +221,7 @@ def test_texto_final_diferente_continua_aparecendo(tmp_path):
 
 # ── Etapa e lote em laranja, Bash antigo como Comando ────────────────────────
 
-INICIO = {"hora": "2026-12-06T14:20:04-03:00", "tipo": "inicio", "texto": "sessão abc-123"}
+INICIO = {"hora": "2026-12-06T14:20:04-03:00", "tipo": "inicio", "texto": "sessão abc-123", "modelo": "claude-opus-5-5"}
 
 
 def _com_pedido(base: Path, pedido: dict, ident="20261206-122000-aaaaaa") -> None:
@@ -232,13 +232,13 @@ def test_inicio_com_etapa_e_lote_do_pedido(tmp_path):
     base, and_md = _execucao(tmp_path, [INICIO], {"estado": "rodando", "pid": os.getpid()})
     _com_pedido(base, {"mensagem": "x", "etapa": "Fase 2", "lote": "1"})
     linhas = _rodar(base, and_md, "-UmaVez").stdout.splitlines()
-    assert linhas[1] == f"{_hora(INICIO['hora'])}  Início     Fase 2 · Lote 1 · sessão abc-123"
+    assert linhas[1] == f"{_hora(INICIO['hora'])}  Início     Fase 2 · Lote 1 · sessão abc-123 · modelo claude-opus-5-5"
 
 
 def test_inicio_sem_etapa_e_lote_mostra_interrogacao(tmp_path):
     base, and_md = _execucao(tmp_path, [INICIO], {"estado": "rodando", "pid": os.getpid()})
     linhas = _rodar(base, and_md, "-UmaVez").stdout.splitlines()  # execução sem pedido
-    assert linhas[1].endswith("Início     ? · Lote ? · sessão abc-123")
+    assert linhas[1].endswith("Início     ? · Lote ? · sessão abc-123 · modelo claude-opus-5-5")
 
 
 def _rodar_com_cor(base: Path, and_md: Path, cor24: str) -> str:
@@ -253,7 +253,7 @@ def test_inicio_em_laranja_24_bits_ou_sem_escape(tmp_path):
     base, and_md = _execucao(tmp_path, [INICIO], {"estado": "rodando", "pid": os.getpid()})
     _com_pedido(base, {"etapa": "Onda 1", "lote": "16"})
     com = _rodar_com_cor(base, and_md, "sim")
-    assert "\x1b[38;2;217;119;87m" in com and "Onda 1 · Lote 16 · sessão abc-123\x1b[0m" in com
+    assert "\x1b[38;2;217;119;87m" in com and "Onda 1 · Lote 16 · sessão abc-123 · modelo claude-opus-5-5\x1b[0m" in com
     sem = _rodar_com_cor(base, and_md, "nao")  # DarkYellow: sem sequência de escape
     assert "\x1b[" not in sem and "Início     Onda 1 · Lote 16" in sem
 
@@ -335,3 +335,49 @@ def test_cor_do_retorno_de_teste_com_falha(texto, erro, cor):
     assert r.stdout.strip() == cor, r.stderr
     assert 'if ($tipo -eq "retorno") { $cor = Cor-Do-Retorno $ev }' in fonte
 
+
+# ── Tokens e modelo: só com fonte; sem ela, "—" com o motivo ─────────────────
+
+
+def test_inicio_sem_modelo_mostra_traco_com_o_motivo(tmp_path):
+    sem = {k: v for k, v in INICIO.items() if k != "modelo"}
+    base, and_md = _execucao(tmp_path, [sem], {"estado": "rodando", "pid": os.getpid()})
+    linhas = _rodar(base, and_md, "-UmaVez").stdout.splitlines()
+    assert linhas[1].endswith("sessão abc-123 · modelo — (a sessão não mandou o modelo no evento inicio)")
+
+
+def test_terminou_com_tokens_e_modelo_do_estado(tmp_path):
+    estado = {"estado": "terminado", "pid": PID_MORTO, "custo_usd": 10.44, "turnos": 157, "modelo": "claude-opus-5-5",
+              "tokens": {"entrada": 298, "saida": 122344, "cache_criado": 294042, "cache_lido": 28206411},
+              "inicio": "2026-12-06T12:00:00-03:00", "fim": "2026-12-06T13:05:00-03:00"}  # fmt: skip
+    base, and_md = _execucao(tmp_path, EVENTOS, estado)
+    ultima = _rodar(base, and_md, "-UmaVez").stdout.splitlines()[-1]
+    assert ultima.endswith("terminou (custo US$ 10,44, 1 h 05 min) · estado terminado · modelo claude-opus-5-5 · "
+                           "tokens entrada 298, saída 122.344, cache criado 294.042, cache lido 28.206.411")  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("estado", "fim_esperado"),
+    [
+        ({"estado": "terminado", "custo_usd": 1.0, "turnos": 3},  # execução antiga: sem tokens nem modelo
+         "modelo — (o estado.json não tem o modelo) · tokens — (execução antiga: o estado.json dela não guarda os tokens)"),
+        ({"estado": "erro", "erro": "RuntimeError: x", "modelo": "m-1"},  # acabou sem o resultado do SDK
+         "modelo m-1 · tokens — (a execução acabou sem o resultado final do Agent SDK)"),
+        ({"estado": "terminado", "custo_usd": 1.0, "tokens": None, "modelo": "m-1"},
+         "modelo m-1 · tokens — (o resultado final do Agent SDK veio sem os tokens)"),
+        ({"estado": "terminado", "custo_usd": 1.0, "modelo": "m-1",
+          "tokens": {"entrada": 1, "saida": None, "cache_criado": 0, "cache_lido": 2}},
+         "modelo m-1 · tokens entrada 1, saída —, cache criado 0, cache lido 2"),
+    ],
+)  # fmt: skip
+def test_terminou_sem_tokens_mostra_traco_com_o_motivo(tmp_path, estado, fim_esperado):
+    estado = {"pid": PID_MORTO, "inicio": "2026-12-06T12:00:00-03:00", "fim": "2026-12-06T12:10:00-03:00", **estado}
+    base, and_md = _execucao(tmp_path, EVENTOS, estado)
+    assert _rodar(base, and_md, "-UmaVez").stdout.splitlines()[-1].endswith(fim_esperado)
+
+
+def test_batimento_rodando_diz_que_os_tokens_so_chegam_no_fim(tmp_path):
+    base, and_md = _execucao(tmp_path, EVENTOS[3:4], {"estado": "rodando", "pid": os.getpid(), "modelo": "m-1"})
+    r = _rodar(base, and_md, "-BatimentoSeg", "1", "-IntervaloSeg", "0.3", "-MaxSeg", "2.5")
+    bat = [x for x in r.stdout.splitlines() if "ainda rodando" in x]
+    assert bat and bat[0].endswith("· tokens — (só no fim: o Agent SDK manda os tokens no resultado final)")

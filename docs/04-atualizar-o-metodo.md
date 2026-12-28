@@ -173,6 +173,21 @@ git -C $projeto status --short
   Project (guia 02, passo 9).
 - **O próximo é** o guia `03-dia-a-dia.md`.
 
+## Da 0.4.0 para a 0.5.0
+
+Os passos 1 a 7, nesta ordem; depois, as seções de baixo, para ligar o que é novo:
+
+- **Passo 5:** os modelos das instruções mudaram na 0.5.0 (a autonomia, o tester e o revisor): o passo 5 mostra as
+  linhas que mudaram na base do `soul.md` e do `CLAUDE.md`, e as Instruções do Project precisam ser coladas de novo
+  (passo 7). As variáveis dos modelos são as mesmas da 0.4.0: o `bridge.yaml` da cópia serve como está.
+- **O `bridge.yaml`:** só a linha `versao_metodo` muda (passo 6). Sem os campos novos, a cópia fica com a autonomia,
+  o tester, o revisor e a fila **desligados**, e os lotes andam como na 0.4.0; o doctor diz isso em quatro linhas ✅,
+  com o modo de ligar. Para ligar cada um: as quatro seções de baixo (a fila só anda com o tester e o revisor ligados).
+- **O que chega à cópia:** a aba Terminal e o bloco Onde estamos no observa, e o programa do lote sem a janela preta
+  (guia 05).
+- **Passo 7:** a ponte nova só vale depois do reinício do Claude Desktop. Até lá, a que está no ar segue com o código
+  da 0.4.0, e a janela preta continua a abrir.
+
 ## Da 0.3.0 para a 0.4.0
 
 Os passos 1 a 7, nesta ordem, sem nada a mais:
@@ -203,6 +218,95 @@ operador, no botão **Parar** da aba Ao vivo (guia 03, passo 3). Uma cópia de a
 - **As execuções antigas** paradas pelo freio seguem com o texto delas ("freio de custo de US$ N atingido") na aba
   Ao vivo e no placar.
 
+## A autonomia do chat numa cópia já instalada
+
+O campo `autonomia` do `bridge.yaml` (no primeiro nível, logo depois do bloco `projeto:`) decide se a revisão do
+chat vale como o seu "Entregue" e se ele entrega o próximo lote da fila que você aprovou (guia 03, passo 1). Uma
+instalação nova já nasce com `autonomia: true`. A atualização nunca sobrescreve o `bridge.yaml` da cópia, e o
+`iniciar.py --regerar` (passo 5) também não acrescenta o campo.
+
+- **Sem o campo, vale desligada:** o chat só confere e conta, como antes. O doctor mostra
+  `✅ bridge.yaml: autonomia do chat desligada (campo autonomia ausente …)`, com o modo de ligar.
+- **Para ligar (pessoa ou Claude Code, sem lote rodando):** com backup do `bridge.yaml`, acrescente logo depois do
+  bloco `projeto:` as duas linhas do modelo (`templates\bridge.yaml`), a do valor e a do comentário:
+
+  ```yaml
+  autonomia: true                     # true: a revisão do chat vale como o "Entregue" do dono, e o chat entrega o próximo lote da fila que o dono aprovou
+                                      # false: o chat só confere e conta; "Entregue", junção e próximo lote esperam o dono
+  ```
+
+  O doctor passa a mostrar `✅ bridge.yaml: autonomia do chat ligada (true) …`. O commit vai com o lote seguinte.
+- **Quando vale:** a ponte lê o campo a cada chamada, sem reiniciar o Claude Desktop. Só na primeira vez, depois de
+  atualizar, é preciso o reinício do passo 7: a ponte que estava no ar ainda é a de antes, que não conhece o campo.
+  As instruções novas do Project (a base do `soul.md`, passo 5) explicam os dois valores ao chat.
+
+## O tester numa cópia já instalada
+
+O campo `tester` do `bridge.yaml` (no primeiro nível, logo depois de `autonomia`) liga o tester: um programa, que não
+gasta modelo, roda os testes numa cópia do projeto a cada commit, e o lote só fecha com o último commit de código
+passando (guia 03, passo 1). Uma instalação nova já nasce com `tester: true`. A atualização nunca sobrescreve o
+`bridge.yaml` da cópia, e o `iniciar.py --regerar` também não acrescenta o campo.
+
+- **Sem o campo, vale desligado:** o desenvolvedor roda os testes, como antes. O doctor mostra
+  `✅ bridge.yaml: tester desligado (campo tester ausente …)`, com o modo de ligar.
+- **Para ligar (pessoa ou Claude Code, sem lote rodando):** com backup do `bridge.yaml`, acrescente logo depois das
+  linhas do `autonomia` as duas linhas do modelo (`templates\bridge.yaml`), a do valor e a do comentário, e, no
+  bloco `execucao:`, as linhas `partes_testes`, `partes_juntas` e `preparo_testes`:
+
+  ```yaml
+  tester: true                        # true: um programa roda os testes numa cópia do projeto, a cada commit, enquanto o desenvolvedor segue, e o lote só fecha com o último commit passando
+                                      # false: o desenvolvedor roda os testes, como antes
+  ```
+
+  ```yaml
+    partes_testes: []                 # lista de comandos, um por parte (o tester roda cada um à parte); vazia: o comando_testes é a parte única
+    partes_juntas: 1                  # quantas partes o tester roda ao mesmo tempo (1 de fábrica)
+    preparo_testes: null              # null, ou o comando que o tester roda uma vez na cópia antes dos testes (ex.: uv sync)
+  ```
+
+  O doctor passa a mostrar `✅ bridge.yaml: tester ligado (true) …`, com os comandos. Vale no lote seguinte, depois
+  do reinício do passo 7 (a ponte que estava no ar ainda é a de antes, sem o tester).
+
+## O revisor numa cópia já instalada
+
+O campo `revisor` do `bridge.yaml` (no primeiro nível, logo depois de `tester`) liga o revisor: no fim do lote, outro
+Claude, numa sessão nova e só de leitura, revisa a entrega e grava um parecer, que é apoio (guia 03, passo 1). Uma
+instalação nova já nasce com `revisor: true`. A atualização nunca sobrescreve o `bridge.yaml` da cópia, e o
+`iniciar.py --regerar` também não acrescenta o campo.
+
+- **Sem o campo, vale desligado:** o lote fecha como antes, sem parecer. O doctor mostra
+  `✅ bridge.yaml: revisor desligado (campo revisor ausente …)`, com o modo de ligar.
+- **Para ligar (pessoa ou Claude Code, sem lote rodando):** com backup do `bridge.yaml`, acrescente logo depois das
+  linhas do `tester` as duas linhas do modelo (`templates\bridge.yaml`), a do valor e a do comentário:
+
+  ```yaml
+  revisor: true                       # true: no fim do lote, depois do tester, outro Claude, numa sessão nova e só de leitura, revisa a entrega e grava um parecer, que é apoio: não muda o lote nem aprova nada
+                                      # false: sem revisor; a revisão do chat segue como antes
+  ```
+
+  O doctor passa a mostrar `✅ bridge.yaml: revisor ligado (true) …`. Vale no lote seguinte, depois do reinício do
+  passo 7 (a ponte que estava no ar ainda é a de antes, sem o revisor).
+
+## A fila de bilhetes numa cópia já instalada
+
+O campo `fila` do `bridge.yaml` (no primeiro nível, logo depois de `revisor`) liga a fila: até 3 lotes aprovados, do
+mesmo card e do mesmo branch, rodam um depois do outro e param sozinhos ao primeiro sinal ruim (guia 03, passo 1).
+Uma instalação nova já nasce com `fila: true`. A atualização nunca sobrescreve o `bridge.yaml` da cópia, e o
+`iniciar.py --regerar` também não acrescenta o campo. A fila só anda com o tester e o revisor ligados.
+
+- **Sem o campo, vale desligado:** cada lote espera o chat entregar, como antes. O doctor mostra
+  `✅ bridge.yaml: fila de bilhetes desligada (campo fila ausente …)`, com o modo de ligar.
+- **Para ligar (pessoa ou Claude Code, sem lote rodando):** com backup do `bridge.yaml`, acrescente logo depois das
+  linhas do `revisor` as duas linhas do modelo (`templates\bridge.yaml`), a do valor e a do comentário:
+
+  ```yaml
+  fila: true                          # true: até 3 lotes aprovados, do mesmo card e do mesmo branch, rodam um depois do outro (os que esperam ficam em bridge-notes\fila\); a fila para sozinha ao primeiro sinal ruim
+                                      # false: cada lote espera o chat entregar, como antes
+  ```
+
+  O doctor passa a mostrar `✅ bridge.yaml: fila de bilhetes ligada (true) …`, com quantos bilhetes esperam. Vale no
+  fim do lote seguinte, depois do reinício do passo 7 (o executor que estava no ar ainda é o de antes, sem a fila).
+
 ## Não verificado
 
 - O caminho todo (passos 1 a 7, sem o `git pull` e sem o reinício) rodou numa pasta temporária, com uma
@@ -216,4 +320,4 @@ operador, no botão **Parar** da aba Ao vivo (guia 03, passo 3). Uma cópia de a
   passos 1 a 7 deste guia, tirados do próprio texto (sem o `git pull` e sem o reinício), com um modelo 0.4.0 montado
   com os arquivos que vão para o GitHub público e o Claude Desktop de mentira: o passo 5 disse `sem mudança`, a
   cópia ficou com `versao_metodo: 0.4.0`, o doctor saiu sem ❌ (a ponte respondeu com as 7 ferramentas), o commit
-  levou só a pasta `auto-bridge` e o `bridge-notes\` não mudou. A 0.4.0 ainda não foi publicada.
+  levou só a pasta `auto-bridge` e o `bridge-notes\` não mudou. A 0.4.0 foi publicada depois desse ensaio.

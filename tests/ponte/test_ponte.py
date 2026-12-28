@@ -10,6 +10,7 @@ import os
 import shutil
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -242,6 +243,28 @@ def test_configuracao_valida_entrega_sem_aviso(repo, linhas):
     assert servidor._proximo_da_entrega(dict(r))["proximo"] == servidor.PROXIMO_ENTREGA
 
 
+@pytest.mark.parametrize(("linha", "trecho"), [("autonomia: sim\n", "'sim' (é um texto, não true nem false)"),
+                                               ("autonomia: 1\n", "1 (é um número, não true nem false)"),
+                                               ("autonomia:\n", "None (está vazio)")])  # fmt: skip
+def test_autonomia_invalida_nao_recusa_a_entrega_e_volta_no_aviso(repo, linha, trecho):
+    """Autonomia inválida vale false e nunca derruba a entrega: o aviso volta em avisos_configuracao."""
+    with (repo / "bridge.yaml").open("a", encoding="utf-8") as f:
+        f.write(linha)
+    lancador = _Lancador()
+    r = ponte.entregar("execute o lote", lancador=lancador)
+    assert len(lancador.chamadas) == 1 and (_exec() / r["id"]).is_dir()
+    (aviso,) = r["avisos_configuracao"]
+    assert aviso.startswith("autonomia inválido no bridge.yaml") and trecho in aviso and "Vale false" in aviso
+
+
+@pytest.mark.parametrize("linha", ["", "autonomia: true\n", "autonomia: false\n", "autonomia: TRUE\n"])
+def test_autonomia_valida_ou_ausente_entrega_sem_aviso(repo, linha):
+    with (repo / "bridge.yaml").open("a", encoding="utf-8") as f:
+        f.write(linha)
+    r = ponte.entregar("execute o lote", lancador=_lancador_vivo)
+    assert "avisos_configuracao" not in r
+
+
 def test_conferir_de_novo_nao_muda_o_prefixo_nem_as_pastas(repo, tmp_path):
     cfg = ponte.config()
     outra = tmp_path / "outra"
@@ -308,6 +331,93 @@ def test_andamento_traz_itens_e_execucao(repo):
     assert r["ultimos_eventos"][0]["tipo"] == "entregue"
 
 
+class _RelogioParado(datetime):
+    """O relógio da ponte parado num instante só: toda execução nasce no mesmo microssegundo."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 12, 26, 21, 0, 5, 123456)
+
+
+def test_execucoes_no_mesmo_instante_ficam_na_ordem_de_criacao(repo, monkeypatch):
+    monkeypatch.setattr(ponte, "datetime", _RelogioParado)
+    criados = []
+    for _ in range(12):
+        r = ponte.entregar("lote", lancador=lambda p: 999_999_999)
+        ponte.atualizar_estado(_exec() / r["id"], estado=ponte.TERMINADO, fim=ponte.agora())
+        criados.append(r["id"])
+    assert len(set(criados)) == 12  # nenhum id repetido
+    assert [p.name for p in ponte.execucoes()] == criados  # a ordem dos nomes é a ordem de criação
+    assert ponte.ultima_execucao().name == criados[-1] and ponte.resumo_andamento()["execucao"]["id"] == criados[-1]
+    assert criados[0] == "20261226-210005-123456" and criados[1] == "20261226-210005-123457"
+
+
+def test_novo_id_nunca_reaproveita_nem_volta_e_os_antigos_valem(tmp_path):
+    base = tmp_path / "execucoes"
+    t = datetime(2026, 12, 26, 21, 0, 5, 999999)
+    assert ponte.novo_id(base, t) == "20261226-210005-999999"  # sem a pasta
+    for nome in ("20261226-210005-999999", "20261226-205959-abc123", "20261226-210006-zzzzzz", "99999999-999999-999999"):
+        (base / nome).mkdir(parents=True)
+    # já existe: o seguinte, que vira o segundo seguinte
+    assert ponte.novo_id(base, t) == "20261226-210006-000000"
+    # relógio que voltou: continua depois do último id do formato novo
+    assert ponte.novo_id(base, datetime(2026, 12, 26, 20, 0, 0)) == "20261226-210006-000000"
+    # os ids antigos seguem valendo na lista e na leitura
+    assert "20261226-205959-abc123" in [p.name for p in ponte.execucoes(base)]
+    assert ponte._RX_ID_EXECUCAO.match("20261226-205959-abc123") and ponte._RX_ID_EXECUCAO.match("20261226-210006-000000")
+
+
+def test_andamento_devolve_o_caminho_do_arquivo_da_revisao(repo):
+    r = ponte.entregar("lote 14", lancador=_lancador_vivo)
+    ex = ponte.resumo_andamento()["execucao"]
+    arq = repo / "bridge-notes" / "revisoes" / f"{r['id']}.json"
+    assert ex["arquivo_revisao"] == str(arq) and ex["revisao_gravada"] is False
+    arq.parent.mkdir(parents=True)
+    arq.write_text("{}", encoding="utf-8")
+    assert ponte.resumo_andamento()["execucao"]["revisao_gravada"] is True
+    assert json.loads(servidor.andamento())["execucao"]["arquivo_revisao"] == str(arq)
+
+
+def test_andamento_tokens_e_modelo_rodando_so_o_que_tem_fonte(repo):
+    r = ponte.entregar("lote 14", lancador=_lancador_vivo)
+    ex = ponte.resumo_andamento()["execucao"]
+    assert (ex["tokens"], ex["tokens_motivo"]) == (None, ponte.TOKENS_SO_NO_FIM)
+    assert (ex["modelo"], ex["modelo_motivo"]) == (None, ponte.MODELO_AINDA_NAO)
+    ponte.atualizar_estado(_exec() / r["id"], modelo="claude-opus-5-5")  # o evento inicio chegou
+    ex = ponte.resumo_andamento()["execucao"]
+    assert (ex["modelo"], ex["modelo_motivo"]) == ("claude-opus-5-5", None)
+    assert ex["tokens"] is None and ex["tokens_motivo"] == ponte.TOKENS_SO_NO_FIM  # nunca estimado
+
+
+@pytest.mark.parametrize(
+    ("campos", "tokens", "motivo_tokens", "modelo", "motivo_modelo"),
+    [
+        ({"estado": "terminado", "custo_usd": 1.0, "turnos": 3, "modelo": "m-1",
+          "tokens": {"entrada": 1, "saida": 2, "cache_criado": 3, "cache_lido": 4}},
+         {"entrada": 1, "saida": 2, "cache_criado": 3, "cache_lido": 4}, None, "m-1", None),
+        ({"estado": "terminado", "custo_usd": 1.0, "turnos": 3}, None, "TOKENS_DE_ANTES", None, "MODELO_SEM"),
+        ({"estado": "erro", "erro": "x", "modelo": "m-1"}, None, "SEM_RESULTADO", "m-1", None),
+        ({"estado": "esperando resposta", "custo_usd": 1.0, "tokens": None, "modelo": "m-1"}, None, "TOKENS_SEM_USAGE", "m-1", None),
+    ],
+)  # fmt: skip
+def test_andamento_tokens_e_modelo_terminada_do_estado(repo, campos, tokens, motivo_tokens, modelo, motivo_modelo):
+    r = ponte.entregar("lote 14", lancador=lambda p: 999_999_999)
+    ponte.atualizar_estado(_exec() / r["id"], fim=ponte.agora(), **campos)
+    ex = ponte.resumo_andamento()["execucao"]
+    esperado = {"SEM_RESULTADO": ponte.TOKENS_SEM_RESULTADO.format(estado=campos["estado"])}.get(motivo_tokens)
+    esperado = esperado or (getattr(ponte, motivo_tokens) if motivo_tokens else None)
+    assert (ex["tokens"], ex["tokens_motivo"]) == (tokens, esperado)
+    assert (ex["modelo"], ex["modelo_motivo"]) == (modelo, getattr(ponte, motivo_modelo) if motivo_modelo else None)
+
+
+def test_andamento_tokens_e_modelo_depois_do_executor_e_pelo_servidor(repo):
+    _executar(ClienteQueEscreve)
+    dados = json.loads(servidor.andamento())["execucao"]
+    assert dados["modelo"] == "modelo-falso" and dados["modelo_motivo"] is None
+    assert dados["tokens"] == {"entrada": 10, "saida": 5, "cache_criado": 2, "cache_lido": 3}
+    assert dados["tokens_motivo"] is None
+
+
 # ── Executor (cliente falso, no mesmo processo) ──────────────────────────────
 
 
@@ -333,7 +443,7 @@ def test_executor_terminado_com_bilhete_novo(repo):
     saida = (pasta / "saida.md").read_text(encoding="utf-8")
     assert saida == "recebi: " + executor.mensagem_do_pedido("execute o lote")
     tipos = [e["tipo"] for e in ponte.ler_eventos(pasta)]
-    assert tipos == ["entregue", "inicio", "texto", "resultado", "fim"]
+    assert tipos == ["entregue", "pedido", "inicio", "texto", "resultado", "fim"]
 
 
 def test_executor_bilhete_parcial_espera_resposta(repo):
@@ -347,6 +457,89 @@ def test_executor_bilhete_parcial_espera_resposta(repo):
 def test_executor_sem_bilhete_espera_resposta(repo):
     est = _executar(executor.ClienteFalso)
     assert est["estado"] == ponte.ESPERANDO and "sem bilhete" in est["motivo"]
+
+
+# ── Execução que volta vazia (zero turnos no resultado do SDK, sem bilhete novo) ──
+# Caso real: uma continuação terminou em 10 s com zero turnos, sem erro e sem bilhete novo, e o
+# motivo gravado não dizia que nada tinha sido feito.
+
+MOTIVO_ANTIGO = "o turno terminou sem bilhete de volta novo no ponte.md; leia o fim em saida.md"
+
+
+def _cliente_com_turnos(turnos, erro: bool = False, bilhete: bool = False):
+    class Cliente(ClienteQueEscreve if bilhete else executor.ClienteFalso):
+        async def receive_response(self):
+            async for m in super().receive_response():
+                if type(m).__name__ == "ResultMessage":
+                    m.num_turns, m.is_error = turnos, erro
+                yield m
+
+    return Cliente
+
+
+def _continuar(fabrica) -> dict:
+    """Uma primeira execução que espera resposta e a continuação dela (responder) com `fabrica`."""
+    _executar(executor.ClienteFalso)
+    r = ponte.responder("continue o lote", lancador=lambda p: os.getpid())
+    return asyncio.run(executor.executar(_exec() / r["id"], fabrica))
+
+
+def test_continuacao_com_zero_turnos_volta_vazia(repo):
+    est = _continuar(_cliente_com_turnos(0))
+    assert est["estado"] == ponte.ESPERANDO and est["vazia"] is True
+    assert est["motivo"] != MOTIVO_ANTIGO
+    for t in ("a continuação voltou vazia", "zero turnos", "nada foi feito", "a mesma mensagem pode ser reenviada"):
+        assert t in est["motivo"], (t, est["motivo"])
+    assert "pergunta" not in est["motivo"]
+    # o responder continua aceito, com a mesma sessão
+    r = ponte.responder("continue o lote", lancador=lambda p: os.getpid())
+    assert ponte.ler_json(_exec() / r["id"] / "pedido.json")["resume"] == "sessao-falsa"
+
+
+def test_primeira_entrega_com_zero_turnos_volta_vazia(repo):
+    est = _executar(_cliente_com_turnos(0))
+    assert est["estado"] == ponte.ESPERANDO and est["vazia"] is True
+    for t in ("a entrega voltou vazia", "zero turnos", "o lote não começou", "nada foi feito",
+              "a mesma mensagem pode ser reenviada"):  # fmt: skip
+        assert t in est["motivo"], (t, est["motivo"])
+    assert "continuação" not in est["motivo"]
+
+
+def test_andamento_e_proximo_da_execucao_vazia(repo):
+    _continuar(_cliente_com_turnos(0))
+    resp = json.loads(servidor.andamento())
+    assert resp["execucao"]["estado"] == ponte.ESPERANDO and resp["execucao"]["vazia"] is True
+    texto = resp["proximo"]
+    for t in ("voltou vazia", "nada foi feito", "Conte ao dono", "não é uma pergunta do Claude Code",
+              "a mesma mensagem", "ponte_teste_responder", "só com o sim do dono", "nunca reenvia sozinha"):  # fmt: skip
+        assert t in texto, (t, texto)
+    assert "bilhete parcial" not in texto
+    _sem_nome_de_agendar(texto)
+
+
+@pytest.mark.parametrize(
+    ("turnos", "erro", "bilhete", "estado"),
+    [
+        (1, False, False, ponte.ESPERANDO),  # um turno sem bilhete: como hoje
+        (None, False, False, ponte.ESPERANDO),  # turnos ausentes não é zero: como hoje
+        (0, True, False, ponte.ERRO),  # zero turnos com erro: erro
+        (0, False, True, ponte.TERMINADO),  # zero turnos com bilhete novo: terminado
+    ],
+)
+def test_so_zero_turnos_sem_erro_e_sem_bilhete_volta_vazia(repo, turnos, erro, bilhete, estado):
+    est = _continuar(_cliente_com_turnos(turnos, erro=erro, bilhete=bilhete))
+    assert est["estado"] == estado, est
+    assert "vazia" not in est
+    if estado == ponte.ESPERANDO:
+        assert est["motivo"] == MOTIVO_ANTIGO
+    resp = json.loads(servidor.andamento())
+    assert resp["execucao"]["vazia"] is False and "voltou vazia" not in resp["proximo"]
+
+
+def test_estado_antigo_sem_o_campo_vazia(repo):
+    resp = _andamento_no_estado(repo, ponte.ESPERANDO)
+    assert resp["execucao"]["vazia"] is False
+    assert resp["proximo"] == servidor.PROXIMO_ANDAMENTO[ponte.ESPERANDO]
 
 
 def test_executor_erro_do_sdk_fica_visivel(repo):
@@ -576,6 +769,34 @@ def test_proximo_do_andamento_com_parou(repo):
     assert "explique" in resp["proximo"].lower() and "o que o dono decide" in resp["proximo"]
 
 
+def _parou_de_mentira(repo) -> tuple[Path, dict]:
+    """Uma execução "rodando" com um pid que não existe (nenhum processo de verdade é encerrado)."""
+    r = ponte.entregar("lote", lancador=lambda p: 999_999_999)
+    pasta = _exec() / r["id"]
+    return pasta, {n: (pasta / n).read_bytes() for n in ("estado.json", "eventos.jsonl")}
+
+
+def test_andamento_so_leitura_conta_o_parou_sem_gravar(repo, monkeypatch):
+    pasta, antes = _parou_de_mentira(repo)
+    monkeypatch.setenv(ponte.SO_LEITURA, "1")
+    resp = json.loads(servidor.andamento())
+    assert resp["PAROU"].startswith("PAROU: o processo não existe mais") and resp["proximo"].startswith("PAROU")
+    assert resp["execucao"]["estado"] == ponte.ERRO and resp["execucao"]["parou"]["ultimo_evento"]
+    assert {n: (pasta / n).read_bytes() for n in antes} == antes
+    assert sorted(x.name for x in pasta.iterdir()) == ["estado.json", "eventos.jsonl", "pedido.json"]
+
+
+def test_andamento_do_chat_continua_gravando_o_parou(repo, monkeypatch):
+    pasta, antes = _parou_de_mentira(repo)
+    monkeypatch.delenv(ponte.SO_LEITURA, raising=False)
+    resp = json.loads(servidor.andamento())
+    assert "PAROU" in resp
+    est = ponte.ler_json(pasta / "estado.json")
+    assert est["estado"] == ponte.ERRO and est["parou"] and est["fim"] and est["erro"].startswith("PAROU")
+    assert ponte.ler_eventos(pasta)[-1]["tipo"] == "erro"
+    assert {n: (pasta / n).read_bytes() for n in antes} != antes
+
+
 def test_proximo_do_andamento_sem_execucao_nenhuma_nao_da_erro(repo):
     resp = json.loads(servidor.andamento())
     assert resp["execucao"] is None and "Nenhuma execução" in resp["proximo"]
@@ -587,6 +808,150 @@ def test_instrucoes_e_descricao_da_entrega_falam_da_volta():
     for texto in (servidor.mcp.instructions, entregar.description):
         assert "agende" in texto.lower() and "volta a esta conversa" in texto, texto
         _sem_nome_de_agendar(texto)
+
+
+# ── A autonomia do chat: a ponte devolve o valor e o proximo muda com ele ────
+
+
+def _autonomia(repo, linha: str | None) -> None:
+    """Põe (ou tira, com None) a linha autonomia no bridge.yaml do disco, sem recarregar a ponte."""
+    arq = repo / "bridge.yaml"
+    texto = "".join(x for x in arq.read_text(encoding="utf-8").splitlines(keepends=True) if not x.startswith("autonomia:"))
+    arq.write_text(texto + (linha or ""), encoding="utf-8")
+
+
+def _entrega_e_resposta(monkeypatch) -> list[dict]:
+    monkeypatch.setattr(ponte, "entregar", lambda m, **k: {"id": "x", "avisos_molde": []})
+    monkeypatch.setattr(ponte, "responder", lambda m, **k: {"id": "y"})
+    return [json.loads(servidor.entregar("lote")), json.loads(servidor.responder("segue"))]
+
+
+@pytest.mark.parametrize("linha", [None, "autonomia: false\n"])
+def test_autonomia_false_ou_ausente_devolve_false_e_os_textos_de_hoje(repo, monkeypatch, linha):
+    """Com false (ou sem o campo, a cópia instalada antes dele): o proximo de hoje, palavra por palavra."""
+    _autonomia(repo, linha)
+    for r in _entrega_e_resposta(monkeypatch):
+        assert r["autonomia"] is False and r["proximo"] == servidor.PROXIMO_ENTREGA
+    monkeypatch.undo()
+    for estado in (ponte.RODANDO, ponte.TERMINADO, ponte.ESPERANDO, ponte.PARADO, ponte.ERRO):
+        resp = _andamento_no_estado(repo, estado)
+        assert resp["autonomia"] is False and "aviso_autonomia" not in resp
+        assert resp["proximo"] == servidor.PROXIMO_ANDAMENTO[estado], estado
+        ponte.atualizar_estado(_exec() / resp["execucao"]["id"], estado=ponte.TERMINADO)
+        time.sleep(1.1)  # id novo (data e hora no nome)
+
+
+def test_os_textos_de_hoje_nao_mudaram():
+    """Os textos com false são os de antes deste lote (trechos que só existiam neles)."""
+    assert servidor.PROXIMO_ENTREGA.startswith("Agende agora, nesta mesma resposta, uma volta a esta conversa para daqui a 10 "
+                                               "minutos e diga a hora ao dono; a mensagem agendada pede só conferir e contar o resultado.")  # fmt: skip
+    assert "Na volta, o chat não entrega outro lote, não junta branch e não publica, mesmo com um sim dado antes" in servidor.PROXIMO_ENTREGA
+    assert servidor.PROXIMO_ANDAMENTO[ponte.TERMINADO].endswith(
+        "Voltar não é aprovar: não entregue outro lote, não junte branch e não publique; o que depende do dono fica "
+        "preparado, à espera da resposta dele.")  # fmt: skip
+    assert servidor.PROXIMO_ANDAMENTO[ponte.RODANDO] == (
+        "Ainda rodando: diga ao dono, em uma linha, em que item está, agende outra volta a esta conversa para daqui a "
+        "10 minutos e diga a hora ao dono.")  # fmt: skip
+
+
+NUNCA_COM_AUTONOMIA = ("publicar no GitHub público", "reiniciar programa", "aprovar pedido de permissão",
+                       "contornar passo barrado", "seguir lote parado, com erro, vazio ou esperando")  # fmt: skip
+
+
+@pytest.mark.parametrize("linha", ["autonomia: true\n", "autonomia: TRUE\n"])
+def test_autonomia_true_na_entrega_e_na_resposta_pede_revisar_e_seguir_a_fila(repo, monkeypatch, linha):
+    _autonomia(repo, linha)
+    for r in _entrega_e_resposta(monkeypatch):
+        texto = r["proximo"]
+        assert r["autonomia"] is True and texto == servidor.PROXIMO_ENTREGA_AUTONOMIA
+        assert "a mensagem agendada pede conferir, revisar e, passando em todos os critérios, seguir a fila" in texto
+        for t in ("revise pelos critérios do trabalho.md §9", "grave a revisão (bridge-notes/revisoes/<id da execução>.json)",
+                  "leve o card a Entregue", "entregue o próximo lote da fila aprovada pelo dono, com a junção no item 1",
+                  "conte ao dono o que aprovou, por quê, e o que vale ele olhar",
+                  "Falhando um, ou sem próximo lote na fila, pare e conte ao dono", *NUNCA_COM_AUTONOMIA):  # fmt: skip
+            assert t in texto, (t, texto)
+        ordem = [texto.index(x) for x in ("Agende agora", "ponte_teste_andamento", "ponte_teste_bilhete", "Nunca,", '"terminou"')]
+        assert ordem == sorted(ordem), texto
+        assert "só conferir e contar" not in texto and "não entrega outro lote" not in texto
+        _sem_nome_de_agendar(texto)
+
+
+def test_autonomia_true_no_andamento_muda_so_rodando_e_terminado(repo):
+    """Com true: rodando pede a mensagem agendada nova; terminado, revisar e seguir a fila. Esperando,
+    parado, erro, PAROU e vazia esperam o dono, com o texto de hoje."""
+    _autonomia(repo, "autonomia: true\n")
+    for estado in (ponte.RODANDO, ponte.TERMINADO, ponte.ESPERANDO, ponte.PARADO, ponte.ERRO):
+        resp = _andamento_no_estado(repo, estado)
+        assert resp["autonomia"] is True
+        esperado = servidor.PROXIMO_ANDAMENTO_AUTONOMIA.get(estado, servidor.PROXIMO_ANDAMENTO[estado])
+        assert resp["proximo"] == esperado, estado
+        ponte.atualizar_estado(_exec() / resp["execucao"]["id"], estado=ponte.TERMINADO)
+        time.sleep(1.1)  # id novo (data e hora no nome)
+    terminado = servidor.PROXIMO_ANDAMENTO_AUTONOMIA[ponte.TERMINADO]
+    assert terminado.startswith("Terminado: leia o bilhete com ponte_teste_bilhete")
+    for t in ("revise pelos critérios do trabalho.md §9", "leve o card a Entregue", "fila aprovada pelo dono", *NUNCA_COM_AUTONOMIA):
+        assert t in terminado, t
+    assert servidor.PROXIMO_ANDAMENTO_AUTONOMIA[ponte.RODANDO].endswith(
+        "seguir a fila.") and "10 minutos" in servidor.PROXIMO_ANDAMENTO_AUTONOMIA[ponte.RODANDO]  # fmt: skip
+    for estado in (ponte.ESPERANDO, ponte.PARADO, ponte.ERRO):
+        assert estado not in servidor.PROXIMO_ANDAMENTO_AUTONOMIA
+
+
+def test_autonomia_true_com_lote_parado_parou_e_vazio_espera_o_dono(repo):
+    _autonomia(repo, "autonomia: true\n")
+    resp = _andamento_no_estado(repo, ponte.PARADO)
+    assert resp["autonomia"] is True and resp["proximo"] == servidor.PROXIMO_ANDAMENTO[ponte.PARADO]
+    ponte.atualizar_estado(_exec() / resp["execucao"]["id"], estado=ponte.ESPERANDO, vazia=True)
+    resp = json.loads(servidor.andamento())
+    assert resp["execucao"]["vazia"] is True and resp["proximo"] == servidor.PROXIMO_VAZIA
+    ponte.atualizar_estado(_exec() / resp["execucao"]["id"], estado=ponte.TERMINADO, vazia=False)
+    time.sleep(1.1)  # id novo
+    resp = _andamento_no_estado(repo, None, lancador=lambda p: 999_999_999)
+    assert resp["autonomia"] is True and resp["proximo"] == servidor.PROXIMO_PAROU
+
+
+def test_autonomia_true_com_aviso_de_configuracao(repo, monkeypatch):
+    """true e um aviso de custo inválido: o texto com autonomia e o aviso no fim."""
+    _so_custo(repo, "  teto_lote_usd: zero\n")
+    _autonomia(repo, "autonomia: true\n")
+    r = ponte.entregar("lote", lancador=_lancador_vivo)
+    r = json.loads(servidor._json(servidor._proximo_da_entrega(r)))
+    assert r["autonomia"] is True and len(r["avisos_configuracao"]) == 1
+    assert r["proximo"] == servidor.PROXIMO_ENTREGA_AUTONOMIA + servidor.AVISO_CONFIGURACAO
+
+
+@pytest.mark.parametrize("linha", ["autonomia: sim\n", "autonomia: 1\n", "autonomia:\n"])
+def test_autonomia_invalida_vale_false_com_o_aviso(repo, linha):
+    _autonomia(repo, linha)
+    r = ponte.entregar("lote", lancador=_lancador_vivo)
+    r = json.loads(servidor._json(servidor._proximo_da_entrega(r)))
+    assert r["autonomia"] is False and r["avisos_configuracao"][0].startswith("autonomia inválido")
+    assert r["proximo"] == servidor.PROXIMO_ENTREGA + servidor.AVISO_CONFIGURACAO
+    ponte.atualizar_estado(_exec() / r["id"], estado=ponte.TERMINADO)
+    resp = json.loads(servidor.andamento())
+    assert resp["autonomia"] is False and resp["aviso_autonomia"].startswith("autonomia inválido")
+    assert resp["proximo"] == servidor.PROXIMO_ANDAMENTO[ponte.TERMINADO] + servidor.AVISO_AUTONOMIA
+
+
+def test_autonomia_trocada_entre_duas_chamadas_vale_na_seguinte(repo):
+    """Mudar o bridge.yaml vale na consulta seguinte, sem recarregar a configuração da ponte."""
+    cfg = ponte.config()
+    _autonomia(repo, "autonomia: true\n")
+    r = _andamento_no_estado(repo, ponte.TERMINADO)
+    assert r["autonomia"] is True and r["proximo"] == servidor.PROXIMO_ANDAMENTO_AUTONOMIA[ponte.TERMINADO]
+    _autonomia(repo, "autonomia: false\n")
+    r = json.loads(servidor.andamento())
+    assert r["autonomia"] is False and r["proximo"] == servidor.PROXIMO_ANDAMENTO[ponte.TERMINADO]
+    _autonomia(repo, None)
+    assert json.loads(servidor.andamento())["autonomia"] is False
+    assert ponte.config() is cfg
+
+
+def test_instrucoes_e_descricoes_falam_da_autonomia():
+    ferramentas = {t.name: t.description for t in asyncio.run(servidor.mcp.list_tools())}
+    assert "campo autonomia" in servidor.mcp.instructions and "só confere e conta" in servidor.mcp.instructions
+    for acao in ("entregar", "andamento", "responder"):
+        assert "autonomia" in ferramentas[f"ponte_teste_{acao}"], acao
 
 
 # ── Executor destacado de verdade (processo à parte, cliente falso) ──────────
@@ -939,9 +1304,9 @@ def test_executor_grava_comando_resultado_e_commit(repo, monkeypatch):
     est = _executar(ComComando)
     eventos = ponte.ler_eventos(ponte.ultima_execucao(), ultimos=50)
     tipos = [e["tipo"] for e in eventos]
-    assert tipos == ["entregue", "inicio", "comando", "retorno", "commit", "resultado", "fim"]
-    assert eventos[4]["texto"] == "abc1234 Lote 1 · item 1/1"
-    assert eventos[4]["custo_usd"] is None and eventos[4]["custo_motivo"] == executor.SEM_CONTADOR_NO_COMMIT  # commit sem número do contador
+    assert tipos == ["entregue", "pedido", "inicio", "comando", "retorno", "commit", "resultado", "fim"]
+    assert eventos[5]["texto"] == "abc1234 Lote 1 · item 1/1"
+    assert eventos[5]["custo_usd"] is None and eventos[5]["custo_motivo"] == executor.SEM_CONTADOR_NO_COMMIT  # commit sem número do contador
     assert est["sessao"] == "s"
 
 
@@ -1246,7 +1611,7 @@ def test_placar_tambem_no_erro_sem_resultado(repo):
 def test_placar_que_falha_vira_aviso_e_o_estado_nao_muda(repo, monkeypatch):
     class Quebrado:
         @staticmethod
-        def gravar_placar(pasta, cfg):
+        def gravar_placar(pasta, cfg, regravar=False):
             raise ValueError("disco cheio")
 
     monkeypatch.setattr(executor, "_modulo_placar", lambda: Quebrado)
@@ -1466,7 +1831,7 @@ def test_executor_grava_o_agente_e_o_andamento_devolve(repo, monkeypatch):
 
     _executar(ComSubagente)
     eventos = ponte.ler_eventos(ponte.ultima_execucao(), ultimos=50)
-    meio = [e for e in eventos if e["tipo"] not in ("entregue", "inicio", "resultado", "fim")]
+    meio = [e for e in eventos if e["tipo"] not in ("entregue", "pedido", "inicio", "resultado", "fim")]
     assert [e.get("agente") for e in meio] == [None, None, "ag1", "ag1", "ag1", None, None, "ag1"]
     assert [e.get("cmd") for e in meio if e["tipo"] in ("comando", "retorno")] == ["p1", "s1", "s1", "p1"]
     ultimos = ponte.resumo_andamento()["ultimos_eventos"]
@@ -2379,3 +2744,33 @@ def test_motivo_da_parada_e_dinheiro():
     assert executor.motivo_da_parada("operador", 3, None) == "parado pelo operador no fim do item"
     assert executor.motivo_da_parada(None, None, "1") == "parado pelo operador no fim do item 1"
     assert configuracao.dinheiro(12) == "US$ 12" and configuracao.dinheiro(0.5) == "US$ 0,50"
+
+
+# ── A fala inteira e o pedido, para a aba Terminal do observa ────────────────
+
+
+def test_fala_inteira_no_campo_inteiro_e_o_texto_resumido_como_antes():
+    longa = "Primeira linha da fala.\n\n" + "palavra " * 120 + "\nchave sk-ant-abc123XYZ no meio"
+    ev = executor.traduzir(executor.AssistantMessage([executor.TextBlock(longa)]))[0]
+    assert ev["texto"] == executor.sem_segredo(executor._curto(longa)) and len(ev["texto"]) <= 300
+    assert ev["inteiro"].startswith("Primeira linha da fala.\n\npalavra ")  # as quebras de linha ficam
+    assert "sk-ant-" not in ev["inteiro"] and ev["inteiro"].endswith("chave *** no meio")
+    curta = executor.traduzir(executor.AssistantMessage([executor.TextBlock("Só notas mudaram.")]))[0]
+    assert curta == {"tipo": "texto", "texto": "Só notas mudaram."}  # igual ao resumo: sem o campo
+    enorme = executor.traduzir(executor.AssistantMessage([executor.TextBlock("x" * (executor.TETO_FALA + 500))]))[0]
+    assert len(enorme["inteiro"]) == executor.TETO_FALA and enorme["inteiro"].endswith("…")
+
+
+def test_executor_grava_o_pedido_e_o_status_da_ponte_segue_sem_o_inteiro(repo):
+    _executar(executor.ClienteFalso)
+    pasta = ponte.ultima_execucao()
+    crus = [json.loads(x) for x in (pasta / "eventos.jsonl").read_text(encoding="utf-8").splitlines()]
+    pedido = next(e for e in crus if e["tipo"] == "pedido")
+    enviado = executor.mensagem_do_pedido("execute o lote")
+    assert pedido["inteiro"] == enviado and pedido["texto"] == executor._curto(enviado)
+    assert "agente" not in pedido  # do desenvolvedor
+    fala = next(e for e in crus if e["tipo"] == "texto")
+    assert fala["inteiro"] == f"recebi: {enviado}" and "\n" in fala["inteiro"]
+    lidos = ponte.ler_eventos(pasta, ultimos=50)
+    assert lidos and not [e for e in lidos if "inteiro" in e]  # o chat recebe só o resumo, como antes
+    assert (pasta / "saida.md").read_text(encoding="utf-8") == f"recebi: {enviado}"

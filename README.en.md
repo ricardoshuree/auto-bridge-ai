@@ -3,7 +3,7 @@
 [Português](README.md) · **English**
 
 **A software factory with two Claudes and one owner.** You talk to Claude in the chat. It specifies, reviews and writes the work order. Claude Code
-writes the code, tests it and keeps everything in git. Nothing moves without your yes.
+writes the code, tests it and keeps everything in git. Nothing starts without your yes; with autonomy on, the chat's review can count as your yes at delivery.
 
 ![You approve, Claude in the chat specifies and reviews, and Claude Code builds and tests, connected by a bridge](docs/imagens/papeis.en.svg)
 
@@ -33,17 +33,19 @@ installs what is missing: Git, Node, Backlog.md, uv and Python.
 
 ## How it works
 
-Work moves in small batches. Each batch starts from a card on the board and ends with your yes.
+Work moves in small batches. Each batch starts from a card on the board and ends with your yes, or with the chat's review when autonomy is on.
 
 ![Intake, specify, design the batch, build, report back, review and close, with three owner gates](docs/imagens/ciclo.en.svg)
 
 1. **Intake.** The card says what is wanted. The first question is whether it needs to exist.
 2. **Specify.** Claude in the chat asks one thing at a time and writes down goals, limits and decisions. **Gate 1: your yes.**
-3. **Design the batch.** The specification becomes a *ticket*: a few items, each with what to do, how to test it and when to stop. **Gate 2: your yes.**
-4. **Build.** Claude Code receives the ticket through the bridge and works item by item, with a test, a commit and a push for each.
+3. **Design the batch.** The specification becomes a *ticket*: a few items, each with what to do, how to test it and when to stop. **Gate 2: your yes** (with autonomy on, your yes to the queue of batches written in the plan counts for the ticket of each batch in it).
+4. **Build.** Claude Code (the *developer*) receives the ticket through the bridge and works item by item, with a test, a commit and a push for each. With the *tester* on (the default for a new installation), a program that uses no model runs the tests in a copy of the project at every commit while the developer keeps going, and the batch only closes with the last commit passing; to turn it off, set `tester: false` in the copy's `bridge.yaml`. With the *reviewer* on (also the default), another Claude, in a fresh read-only session, reviews the delivery at the end of the batch and writes an opinion, which is support only: the chat's review is still the one that counts; to turn it off, set `revisor: false` in the copy's `bridge.yaml`.
 5. **Report back.** It returns what it did, what it decided and what it did **not** verify.
-6. **Review.** Claude in the chat checks the files and the numbers, and explains what is ready. **Gate 3: your yes moves the card to "Delivered".**
+6. **Review.** Claude in the chat checks the files and the numbers, and explains what is ready. **Gate 3: your yes moves the card to "Delivered".** With autonomy on (the default for a new installation), a chat review that passes every criterion of the method counts as that yes, and the chat delivers the next batch of the queue you approved; to turn it off, set `autonomia: false` in the copy's `bridge.yaml`.
 7. **Close.** Lessons, leftovers and measured cost feed the next batch.
+
+**The ticket queue.** With the queue on (the default for a new installation), up to three approved batches, from the same card and the same branch, run one after the other without waiting for the chat in between: the first is delivered as usual, and the others wait in `bridge-notes\fila\`. The queue stops on its own at the first bad sign (an item with a concern, a failing test, a fix asked by the reviewer, a ticket out of shape) and with the Stop button, even in the gap between two batches; whatever did not run keeps waiting. Nothing reaches `main` through the queue: its batches merge no branch, and the chat reviews all of them at the end. It only moves with the tester and the reviewer on; to turn it off, set `fila: false` in the copy's `bridge.yaml`.
 
 Claude in the chat leads the rituals: every reply says which step you are in and what is left to decide. Path B has one extra yes, to check the
 portrait of the project before the first change.
@@ -57,7 +59,7 @@ portrait of the project before the first change.
 | Lote (batch) | A small set of items that Claude Code does in one go |
 | Bilhete (ticket) | The written request for a batch, and also the answer that comes back |
 | Ponte (bridge) | The program that takes the ticket to Claude Code and brings the answer |
-| Portão (gate) | The moment when everything waits for your yes |
+| Portão (gate) | The moment when everything waits for your yes (at Gate 3, with autonomy on, the chat's review counts as your yes) |
 | Onda (wave) | Several batches with the same goal |
 | Placar (scoreboard) | The measured numbers of a batch |
 | Roteiro (path) | The steps after installing: A, no code yet, or B, existing code |
@@ -70,6 +72,7 @@ portrait of the project before the first change.
 |---|---|
 | Ao vivo (live) | What Claude Code is doing now, the running cost and the stop button |
 | Ciclo (cycle) | Which step the batch is in |
+| Terminal | The running conversation of Claude Code, read-only: the request, the replies and each action with a summary of its result |
 | Trilha (timeline) | How long each batch took |
 | Placar (scoreboard) | Cost, time, tests and items for each batch |
 | Backlog | The project board, with the cost and tests of each card |
@@ -106,7 +109,7 @@ What was adopted and rejected from each one, with the version consulted, is in [
 |---|---|
 | [docs](docs) | The installation guide and five user guides |
 | [knowledge-bridge](knowledge-bridge) | The method: principles, cycle, templates, rules, lessons and origins |
-| [tools-bridge](tools-bridge) | The bridge, observa, the scoreboard and the checks |
+| [tools-bridge](tools-bridge) | The bridge, observa, the scoreboard, the checks, the tester and the reviewer |
 | [templates](templates) | What each project receives |
 | [tests](tests) | auto-bridge's own tests, which do not go into your project |
 
@@ -114,6 +117,18 @@ What was adopted and rejected from each one, with the version consulted, is in [
 
 Newest first. To bring a new version into a project that already uses the method, see
 [guide 04](docs/04-atualizar-o-metodo.md).
+
+### 0.5.0
+
+- Chat autonomy: the chat's review that passes the method's criteria counts as your yes at delivery.
+- The tester, a program that uses no model, runs the tests at every commit; the batch only closes with the last passing.
+- The reviewer, another read-only Claude, reviews the batch at the end and writes an opinion, which is support only.
+- The ticket queue runs up to three approved batches in a row and stops on its own at the first bad sign.
+- All four come on in a new installation and turn off in `bridge.yaml`; whoever updates keeps all four off until
+  turning each one on, as guide 04 explains.
+- In the Ao vivo tab, the "Onde estamos" block shows the step and what comes next, the blocks move and the steps fold.
+- The Terminal tab shows the running conversation of Claude Code, read-only.
+- The empty black window that opened at every batch no longer appears.
 
 ### 0.4.0
 

@@ -14,7 +14,9 @@ Conferências:
     tem efeito e que se para pelo botão Parar (null ou ausente: nada); custo.teto_lote_usd (o
     aviso) inválido → ❌ com o campo, o valor e o motivo; custo.parada_lote_usd (a
     parada automática) inválida → ❌, menor ou igual ao aviso → ⚠️, ligada → ✅ (a regra única
-    de configuracao.py, a mesma que a entrega usa para recusar);
+    de configuracao.py, a mesma que a entrega usa para recusar); a autonomia do chat (autonomia)
+    sempre numa linha com o valor em vigor: ✅ ligada ou desligada (ausente: desligada, com o modo de
+    ligar), ⚠️ com valor inválido (vale false);
   - o quadro do Backlog.md: ✅ com o caminho do quadro e as etapas com coluna;
     ⚠️ com etapa sem coluna (kanban.etapas null, ou nome que o quadro não tem) ou sem configuração
     legível; kanban.pasta com valor e pasta que não existe → ❌; kanban.pasta null e o quadro do
@@ -32,10 +34,14 @@ Conferências:
     o bridge.yaml da raiz), lista as ferramentas, confere as sete com o prefixo do bridge.yaml, chama
     só a do andamento e encerra o processo, com limite de tempo curto; ✅ com o número de
     ferramentas, ❌ com o motivo (não subiu, não respondeu no limite, prefixo trocado, andamento
-    com erro). Nunca entrega, para nem grava nada (o andamento, como no chat, só registra o PAROU
-    de uma execução "rodando" cujo processo já morreu);
+    com erro). Nunca entrega, para nem grava nada: o processo sobe com PONTE_SO_LEITURA=1, e o
+    andamento conta o PAROU de uma execução "rodando" cujo processo já morreu, sem gravá-lo (no
+    chat, o andamento segue gravando);
   - CRLF nos arquivos de texto versionados de knowledge-bridge\, templates\, docs\, no doctor.ps1
     e no install.ps1 (e BOM nos .ps1, que rodam no Windows PowerShell 5.1);
+  - as revisões do chat (bridge-notes\revisoes\, quando a pasta existe), com a regra do observa
+    (defeito_da_revisao, importada dele no uso): ✅ sem defeito, ⚠️ por arquivo com defeito, com o
+    arquivo e o motivo; nunca ❌;
   - resumo das checagens numa linha (tools-bridge\checagens\): molde e cruzada do último par de
     bilhetes do ponte.md e atalhos na raiz do projeto; ✅ sem achado, ⚠️ com achado ou com
     checagem que não rodou (com a tool <prefixo>checar na ação); nunca ❌.
@@ -59,20 +65,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import comum  # noqa: E402
 import configuracao  # noqa: E402
 import registrar  # noqa: E402
 import yaml  # noqa: E402
 
 OK, AVISO, ERRO = "✅", "⚠️", "❌"
 
-LINHA_IMPORT = "@{pasta}/bridge-notes/CLAUDE.md"
-LINHAS_GITIGNORE = (
-    "{pasta}/tools-bridge/.venv/",
-    "{pasta}/bridge-notes/execucoes/",
-    "__pycache__/",
-    "x_backup/",
-)
-INSTRUCOES = ("soul.md", "CLAUDE.md")
+INSTRUCOES = comum.INSTRUCOES
+SO_LEITURA = "PONTE_SO_LEITURA"  # o mesmo nome de ponte.SO_LEITURA (o diagnóstico não importa a ponte)
 AMOSTRA_CRLF = ("knowledge-bridge", "templates", "docs", "doctor.ps1", "install.ps1")
 EXTENSOES_TEXTO = {".md", ".yaml", ".yml", ".ps1", ".py", ".txt", ".toml", ".json", ".cfg"}
 COM_BOM = {".ps1"}
@@ -97,26 +98,10 @@ class Conferencia:
 # ── bridge.yaml ──────────────────────────────────────────────────────────────
 
 
-def _achatar(dados, prefixo: str = "") -> dict[str, object]:
-    planos: dict[str, object] = {}
-    if isinstance(dados, dict):
-        for k, v in dados.items():
-            planos.update(_achatar(v, f"{prefixo}{k}."))
-    else:
-        planos[prefixo[:-1]] = dados
-    return planos
-
-
 def sinais_pendentes(arquivo: Path) -> dict[str, str]:
-    """Campos do bridge.yaml com valor-modelo entre <sinais> (campo → valor)."""
-    dados = yaml.safe_load(Path(arquivo).read_text(encoding="utf-8")) or {}
-    pendentes = {}
-    for campo, valor in _achatar(dados).items():
-        for item in valor if isinstance(valor, list) else [valor]:
-            if isinstance(item, str) and item.strip().startswith("<") and item.strip().endswith(">"):
-                pendentes[campo] = item.strip()
-                break
-    return pendentes
+    """Campos do bridge.yaml com valor-modelo entre <sinais> (campo → valor). Apara os espaços em
+    volta antes de olhar (o iniciar não apara; diferença conservada)."""
+    return comum.sinais_pendentes(arquivo, aparar=True)
 
 
 def conferir_teto(dados: dict, arquivo: Path) -> list[Conferencia]:
@@ -161,6 +146,27 @@ def conferir_parada(dados: dict, arquivo: Path) -> list[Conferencia]:
                             "(no fim do item)")]  # fmt: skip
 
 
+def conferir_autonomia(dados: dict, arquivo: Path) -> list[Conferencia]:
+    """A autonomia do chat (autonomia, no primeiro nível), sempre numa linha com o valor em vigor:
+    true ou false → ✅ com o que ele quer dizer; ausente → ✅ desligada, dizendo como ligar; outro valor
+    → ⚠️ (vale false), com o campo, o valor e o motivo (configuracao.autonomia_do_projeto, a mesma
+    regra da ponte)."""
+    campo = configuracao.CAMPO_AUTONOMIA
+    ligada, aviso = configuracao.autonomia_do_projeto(dados, arquivo)
+    if aviso:
+        return [Conferencia(AVISO, f"bridge.yaml: {aviso}",
+                            f"escreva {campo}: true ou {campo}: false no primeiro nível do bridge.yaml, logo depois "
+                            "do bloco projeto (vale na consulta seguinte da ponte, sem reiniciar o Claude Desktop)")]  # fmt: skip
+    if campo not in dados:
+        return [Conferencia(OK, f"bridge.yaml: autonomia do chat desligada (campo {campo} ausente: o chat só "
+                                f"confere e conta). Para ligar, acrescente a linha \"{campo}: true\" no primeiro "
+                                "nível, logo depois do bloco projeto (modelo em templates\\bridge.yaml)")]  # fmt: skip
+    if ligada:
+        return [Conferencia(OK, "bridge.yaml: autonomia do chat ligada (true): a revisão do chat vale como o "
+                                "Entregue do dono, e o chat entrega o próximo lote da fila aprovada")]  # fmt: skip
+    return [Conferencia(OK, "bridge.yaml: autonomia do chat desligada (false): o chat só confere e conta")]
+
+
 def conferir_bridge_yaml(raiz: Path) -> tuple[list[Conferencia], configuracao.Configuracao | None]:
     arquivo = Path(raiz) / configuracao.ARQUIVO
     try:
@@ -182,6 +188,7 @@ def conferir_bridge_yaml(raiz: Path) -> tuple[list[Conferencia], configuracao.Co
     dados = configuracao.ler_dados(arquivo)
     saida.extend(conferir_teto(dados, arquivo))
     saida.extend(conferir_parada(dados, arquivo))
+    saida.extend(conferir_autonomia(dados, arquivo))
     aposentado = configuracao.freio_aposentado(dados, arquivo)
     if aposentado:
         saida.append(Conferencia(
@@ -283,7 +290,7 @@ def conferir_projeto_do_cliente(cfg: configuracao.Configuracao) -> list[Conferen
     pasta = Path(os.path.relpath(cfg.raiz_auto_bridge, cfg.raiz_projeto)).as_posix()
     saida = []
     claude = cfg.raiz_projeto / "CLAUDE.md"
-    linha = LINHA_IMPORT.format(pasta=pasta)
+    linha = comum.linha_import(pasta)
     try:
         tem = claude.is_file() and linha in _linhas_do_arquivo(claude)
     except (OSError, UnicodeDecodeError) as e:
@@ -297,7 +304,7 @@ def conferir_projeto_do_cliente(cfg: configuracao.Configuracao) -> list[Conferen
                 f"acrescente a linha {linha} no fim de {claude} (o Claude Code lê as regras por ela)",
             ))  # fmt: skip
     gitignore = cfg.raiz_projeto / ".gitignore"
-    esperadas = [x.format(pasta=pasta) for x in LINHAS_GITIGNORE]
+    esperadas = comum.linhas_gitignore(pasta, conferidas=True)
     try:
         existentes = _linhas_do_arquivo(gitignore) if gitignore.is_file() else set()
     except (OSError, UnicodeDecodeError) as e:
@@ -399,7 +406,7 @@ def conferir_desktop(cfg: configuracao.Configuracao, config: Path | None) -> lis
 
 # ── A ponte responde (o servidor.py pelo stdio) ─────────────────────────────
 
-LIMITE_PONTE_S = 20  # subir o Python, ler o bridge.yaml, listar e chamar o andamento leva ~2 s
+LIMITE_PONTE_S = 60  # subir o Python, ler o bridge.yaml, listar e chamar o andamento: ~2 s numa máquina livre, 10 s medidos com a suíte rodando ao lado, e mais de 20 s com partes juntas
 
 
 async def _conversa_com_a_ponte(python: str, servidor: Path, env: dict, andamento: str, erros) -> tuple[list, object]:
@@ -439,6 +446,7 @@ def conferir_ponte(cfg: configuracao.Configuracao, python: str | None = None, se
     env[configuracao.VARIAVEL] = str(cfg.arquivo)  # o mesmo bridge.yaml que o doctor leu
     env["PYTHONUTF8"] = "1"
     env["PYTHONDONTWRITEBYTECODE"] = "1"  # nem o cache de bytecode da cópia é gravado
+    env[SO_LEITURA] = "1"  # o andamento conta o PAROU na resposta, mas não grava na execução (ponte.SO_LEITURA)
     rodar = f"{python or sys.executable} {servidor}"
     with tempfile.TemporaryFile() as erros:
         try:
@@ -581,6 +589,196 @@ def _checagens():
     return molde, cruzada, atalhos
 
 
+def _observa():
+    """O módulo do observa (importado só no uso; os testes trocam esta função): o doctor confere as revisões
+    com a mesma leitura e a mesma regra da página, sem cópia."""
+    pasta = str(Path(__file__).resolve().parents[1] / "observa")
+    if pasta not in sys.path:
+        sys.path.insert(0, pasta)
+    import observa
+
+    return observa
+
+
+ACAO_REVISAO = ("regrave o arquivo pelo molde knowledge-bridge\\modelos\\revisao.md (etapa e lote da execução, hora "
+                "com fuso, correcoes_obrigatorias e sugestoes inteiros), ou peça ao chat que grave de novo")  # fmt: skip
+
+
+def conferir_revisoes(cfg: configuracao.Configuracao) -> list[Conferencia]:
+    """Os arquivos de bridge-notes\\revisoes\\ (o resultado da revisão do chat, um por execução), com a regra
+    do observa (defeito_da_revisao, com a etapa e o lote da execução do mesmo id). Sem a pasta, nada. ⚠️ por
+    arquivo com defeito, com o arquivo e o motivo; nunca ❌ (um arquivo com defeito só não conta como revisado)."""
+    pasta = cfg.notas / "revisoes"
+    if not pasta.is_dir():
+        return []
+    rotulo = "bridge-notes\\revisoes\\"
+    try:
+        ob = _observa()
+        fontes = ob.Fontes(cfg.notas)
+        execs = {x["id"]: x for x in ob.execucoes(fontes)}
+        arquivos = sorted(a for a in pasta.iterdir() if a.is_file() and a.suffix.lower() == ".json")
+    except Exception as e:  # noqa: BLE001 (o doctor nunca cai por uma conferência)
+        return [Conferencia(AVISO, f"revisões do chat ({rotulo}) não conferidas: {_falhou('a leitura', e)}",
+                            "rode o doctor de novo; se repetir, abra a aba Ciclo do observa para ver a revisão")]  # fmt: skip
+    saida = []
+    for arq in arquivos:
+        dados = fontes.revisao(arq.stem)
+        ex = execs.get(arq.stem)
+        if isinstance(dados, str):
+            defeito = dados
+        elif ex is None:
+            defeito = "a execução deste id não está nos placares nem nas execuções: não dá para conferir a etapa e o lote"
+        else:
+            defeito = ob.defeito_da_revisao(dados, ex.get("etapa"), ex.get("lote"))
+        if defeito:
+            saida.append(Conferencia(AVISO, f"{rotulo}{arq.name} com defeito (não conta como revisado): {defeito}", ACAO_REVISAO))
+    if not saida:
+        n = len(arquivos)
+        texto = "nenhum arquivo ainda" if n == 0 else f"{n} arquivo{'s' if n != 1 else ''}, sem defeito"
+        saida.append(Conferencia(OK, f"revisões do chat ({rotulo}): {texto}"))
+    return saida
+
+
+def _tester():
+    """O módulo do tester (importado só no uso; os testes trocam esta função): a mesma regra dos campos e a
+    mesma lista de cópias que o tester usa."""
+    pasta = str(Path(__file__).resolve().parents[1] / "tester")
+    if pasta not in sys.path:
+        sys.path.insert(0, pasta)
+    import tester
+
+    return tester
+
+
+def conferir_tester(cfg: configuracao.Configuracao) -> list[Conferencia]:
+    """O tester: uma linha com o valor em vigor, os comandos e quantas partes juntas (a regra do tester.py);
+    ⚠️ com campo inválido, com o projeto sem comando de testes e com cada cópia que sobrou de outra execução
+    (git worktree list), dizendo o que fazer. Só lê: nunca tira cópia."""
+    try:
+        t = _tester()
+        c = t.ler_config(cfg.arquivo)
+        sobras = t.sobras(cfg.raiz_projeto, cfg.execucoes)
+    except Exception as e:  # noqa: BLE001 (o doctor nunca cai por uma conferência)
+        return [Conferencia(AVISO, f"tester não conferido: {_falhou('a leitura', e)}", "rode o doctor de novo")]
+    saida = []
+    if c.invalido:
+        saida.append(Conferencia(AVISO, f"bridge.yaml: {c.invalido}",
+                                 "corrija no bridge.yaml (tester: true ou false no primeiro nível; partes_testes uma lista "
+                                 "de comandos; preparo_testes um comando ou null): vale no lote seguinte"))  # fmt: skip
+    elif not c.ligado:
+        try:
+            dados = configuracao.ler_dados(cfg.arquivo)
+        except configuracao.ErroConfiguracao:
+            dados = {}
+        if t.CAMPO in dados:
+            saida.append(Conferencia(OK, "bridge.yaml: tester desligado (false): o desenvolvedor roda os testes, como antes"))
+        else:
+            saida.append(Conferencia(OK, f"bridge.yaml: tester desligado (campo {t.CAMPO} ausente: o desenvolvedor roda os "
+                                         f"testes). Para ligar, acrescente a linha \"{t.CAMPO}: true\" no primeiro nível, "
+                                         "logo depois do autonomia (modelo em templates\\bridge.yaml)"))  # fmt: skip
+    elif c.sem_testes:
+        saida.append(Conferencia(AVISO, f"bridge.yaml: tester ligado, mas {c.sem_testes}: nada será testado por ele",
+                                 "escreva execucao.comando_testes (ou execucao.partes_testes, um comando por parte), ou "
+                                 "desligue com tester: false"))  # fmt: skip
+    else:
+        cmds = "; ".join(c.partes)
+        saida.append(Conferencia(OK, f"bridge.yaml: tester ligado (true): {len(c.partes)} parte{'s' if len(c.partes) != 1 else ''} "
+                                     f"({cmds}), {c.partes_juntas} junta{'s' if c.partes_juntas != 1 else ''}, preparo "
+                                     f"{c.preparo or 'nenhum'}, tempo limite de {c.timeout_s} s por parte"))  # fmt: skip
+    for aviso in c.avisos:
+        if aviso != c.invalido:
+            saida.append(Conferencia(AVISO, f"bridge.yaml: {aviso}", "corrija no bridge.yaml: vale no lote seguinte"))
+    for s in sobras:
+        saida.append(Conferencia(AVISO, f"cópia do tester que sobrou da execução {s['execucao']}: {s['caminho']}",
+                                 f"na raiz do projeto, rode: git worktree remove --force \"{s['caminho']}\" (ou deixe: o "
+                                 "tester do próximo lote tira as sobras ao subir)"))  # fmt: skip
+    return saida
+
+
+def _revisor():
+    """O módulo do revisor (importado só no uso; os testes trocam esta função): a mesma regra do campo."""
+    pasta = str(Path(__file__).resolve().parents[1] / "revisor")
+    if pasta not in sys.path:
+        sys.path.insert(0, pasta)
+    import revisor
+
+    return revisor
+
+
+def conferir_revisor(cfg: configuracao.Configuracao) -> list[Conferencia]:
+    """O revisor: uma linha com o valor em vigor (a regra do revisor.py); ⚠️ com campo inválido. Só lê."""
+    try:
+        r = _revisor()
+        c = r.ler_config(cfg.arquivo)
+        dados = configuracao.ler_dados(cfg.arquivo)
+    except Exception as e:  # noqa: BLE001 (o doctor nunca cai por uma conferência)
+        return [Conferencia(AVISO, f"revisor não conferido: {_falhou('a leitura', e)}", "rode o doctor de novo")]
+    if c.avisos:
+        return [Conferencia(AVISO, f"bridge.yaml: {a}", "corrija no bridge.yaml (revisor: true ou false no primeiro nível): "
+                                                        "vale no lote seguinte") for a in c.avisos]  # fmt: skip
+    if c.ligado:
+        return [Conferencia(OK, "bridge.yaml: revisor ligado (true): no fim do lote, depois do tester, outro Claude só de "
+                                "leitura revisa a entrega e grava um parecer, que é apoio (custo à parte do lote)")]  # fmt: skip
+    if r.CAMPO in (dados if isinstance(dados, dict) else {}):
+        return [Conferencia(OK, "bridge.yaml: revisor desligado (false): sem revisor; a revisão do chat segue como antes")]
+    return [Conferencia(OK, f"bridge.yaml: revisor desligado (campo {r.CAMPO} ausente). Para ligar, acrescente a linha "
+                            f"\"{r.CAMPO}: true\" no primeiro nível, logo depois do tester (modelo em templates\\bridge.yaml)")]  # fmt: skip
+
+
+def _fila():
+    """O módulo da fila de bilhetes (importado só no uso; os testes trocam esta função): a mesma regra do campo."""
+    import fila
+
+    return fila
+
+
+def conferir_fila(cfg: configuracao.Configuracao) -> list[Conferencia]:
+    """A fila de bilhetes: o campo (a regra do fila.py), quantos bilhetes esperam em bridge-notes\\fila\\ e cada um que
+    está fora do molde (⚠️). Só lê."""
+    try:
+        f = _fila()
+        c = f.ler_config(cfg.arquivo)
+        dados = configuracao.ler_dados(cfg.arquivo)
+        bilhetes = f.conferir_esperando(cfg.notas)
+        situacao, motivo, comecou = f.situacao_da_ultima(cfg.execucoes, len(bilhetes)) if bilhetes else (None, None, True)
+    except Exception as e:  # noqa: BLE001 (o doctor nunca cai por uma conferência)
+        return [Conferencia(AVISO, f"fila não conferida: {_falhou('a leitura', e)}", "rode o doctor de novo")]
+    n = len(bilhetes)
+    esperam = "nenhum bilhete esperando" if n == 0 else f"{n} bilhete(s) esperando ({', '.join(b for b, _ in bilhetes)})"
+    if n and not comecou:  # a mesma regra do andamento e da aba Ao vivo (fila.situacao_da_fila)
+        esperam += "; aguardando: a fila começa quando o primeiro lote for entregue"
+    elif n and situacao == f.AGUARDANDO:  # um lote fora da fila rodando: ele conta como o primeiro, e a fila decide no fim
+        esperam += "; o lote em curso é o primeiro da fila: ela decide no fim dele"
+    elif n and situacao not in (f.PAROU, f.CAIU):
+        esperam += f"; a fila está em curso ({situacao})"
+    saida = []
+    if c.avisos:
+        saida += [Conferencia(AVISO, f"bridge.yaml: {a} {esperam}", "corrija no bridge.yaml (fila: true ou false no primeiro "
+                                                                  "nível): vale no fim do lote seguinte") for a in c.avisos]  # fmt: skip
+    elif c.ligado:
+        saida.append(Conferencia(OK, "bridge.yaml: fila de bilhetes ligada (true): até 3 lotes aprovados rodam um depois do "
+                                     f"outro e param ao primeiro sinal ruim; {esperam}"))  # fmt: skip
+    elif f.CAMPO in (dados if isinstance(dados, dict) else {}):
+        saida.append(Conferencia(OK, f"bridge.yaml: fila de bilhetes desligada (false): cada lote espera o chat entregar; {esperam}"))
+    else:
+        saida.append(Conferencia(OK, f"bridge.yaml: fila de bilhetes desligada (campo {f.CAMPO} ausente); {esperam}. Para "
+                                     f"ligar, acrescente a linha \"{f.CAMPO}: true\" no primeiro nível, logo depois do "
+                                     "revisor (modelo em templates\\bridge.yaml)"))  # fmt: skip
+    if n and situacao in (f.PAROU, f.CAIU):
+        saida.append(Conferencia(AVISO, f"fila: a fila parou: {motivo or 'sem motivo dito'}",
+                                 "o chat revisa os lotes da fila e decide com o dono; nada recomeça sozinho"))  # fmt: skip
+    if n > f.MAXIMO_ESPERANDO:
+        saida.append(Conferencia(AVISO, f"fila: {n} bilhetes esperando, e o máximo é {f.MAXIMO_ESPERANDO} (com o primeiro, "
+                                        f"{f.MAXIMO_LOTES} lotes): a fila para no fim do lote",
+                                 "deixe no máximo 2 arquivos em bridge-notes\\fila\\"))  # fmt: skip
+    for nome, achados in bilhetes:
+        if achados:
+            saida.append(Conferencia(AVISO, f"fila: o bilhete {nome} está fora do molde ({len(achados)} achado(s): "
+                                            f"{'; '.join(achados[:3])}{' …' if len(achados) > 3 else ''}): a fila para nele",
+                                     "corrija o arquivo pelo molde do bilhete (o molde.py mostra o mesmo)"))  # fmt: skip
+    return saida
+
+
 def _falhou(nome: str, e: Exception) -> str:
     return f"{nome} não rodou ({type(e).__name__}: {str(e)[:120]})"
 
@@ -651,6 +849,11 @@ def diagnosticar(raiz: Path, config: Path | None) -> list[Conferencia]:
         saida += conferir_desktop(cfg, config)
         saida += conferir_ponte(cfg)
         saida += conferir_porta_observa(cfg, config)
+    if cfg is not None:
+        saida += conferir_revisoes(cfg)
+        saida += conferir_tester(cfg)
+        saida += conferir_revisor(cfg)
+        saida += conferir_fila(cfg)
     saida += conferir_crlf(raiz)
     if cfg is not None:
         saida += conferir_checagens(cfg)

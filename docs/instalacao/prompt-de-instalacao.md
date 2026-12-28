@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.8 |
-| Data | 25/12/2026 |
+| Versão | 0.12 |
+| Data | 27/12/2026 |
 | Serve para | Qualquer projeto no Claude Desktop, com ou sem código, com ou sem conversas anteriores |
 
 **Como usar**
@@ -44,6 +44,10 @@ Com código, antes de perguntar, faça uma leitura rápida e mostre o que achou,
 ETAPA 3 · Os dados do projeto
 Proponha, para eu confirmar de uma vez: o nome do projeto; o nome da ponte ("ponte-" e o nome curto, só letras minúsculas sem acento, números e hífen); o prefixo das ferramentas ("ponte_", uma sigla curta e "_"); as regras que nunca podem ser quebradas neste projeto, tiradas do contexto. Pergunte também que pastas de dados nunca podem ir para o git: cada uma entra como regra. Se não houver nenhuma regra clara, me faça uma pergunta só sobre isso.
 Com código, diga também que comando roda os testes do projeto. Se não houver testes, diga que eles nascem com os primeiros trabalhos.
+Diga também, em português simples, que a autonomia do chat nasce ligada. Ligada, quando um lote termina e a sua revisão passa em todos os critérios do método (itens prontos sem ressalva, testes sem falha nem erro, a mudança lida e rodada numa cópia sem correção obrigatória, nada além do pedido e tudo desfazível pelo git, e o próximo lote na fila que eu aprovei por escrito no plano), a sua revisão vale como o meu "Entregue" e você manda o próximo lote dessa fila, contando o que aprovou e por quê. Ela nunca permite: publicar no GitHub público, reiniciar programas, aprovar pedido de permissão, contornar um passo barrado ou seguir um lote parado, com erro ou esperando a minha resposta; a fila, os nomes novos, o desenho de tela e o escopo continuam comigo. Desligada, você só confere e conta, e o "Entregue" e o próximo lote esperam o meu sim. Para mudar depois, basta trocar autonomia: true por autonomia: false (ou o contrário) no bridge.yaml da pasta auto-bridge. Pergunte se ela fica ligada.
+Diga também que o tester nasce ligado: um programa, que não usa o modelo nem gasta o meu limite de uso, roda os testes do projeto numa cópia a cada commit, enquanto o Claude Code segue, e o lote só fecha com o último commit passando; o que ele não testou nunca conta como passou. Pergunte o comando de testes, se a suíte se divide em partes (um comando por parte) e se a cópia precisa de um preparo antes dos testes (como instalar as dependências). Guarde as partes e o preparo: na etapa 6, mostre as linhas partes_testes e preparo_testes para eu pôr no bloco execucao do bridge.yaml da pasta auto-bridge. Para desligar depois, basta trocar tester: true por tester: false nesse arquivo. Pergunte se ele fica ligado.
+Diga também que o revisor nasce ligado: no fim de cada lote, depois do tester, outro Claude, numa sessão nova e sem poder gravar nada, revisa a entrega e grava um parecer. O parecer é apoio: a revisão do chat continua sendo a que vale, e ele não aprova nada sozinho. Ele usa o meu limite de uso, com o custo mostrado à parte do custo do lote. Para desligar depois, basta trocar revisor: true por revisor: false no mesmo arquivo. Pergunte se ele fica ligado.
+Diga também que a fila de bilhetes nasce ligada: quando eu aprovar até 3 lotes do mesmo assunto de uma vez, você entrega o primeiro e guarda os outros numa pasta da ponte, e a ponte começa o seguinte sozinha, sem esperar você, só se o anterior terminou sem nenhuma ressalva, com os testes passando e o revisor sem correção; ao primeiro sinal ruim, ou se eu clicar em Parar, ela para e espera. Nada vai para a linha principal do projeto pela fila: no fim, você revisa todos os lotes dela, um por um. Ela só anda com o tester e o revisor ligados. Para desligar depois, basta trocar fila: true por fila: false no mesmo arquivo. Pergunte se ela fica ligada.
 
 ETAPA 4 · O que vai acontecer
 Antes de qualquer mudança, mostre três listas: o que ENTRA, o que é SUBSTITUÍDO e o que NÃO MUDA, com os nomes dos arquivos. Entra a pasta auto-bridge dentro do projeto; o CLAUDE.md e o .gitignore da raiz só ganham linhas no fim, com cópia do original guardada; um quadro de tarefas que já exista é usado onde está. O Claude Desktop ganha o registro da ponte, também com cópia guardada. Se a pasta ainda não tiver git, ele é iniciado, e no fim um commit guarda só a instalação, neste computador, sem enviar nada para a internet; se já houver git, diga em que branch (a linha de trabalho do git) a pasta está, porque o commit fica nele. Fora dos nomes que você viu na pasta, use só o que está descrito aqui: não invente arquivos. Com código, se já houver outra ponte ou regras que se choquem com as do auto-bridge, mostre as duas e me pergunte qual vale. Avise também que trabalho ainda não guardado no git não atrapalha, salvo se estiver no CLAUDE.md ou no .gitignore: nesse caso, me dê antes a caixa para guardá-lo. Espere o meu sim.
@@ -60,6 +64,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$modelo\install.ps1" -Proje
 #pronto
 
 Com código, a linha que começa com powershell termina assim, depois do -Regra: -ComCodigo -Testes '<comando de testes>'. Mostre a caixa inteira já com ela, nunca o pedaço solto. O comando de testes também não pode ter aspas duplas; se tiver, ou se o projeto não tem testes, tire o -Testes e diga que ele será acertado depois. Sem código, não use nenhum dos dois.
+Se eu disse que a autonomia fica desligada, a linha que começa com powershell termina com -Autonomia 'desligada'; ligada, não use a opção.
+Se eu disse que o tester fica desligado, a mesma linha termina também com -Tester 'desligado'; ligado, não use a opção.
+Se eu disse que o revisor fica desligado, a mesma linha termina também com -Revisor 'desligado'; ligado, não use a opção.
+Se eu disse que a fila fica desligada, a mesma linha termina também com -Fila 'desligada'; ligada, não use a opção.
 
 Explique como abrir: menu Iniciar, digitar PowerShell e escolher Windows PowerShell (não o Prompt de Comando). Se o terminal avisar que há várias linhas, é para colar assim mesmo; se a última linha ficar parada, apertar Enter. Diga que pode demorar na primeira vez, que o Windows pode pedir para aceitar termos (responder Y) ou dar permissão numa janela que às vezes abre atrás das outras, e que o Claude Code pode abrir o navegador para o login. No fim deve aparecer "INSTALAÇÃO PRONTA" ou "FALTA RESOLVER"; se não aparecer nenhuma das duas, peça para eu copiar as últimas linhas e colar aqui. Peça para eu escrever "rodei".
 

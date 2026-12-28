@@ -629,6 +629,240 @@ def test_lista_final_cita_as_pontes_registradas_no_desktop(projeto, tmp_path, ca
     assert rc == 0 and "ponte-x, ponte-y" in saida
 
 
+@pytest.mark.parametrize(("opcao", "valor"), [(None, True), ("ligada", True), ("desligada", False), ("Desligada", False)])
+def test_autonomia_da_instalacao_nova_ligada_sem_a_opcao_e_desligada_com_ela(projeto, opcao, valor):
+    """Sem a opção, a autonomia nasce ligada; com desligada, o campo sai false, com o comentário dos dois
+    valores na mesma coluna e o arquivo em CRLF."""
+    r = _iniciar(projeto, autonomia=opcao)
+    arq = r["bridge_yaml"]
+    assert r["autonomia"] is valor and configuracao.autonomia(arq) == (valor, None)
+    linhas = arq.read_bytes().decode("utf-8").split("\r\n")
+    k = next(i for i, x in enumerate(linhas) if x.startswith("autonomia:"))
+    modelo = (iniciar.TEMPLATES / "bridge.yaml").read_bytes().decode("utf-8").split("\r\n")
+    j = next(i for i, x in enumerate(modelo) if x.startswith("autonomia:"))
+    assert linhas[k].index("#") == modelo[j].index("#") and linhas[k + 1] == modelo[j + 1]
+    assert linhas[k].startswith(f"autonomia: {'true' if valor else 'false'} ")
+    assert b"\n" not in arq.read_bytes().replace(b"\r\n", b"")
+
+
+@pytest.mark.parametrize(("opcao", "valor"), [(None, True), ("ligado", True), ("desligado", False), ("Desligado", False)])
+def test_tester_da_instalacao_nova_ligado_sem_a_opcao_e_desligado_com_ela(projeto, opcao, valor):
+    """Sem a opção, o tester nasce ligado; com desligado, o campo sai false, com o comentário na mesma coluna,
+    as linhas de execucao (partes_testes, partes_juntas, preparo_testes) e o arquivo em CRLF."""
+    import yaml
+
+    r = _iniciar(projeto, tester=opcao)
+    arq = r["bridge_yaml"]
+    dados = yaml.safe_load(arq.read_text(encoding="utf-8"))
+    assert r["tester"] is valor and dados["tester"] is valor
+    assert (dados["execucao"]["partes_testes"], dados["execucao"]["partes_juntas"], dados["execucao"]["preparo_testes"]) == ([], 1, None)
+    linhas = arq.read_bytes().decode("utf-8").split("\r\n")
+    k = next(i for i, x in enumerate(linhas) if x.startswith("tester:"))
+    modelo = (iniciar.TEMPLATES / "bridge.yaml").read_bytes().decode("utf-8").split("\r\n")
+    j = next(i for i, x in enumerate(modelo) if x.startswith("tester:"))
+    assert linhas[k].index("#") == modelo[j].index("#") and linhas[k + 1] == modelo[j + 1]
+    assert b"\n" not in arq.read_bytes().replace(b"\r\n", b"")
+
+
+def test_tester_invalido_recusa_sem_gravar(projeto):
+    with pytest.raises(iniciar.ErroIniciar, match="--tester aceita ligado ou desligado"):
+        _iniciar(projeto, tester="talvez")
+    assert not (projeto / "auto-bridge").exists()
+
+
+@pytest.mark.parametrize(("opcao", "valor"), [(None, True), ("ligado", True), ("desligado", False), ("DESLIGADO", False)])
+def test_revisor_da_instalacao_nova_ligado_sem_a_opcao_e_desligado_com_ela(projeto, opcao, valor):
+    """Sem a opção, o revisor nasce ligado; com desligado, o campo sai false, com o comentário na mesma coluna e
+    o arquivo em CRLF; o tester não muda."""
+    import yaml
+
+    r = _iniciar(projeto, revisor=opcao)
+    arq = r["bridge_yaml"]
+    dados = yaml.safe_load(arq.read_text(encoding="utf-8"))
+    assert r["revisor"] is valor and dados["revisor"] is valor and dados["tester"] is True
+    linhas = arq.read_bytes().decode("utf-8").split("\r\n")
+    k = next(i for i, x in enumerate(linhas) if x.startswith("revisor:"))
+    modelo = (iniciar.TEMPLATES / "bridge.yaml").read_bytes().decode("utf-8").split("\r\n")
+    j = next(i for i, x in enumerate(modelo) if x.startswith("revisor:"))
+    assert linhas[k].index("#") == modelo[j].index("#") and linhas[k + 1] == modelo[j + 1]
+    assert linhas[k - 2].startswith("tester:")
+    assert b"\n" not in arq.read_bytes().replace(b"\r\n", b"")
+
+
+def test_revisor_invalido_recusa_sem_gravar(projeto):
+    with pytest.raises(iniciar.ErroIniciar, match="--revisor aceita ligado ou desligado"):
+        _iniciar(projeto, revisor="talvez")
+    assert not (projeto / "auto-bridge").exists()
+
+
+@pytest.mark.parametrize(("opcao", "valor"), [(None, True), ("ligada", True), ("desligada", False), ("DESLIGADA", False)])
+def test_fila_da_instalacao_nova_ligada_sem_a_opcao_e_desligada_com_ela(projeto, opcao, valor):
+    """Sem a opção, a fila nasce ligada; com desligada, o campo sai false, com o comentário na mesma coluna, logo
+    depois do revisor, e o arquivo em CRLF; o tester e o revisor não mudam."""
+    import yaml
+
+    r = _iniciar(projeto, fila=opcao)
+    arq = r["bridge_yaml"]
+    dados = yaml.safe_load(arq.read_text(encoding="utf-8"))
+    assert r["fila"] is valor and dados["fila"] is valor and dados["tester"] is True and dados["revisor"] is True
+    linhas = arq.read_bytes().decode("utf-8").split("\r\n")
+    k = next(i for i, x in enumerate(linhas) if x.startswith("fila:"))
+    modelo = (iniciar.TEMPLATES / "bridge.yaml").read_bytes().decode("utf-8").split("\r\n")
+    j = next(i for i, x in enumerate(modelo) if x.startswith("fila:"))
+    assert linhas[k].index("#") == modelo[j].index("#") and linhas[k + 1] == modelo[j + 1]
+    assert linhas[k - 2].startswith("revisor:")
+    assert b"\n" not in arq.read_bytes().replace(b"\r\n", b"")
+
+
+def test_fila_invalida_recusa_sem_gravar(projeto):
+    with pytest.raises(iniciar.ErroIniciar, match="--fila aceita ligada ou desligada"):
+        _iniciar(projeto, fila="ligado")
+    assert not (projeto / "auto-bridge").exists()
+
+
+def test_bilhetes_da_fila_do_modelo_nao_vao_para_a_copia(projeto):
+    """A pasta da fila do modelo fica de fora da cópia, também com bilhetes nela."""
+    assert iniciar._ignorar(str(iniciar.MODELO / "bridge-notes"), ["fila", "ponte.md"]) == {"fila"}
+    alvo = _iniciar(projeto)["alvo"]
+    assert not (alvo / "bridge-notes" / "fila").exists()
+
+
+def test_os_textos_trazem_os_tres_papeis_e_a_regra_de_fechar():
+    """O método diz os papéis (desenvolvedor, tester e revisor), que o tester é um programa sem modelo, a regra de
+    fechar e que o parecer do revisor é apoio, nos textos que vão para o projeto; nenhum diz mais "em breve"."""
+    raiz = iniciar.TEMPLATES.parent
+    trabalho = (raiz / "knowledge-bridge" / "regras" / "trabalho.md").read_text(encoding="utf-8")
+    secao = trabalho.split("### 10.1", 1)[1]
+    for t in ("**desenvolvedor:**", "**tester:**", "**programa**", "**não gasta modelo**", "**revisor:**", "**só de leitura**",
+              "**O parecer é apoio.**", 'nunca conta como "sem correção"', "a revisão do chat continua sendo a que vale",
+              "**último commit de código passando**", "nunca conta como passou", "decisão do dono, 26/12/2026", "27/12/2026"):  # fmt: skip
+        assert t in secao, t
+    assert "Em breve" not in secao
+    for arq, trechos in (("templates/CLAUDE.md", ("Com o tester ligado", "nunca a suíte inteira", "--esperar", "§10.1")),
+                         ("templates/soul.md", ("o **desenvolvedor**", "o **tester**", "**revisor**", "último commit de código passando",
+                                                "**O parecer é apoio:**")),
+                         ("knowledge-bridge/ciclo/ciclo.md", ("**desenvolvedor**", "**tester**", "**revisor**", "26/12/2026", "é apoio")),
+                         ("docs/03-dia-a-dia.md", ("**O tester.**", "**programa**", "Ligar e desligar o tester", "**O revisor.**",
+                                                   "**O parecer é apoio:**", "revisor: false")),
+                         ("docs/04-atualizar-o-metodo.md", ("## O tester numa cópia já instalada", "Sem o campo, vale desligado",
+                                                            "## O revisor numa cópia já instalada")),
+                         ("README.md", ("*tester*", "*revisor*")), ("README.en.md", ("*tester*", "*reviewer*"))):  # fmt: skip
+        texto = (raiz / arq).read_text(encoding="utf-8")
+        for t in trechos:
+            assert t in texto, (arq, t)
+        assert "em breve" not in texto.lower() and "coming soon" not in texto.lower(), arq
+
+
+def test_os_textos_trazem_a_fila_de_verdade():
+    """A fila de bilhetes deixou de ser prevista: o ciclo, o trabalho.md, o soul.md e os guias dizem como ela anda,
+    quando para, que nada chega à main por ela e que o chat revisa todos os lotes no fim."""
+    raiz = iniciar.TEMPLATES.parent
+    ciclo = (raiz / "knowledge-bridge" / "ciclo" / "ciclo.md").read_text(encoding="utf-8")
+    secao = ciclo.split("## 5. Fila de bilhetes", 1)[1]
+    assert "Prevista" not in secao and "ainda não faz" not in secao
+    for t in ("até **3 lotes aprovados**", "bridge-notes\\fila\\", "**Tester ou revisor desligado: a fila não anda.**",
+              "**para a fila sozinha**", "**nada recomeça sozinho**", "**Nada chega à `main` nem a \"Entregue\" pela fila:**",
+              "do primeiro ao último"):  # fmt: skip
+        assert t in secao, t
+    secao_junta = " ".join(secao.split())
+    for t in ('**"aguardando"**: a fila começa quando o primeiro lote for entregue', "inclusive no intervalo entre dois lotes",
+              "se o lote seguinte já começou, o pedido vai para ele", "antes de o próximo começar"):  # fmt: skip
+        assert t in secao_junta, t
+    trabalho = (raiz / "knowledge-bridge" / "regras" / "trabalho.md").read_text(encoding="utf-8").split("### 10.2 A fila de bilhetes", 1)[1]
+    trabalho = " ".join(trabalho.split())  # as frases quebram a linha no meio
+    for t in ("**Não há junção à `main`**", "lote k de n", "do primeiro ao último", "Nada recomeça sozinho", "Tester ou revisor desligado",
+              '"aguardando"', "O Parar vale também no intervalo entre dois lotes", "antes de o próximo começar"):  # fmt: skip
+        assert t in trabalho, t
+    for arq, trechos in (("templates/soul.md", ("**A fila de bilhetes.**", "bridge-notes\\fila\\", "do primeiro ao último", "no máximo 2")),
+                         ("docs/03-dia-a-dia.md", ("**A fila de bilhetes.**", "A fila parou: <motivo>", "**Nada chega à `main` pela fila:**",
+                                                  "a fila começa quando o primeiro lote for entregue", "entre um lote e o outro")),
+                         ("docs/04-atualizar-o-metodo.md", ("## A fila de bilhetes numa cópia já instalada", "fila: true  "))):  # fmt: skip
+        texto = (raiz / arq).read_text(encoding="utf-8")
+        for t in trechos:
+            assert t in texto, (arq, t)
+        assert "fila prevista" not in texto.lower(), arq
+
+
+@pytest.mark.parametrize("opcao", ["sim", "true", "", "ligado"])
+def test_autonomia_invalida_recusa_antes_de_gravar(projeto, opcao):
+    antes = _foto(projeto)
+    with pytest.raises(iniciar.ErroIniciar, match="--autonomia aceita ligada ou desligada"):
+        _iniciar(projeto, autonomia=opcao)
+    assert _foto(projeto) == antes
+
+
+def test_main_diz_a_autonomia_e_como_mudar(projeto, capsys):
+    for opcao, trecho in ((None, "OK    autonomia do chat ligada (autonomia: true no bridge.yaml)"),
+                          ("desligada", "OK    autonomia do chat desligada (autonomia: false no bridge.yaml)")):  # fmt: skip
+        destino = projeto / (opcao or "padrao")
+        destino.mkdir()
+        argv = ["--destino", str(destino), "--nome", "X", "--servidor", "ponte-x", "--prefixo", "ponte_x_", "--sem-quadro",
+                "--sem-perguntas"] + ([f"--autonomia={opcao}"] if opcao else [])  # fmt: skip
+        assert iniciar.main(argv, config_desktop=projeto / "nao-existe.json") == 0
+        saida = capsys.readouterr().out
+        assert trecho in saida and ("para desligar" in saida if opcao is None else "para ligar" in saida)
+
+
+def test_docs_03_e_04_dizem_como_ligar_e_desligar_a_autonomia():
+    """docs\\04: numa atualização, sem o campo vale desligada, e as duas linhas para ligar são as do modelo;
+    docs\\03: como ligar e desligar, sem reiniciar."""
+    modelo = (iniciar.TEMPLATES / "bridge.yaml").read_text(encoding="utf-8").splitlines()
+    k = next(i for i, x in enumerate(modelo) if x.startswith("autonomia:"))
+    guia04 = (RAIZ / "docs" / "04-atualizar-o-metodo.md").read_text(encoding="utf-8")
+    secao = guia04.split("## A autonomia do chat numa cópia já instalada", 1)[1].split("\n## ", 1)[0]
+    linhas = secao.splitlines()
+    j = next(i for i, x in enumerate(linhas) if x.strip().startswith("autonomia: true"))
+    assert [linhas[j][2:], linhas[j + 1][2:]] == modelo[k:k + 2]
+    assert "**Sem o campo, vale desligada:**" in secao and "não acrescenta o campo" in secao
+    guia03 = " ".join((RAIZ / "docs" / "03-dia-a-dia.md").read_text(encoding="utf-8").split())
+    assert "**Ligar e desligar a autonomia**" in guia03 and "sem reiniciar o Claude Desktop" in guia03
+
+
+def test_portao_2_e_o_entregue_com_a_autonomia_nos_textos(projeto):
+    """Com a autonomia ligada, o sim do dono à fila escrita no plano vale para o bilhete de cada lote dela, dentro
+    do assunto; fora dele, espera o sim ao bilhete; desligada, nada muda. O "Entregue" é do dono, ou da revisão do
+    chat com a autonomia ligada (CLAUDE.md gerado e molde do bilhete), e o Origem aceita a fila, com a data do sim."""
+    r = _iniciar(projeto)
+    junta = lambda arq: " ".join(Path(arq).read_text(encoding="utf-8").split())  # noqa: E731
+    claude = junta(r["notas"]["CLAUDE.md"])
+    assert 'o "Entregue" é do dono, ou da revisão do chat com a autonomia ligada' in claude
+    assert 'Depois do "Entregue" (do dono, ou da revisão do chat com a autonomia ligada)' in claude
+    assert '"Entregue", só com o sim do dono' not in claude
+    soul = junta(r["notas"]["soul.md"])
+    assert "- **O Portão 2:** com `false`, cada bilhete espera o sim do dono." in soul
+    assert "o sim dele à fila escrita no plano vale para o bilhete de cada lote dela, dentro do assunto que a fila descreve" in soul
+    assert "espera o sim do dono ao bilhete" in soul and "o Portão 1 e o Portão 2 também" not in soul
+    kb = iniciar.MODELO / "knowledge-bridge"
+    bilhete = junta(kb / "modelos" / "bilhete.md")
+    assert 'pela fila que o dono aprovou em <dd/mm> (autonomia ligada)>.' in bilhete
+    assert "só com o sim do dono o chat o leva" not in bilhete and "ou pela própria revisão com a autonomia ligada" in bilhete
+    trabalho = junta(kb / "regras" / "trabalho.md")
+    assert "o sim do dono à fila escrita no plano vale para o bilhete de cada lote dela, dentro do assunto" in trabalho
+    assert "espera o sim do dono ao bilhete" in trabalho and "Com a autonomia desligada, nada muda" in trabalho
+    ciclo = junta(kb / "ciclo" / "ciclo.md")
+    assert "o sim à fila escrita no plano vale para o bilhete de cada lote dela" in ciclo
+    assert "A autonomia do chat só muda o Portão 3" not in ciclo and "Com ela desligada, nada muda." in ciclo
+
+
+def test_soul_gerado_e_trabalho_md_explicam_a_autonomia(projeto):
+    """O soul.md gerado explica os dois valores e manda seguir o campo autonomia que a ponte devolve; o
+    trabalho.md §9 traz os cinco critérios, o que continua com o dono e a fila escrita no plano."""
+    r = _iniciar(projeto)
+    soul = " ".join(r["notas"]["soul.md"].read_text(encoding="utf-8").split())
+    for t in ("**O que a volta faz depende da autonomia.**", "**Siga o campo que a ponte devolve**",
+              "sem precisar colar estas instruções de novo", "- **`false`** (ou campo ausente",
+              "- **`true`** (o valor de fábrica)", "**Com os dois valores, nunca:**",
+              "a sua revisão que passa nos critérios do método vale como o sim dele no Portão 3"):  # fmt: skip
+        assert t in soul, t
+    trabalho = " ".join((iniciar.MODELO / "knowledge-bridge" / "regras" / "trabalho.md").read_text(encoding="utf-8").split())
+    for t in ("6. **A autonomia do chat.**", "todos os itens DONE, **sem ressalva**", "testes **sem falha nem erro**",
+              "**nenhuma correção obrigatória**", "**nada além do bilhete**", "**próximo lote está na fila aprovada pelo dono**",
+              "**A fila aprovada fica escrita no plano**", "Sem fila escrita, o chat não segue sozinho",
+              "**Continua só com o dono**", "**Contar a cada lote:**", "**O Portão 1 não muda, e o Portão 2 vale pela fila:**",
+              "por decisão do dono, 26/12/2026"):  # fmt: skip
+        assert t in trabalho, t
+
+
 def test_instrucoes_geradas_dizem_o_backup_com_o_caminho_completo(projeto):
     """Backup só em auto-bridge\\x_backup\\<quem gravou>\\, nunca na raiz do projeto."""
     r = _iniciar(projeto)
@@ -949,6 +1183,33 @@ def test_regerar_leva_o_comando_de_testes_novo_do_bridge_yaml_ao_claude_md(proje
                               "+- **Comando de testes (na raiz do projeto):** `npm test -- --ci`"]  # fmt: skip
     assert not r["arquivos"]["soul.md"]["mudou"]  # o soul.md não cita o comando de testes
     assert b"\r\n" in (copia / "bridge-notes" / "CLAUDE.md").read_bytes() and b"\n" not in (copia / "bridge-notes" / "CLAUDE.md").read_bytes().replace(b"\r\n", b"")
+
+
+@pytest.mark.parametrize("trocar", [None, ("autonomia: true ", "autonomia: false"), ("autonomia: true ", "autonomia: sim  ")])
+def test_regerar_conserva_o_bridge_yaml_byte_a_byte_com_a_autonomia(projeto, trocar):
+    """O --regerar não grava o bridge.yaml: o valor da autonomia, os comentários e o CRLF ficam como
+    estão (true, false ou inválido)."""
+    copia = _copia(projeto)
+    arq = copia / "bridge.yaml"
+    if trocar:
+        _trocar(arq, *trocar)
+    antes = arq.read_bytes()
+    assert b"\r\n" in antes and b"\n" not in antes.replace(b"\r\n", b"")
+    assert b"# false: o chat s" in antes
+    iniciar.regerar(copia)
+    assert arq.read_bytes() == antes
+
+
+def test_regerar_nao_acrescenta_a_autonomia_numa_copia_sem_o_campo(projeto):
+    """Cópia instalada antes do campo: o --regerar não acrescenta a linha sozinho (vale false)."""
+    copia = _copia(projeto)
+    arq = copia / "bridge.yaml"
+    linhas = arq.read_bytes().decode("utf-8").split("\r\n")
+    sem = "\r\n".join(x for x in linhas if not x.startswith("autonomia:") and "# false: o chat" not in x)
+    arq.write_bytes(sem.encode("utf-8"))
+    iniciar.regerar(copia)
+    assert arq.read_bytes() == sem.encode("utf-8") and b"\r\nautonomia:" not in arq.read_bytes()  # o campo; a palavra aparece em comentários
+    assert configuracao.autonomia(arq) == (False, None)
 
 
 def test_regerar_sem_mudanca_nao_grava_nada_nem_backup(projeto, capsys):

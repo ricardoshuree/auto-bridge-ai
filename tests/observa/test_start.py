@@ -52,7 +52,7 @@ class Raiz:
         (pasta / "bridge-notes" / "andamento.md").write_text("# andamento\n", encoding="utf-8")
         tb = pasta / "tools-bridge"
         (tb / "observa").mkdir(parents=True)
-        for arq in ("observa.py", "ao_vivo.py", "ajustes.py", "quadro.py", "observa.html"):
+        for arq in ("observa.py", "ao_vivo.py", "ajustes.py", "quadro.py", "terminal.py", "observa.html"):
             shutil.copy2(RAIZ / "tools-bridge" / "observa" / arq, tb / "observa" / arq)
         self.juncoes = [tb / n for n in ("ponte", "checagens", ".venv")]
         for j in self.juncoes:

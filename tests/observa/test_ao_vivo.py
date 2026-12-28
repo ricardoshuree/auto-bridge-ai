@@ -118,7 +118,7 @@ def test_rodando_atividade_trechos_itens_e_custo_null(notas):
     assert d["custo_usd"] is None and d["alerta"] is None  # custo só com a execução terminada
     assert [i["estado"] for i in d["itens"]] == ["feito", "em curso", "pendente"]
     (a,) = d["agentes"]
-    assert (a["nome"], a["papel"], a["modelo"], a["id"]) == ("Claude Code", "agente principal", "claude-opus-5-5", None)
+    assert (a["nome"], a["papel"], a["modelo"], a["id"]) == ("Desenvolvedor", "Claude Code · agente principal", "claude-opus-5-5", None)
     assert a["atividade"] == {"tipo": "comando", "alvo": "python tools-bridge/x.py", "desde": _h("18:02:12")}
     assert a["ultima_fala"] == {"hora": _h("18:02:10"), "texto": "Agora o item 2."}
     tipos = [(t["tipo"], t["inicio"][11:19], t["duracao_s"], t.get("resultado")) for t in a["trechos"]]
@@ -426,7 +426,8 @@ def _js(expr: str, **dados) -> str:
     """Avalia `expr` no node com o trecho puro e as variáveis `dados` (JSON)."""
     defs = "".join(f"const {k}={json.dumps(v, ensure_ascii=False)};\n" for k, v in dados.items())
     codigo = _trecho_puro() + defs + f"process.stdout.write(String({expr}));"
-    r = subprocess.run([NODE, "-e", codigo], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    # o código vai pela entrada padrão: pelo -e, a página inteira passa do limite da linha de comando do Windows
+    r = subprocess.run([NODE], input=codigo, capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert r.returncode == 0, r.stderr
     return r.stdout
 
@@ -486,7 +487,7 @@ def test_titulo_cor_e_alerta_de_cada_estado(notas):
     assert _js("vTitulo(d,'auto-bridge',null)", d=d) == "2/3 · Agente em cada evento · auto-bridge"
     assert _js("vCor(d,null)", d=d) == "run"
     tela = _js("telaVivo(d,{})", d=d)
-    assert '<section class="card vivo">' in tela and "1 de 3 itens prontos" in tela and "custo correndo no painel acima" in tela and "só no fim" not in tela
+    assert '<section class="card bl vivo" data-bloco="dev"' in tela and "1 de 3 itens prontos" in tela and "custo correndo no painel acima" in tela and "só no fim" not in tela
     for estado, extra, titulo, cor in (
         ({"estado": "esperando resposta", "motivo": "qual porta?"}, {}, "✋ Precisa de você · auto-bridge", "warn"),
         ({"estado": "parado", "motivo": "freio de custo de US$ 12 atingido"}, {}, "■ Freio de custo · auto-bridge", "err"),
@@ -527,13 +528,15 @@ def test_dois_agentes_em_colunas_e_subagente_terminado_recolhido(notas):
     _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, DOIS)
     d = _ao_vivo(notas, _h("18:01:00"))
     tela = _js("telaVivo(d,{})", d=d)
-    assert '<div class="ags varios" style="--n:2">' in tela and tela.count('<section class="card vivo">') == 2
+    # o principal no bloco Desenvolvedor; o subagente em curso abaixo dos blocos, como antes
+    assert tela.count('data-bloco="dev"') == 1 and '<div class="ags" style="--n:1">' in tela and tela.count('<section class="card vivo">') == 1
+    assert tela.index('data-bloco="dev"') < tela.index('<div class="ags" style="--n:1">')
     assert "Esperando" in tela and "o subagente Leitor dos guias" in tela and "subfim" not in tela
     eventos = DOIS + [ev("18:00:50", "subagente_fim", "ok", id="ag1", nome="Leitor dos guias", erro=False)]
     _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, eventos)
     d = _ao_vivo(notas, _h("18:01:00"))
     tela = _js("telaVivo(d,{})", d=d)
-    assert '<div class="ags" style="--n:1">' in tela and tela.count('<details class="card subfim" data-k="sub|ag1">') == 1
+    assert 'class="ags' not in tela and tela.count('<details class="card subfim" data-k="sub|ag1">') == 1
     aberto = _js("telaVivo(d,{abertos:new Set(['sub|ag1'])})", d=d)
     assert '<details class="card subfim" data-k="sub|ag1" open>' in aberto  # o passo aberto continua aberto
 
@@ -777,3 +780,417 @@ def test_blocos_com_a_parada_desligada_ou_execucao_antiga():
         assert p["limite"] is None and p["inativa_motivo"] is None and p["origem"] is None
     c, _ = ao_vivo.bloco_do_custo({"custo_usd": 99.0}, {"limites_lote": {"teto_lote_usd": 8}}, True)
     assert c["parada"] is None and c["chegou"] is False
+
+
+# ── O bloco "Onde estamos" (chave onde): a regra da aba Ciclo, com os textos do bloco ─────────────
+
+CHAVES_DE_HOJE = {"execucao", "itens_titulo", "itens", "faixa", "agentes", "alerta", "custo_usd", "linhas_ilegiveis",
+                  "agora", "custo", "custo_motivo", "parada", "pode_parar", "fonte", "tester", "revisor", "fila"}  # fmt: skip
+IDA = "🟪 BILHETE · Claude do chat → Claude Code\nFase: 7 · Lote: {lote}\nCard: {card}\n\nITENS\n\n1. Um\n2. Dois\n3. Três\n\nFIM DO BILHETE\n\n---\n\n"
+VOLTA_7 = ("🟪 BILHETE · Claude Code → Claude do chat\nFase: 7 · Lote: 1\n\nSTATUS POR ITEM\n| Item | Status | Arquivo | Commit |\n"
+           "|---|---|---|---|\n| 1/3 | DONE | a | 1 |\n| 2/3 | DONE | b | 2 |\n| 3/3 | DONE | c | 3 |\n\nFIM DO BILHETE\n\n---\n\n")  # fmt: skip
+
+
+def _ponte(notas: Path, volta: bool = False, card: str = "TASK-5", mais: str = "") -> None:
+    (notas / "ponte.md").write_text("# ponte\n\n" + IDA.format(lote=1, card=card) + (VOLTA_7 if volta else "") + mais, encoding="utf-8")
+
+
+def _quadro(notas: Path, coluna: str, titulo: str = "Um card") -> Path:
+    q = notas / "backlog"
+    (q / "tasks").mkdir(parents=True, exist_ok=True)
+    (q / "tasks" / "task-5 - Um-card.md").write_bytes(f"---\nid: TASK-5\ntitle: '{titulo}'\nstatus: {coluna}\n---\n".encode("utf-8"))
+    return q
+
+
+def _onde(notas: Path, agora: str, vivo: bool = True, coluna: str = "Em execução") -> dict:
+    d = datetime.fromisoformat(agora)
+    ob = observa.Observa(notas, b"", vivo=lambda pid: vivo, agora=lambda: d, quadro_pasta=_quadro(notas, coluna))
+    return ob.ao_vivo()
+
+
+def _textos(w: dict) -> tuple[str, str, str]:
+    return w["textos"]["agora"], w["textos"]["com_quem"], w["textos"]["depois"]
+
+
+def test_a_rota_tem_onde_e_as_chaves_de_hoje_nao_mudam(notas):
+    """Antes: a rota não tinha a chave onde."""
+    _ponte(notas)
+    _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, LOTE)
+    d = _onde(notas, _h("18:05:07"))
+    assert set(d) == CHAVES_DE_HOJE | {"onde"}
+    w = d["onde"]
+    assert w["lote"] == {"etapa": "Fase 7", "lote": "1"} and [c["id"] for c in w["cards"]] == ["TASK-5"]
+    assert [e["nome"] for e in w["etapas"]] == list(observa.ETAPAS)
+    assert [e["com_quem"] for e in w["etapas"]] == ["Quadro", "Chat", "Chat", "Desenvolvedor", "Desenvolvedor", "Chat", "Chat"]
+    assert [(p["n"], p["depois"]) for p in w["portoes"]] == [(1, 1), (2, 2), (3, 5)]
+
+
+def test_onde_rodando_com_o_tempo_no_item_desde_o_commit_do_anterior(notas):
+    _ponte(notas)
+    _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, LOTE)  # commit do item 1 às 18:02:07
+    w = _onde(notas, _h("18:05:07"))["onde"]
+    assert (w["situacao"], w["destaque"], w["cor"]) == ("rodando", 3, "run")
+    assert [e["estado"] for e in w["etapas"]] == ["feito"] * 3 + ["agora"] + ["a seguir"] * 3
+    assert [e["texto"] for e in w["etapas"]] == ["TASK-5", "feito", "bilhete entregue", "item 2 de 3 · 5 min",
+                                                 "a seguir", "a seguir", "a seguir"]  # fmt: skip
+    assert w["etapas"][3]["item"] == "2. Agente em cada evento"
+    assert _textos(w) == ("o Claude Code executa o item 2 de 3, há 3 min", "Desenvolvedor (Claude Code)", "bilhete de volta")
+    assert w["portoes"][2]["cor"] == "none" and w["agora"]["n"] == 3  # cinza até a revisão sem correção
+
+
+def test_onde_rodando_sem_o_commit_do_item_anterior_fica_sem_o_tempo(notas):
+    _ponte(notas)
+    _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, [e for e in LOTE if e["tipo"] != "commit"])
+    assert _textos(_onde(notas, _h("18:05:07"))["onde"])[0] == "o Claude Code executa o item 2 de 3"
+
+
+def test_onde_itens_de_outro_lote_no_andamento_nao_contam(notas):
+    (notas / "andamento.md").write_text(ANDAMENTO.replace("Fase 7 · Lote 1", "Fase 7 · Lote 9"), encoding="utf-8")
+    _ponte(notas)
+    _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, LOTE)
+    w = _onde(notas, _h("18:05:07"))["onde"]
+    assert _textos(w)[0] == "o Claude Code executa o lote" and w["etapas"][3]["texto"] == "5 min"
+
+
+def test_onde_esperando_resposta(notas):
+    _ponte(notas)
+    _execucao(notas, {"estado": "esperando resposta", "inicio": _h("18:00:00"), "fim": _h("18:10:00")}, LOTE)
+    w = _onde(notas, _h("18:20:00"))["onde"]
+    assert (w["situacao"], w["destaque"], w["cor"]) == ("esperando", 4, "warn")
+    assert w["etapas"][3]["texto"] == "1 de 3 itens · 10 min" and w["etapas"][4]["texto"] == "bilhete parcial às 18:10"
+    assert _textos(w) == ("o Claude Code parou no item 2 com uma pergunta", "você, pelo chat", "volta a executar o item 2")
+
+
+def test_onde_e_alerta_da_execucao_que_voltou_vazia(notas):
+    """Zero turnos, sem bilhete novo (vazia no estado.json): nada foi feito, e não é uma pergunta."""
+    _ponte(notas)
+    motivo = "a continuação voltou vazia: o Claude Code terminou com zero turnos; nada foi feito"
+    _execucao(notas, {"estado": "esperando resposta", "inicio": _h("18:00:00"), "fim": _h("18:00:10"),
+                      "motivo": motivo, "vazia": True}, LOTE)  # fmt: skip
+    d = _onde(notas, _h("18:20:00"))
+    w = d["onde"]
+    assert d["execucao"]["vazia"] is True
+    assert (w["situacao"], w["destaque"], w["cor"]) == ("esperando", 4, "warn")
+    assert _textos(w) == ("a execução voltou vazia no item 2; nada foi feito", "você, pelo chat",
+                          "reenviar a mesma mensagem pelo chat")  # fmt: skip
+    assert w["etapas"][4]["texto"] == "voltou vazia às 18:00, nada feito"  # não é "bilhete parcial"
+    assert d["alerta"] == {"tipo": "esperando", "texto": "Precisa de você: a execução voltou vazia, nada foi feito; "
+                                                         "a mesma mensagem pode ser reenviada pelo chat"}  # fmt: skip
+    assert "pergunta" not in _textos(w)[0] + d["alerta"]["texto"]
+
+
+def test_onde_esperando_com_estado_antigo_sem_o_campo_vazia(notas):
+    _ponte(notas)
+    _execucao(notas, {"estado": "esperando resposta", "inicio": _h("18:00:00"), "fim": _h("18:10:00"),
+                      "motivo": "bilhete parcial: o lote espera uma resposta"}, LOTE)  # fmt: skip
+    d = _onde(notas, _h("18:20:00"))
+    assert d["execucao"]["vazia"] is False
+    assert _textos(d["onde"])[0] == "o Claude Code parou no item 2 com uma pergunta"
+    assert d["alerta"]["texto"] == "Precisa de você: bilhete parcial: o lote espera uma resposta"
+
+
+@pytest.mark.parametrize(("estado", "vivo", "texto"), [
+    ("rodando", False, "a execução parou no item 2"),  # processo morto
+    ("erro", True, "a execução terminou com erro no item 2"),
+    ("parado", True, "a execução foi parada no item 2"),  # parado sem o bilhete de volta
+])  # fmt: skip
+def test_onde_parou_destaca_a_etapa_3_em_vermelho_e_a_aba_ciclo_segue_sem_marcador(notas, estado, vivo, texto):
+    _ponte(notas)
+    _execucao(notas, {"estado": estado, "inicio": _h("18:00:00"), "fim": None if estado == "rodando" else _h("18:03:00")}, LOTE)
+    w = _onde(notas, _h("18:05:00"), vivo=vivo)["onde"]
+    assert (w["situacao"], w["destaque"], w["cor"]) == ("parou", 3, "err")
+    assert w["agora"]["n"] is None  # a regra da aba Ciclo: sem marcador
+    assert w["etapas"][3]["texto"] == "parou no item 2 de 3" and [e["texto"] for e in w["etapas"][4:]] == ["—"] * 3
+    assert _textos(w) == (texto, "você, pelo chat", "continuar o lote ou encerrar")
+    c = observa.Observa(notas, b"", vivo=lambda pid: vivo).ciclo()
+    assert c["agora"]["n"] is None
+
+
+def test_onde_terminado_com_o_bilhete_de_volta_e_revisar(notas):
+    _ponte(notas, volta=True)
+    _execucao(notas, {"estado": "terminado", "inicio": _h("18:00:00"), "fim": _h("18:30:00")}, LOTE)
+    w = _onde(notas, _h("18:40:00"))["onde"]
+    assert (w["situacao"], w["destaque"]) == ("terminado", 5)
+    assert w["etapas"][4]["texto"] == "chegou às 18:30" and w["etapas"][5]["texto"] == "em revisão"
+    assert w["etapas"][3]["texto"] == "1 de 3 itens · 30 min"
+    assert _textos(w) == ("o lote terminou às 18:30; o chat está revisando", "chat", "o resultado da revisão")
+    assert w["portoes"][2]["cor"] == "none" and "Em execução" in w["portoes"][2]["razao"]
+    assert "revisão ainda não gravada" in w["portoes"][2]["razao"] and w["cor"] == "run"
+
+
+def test_onde_parado_pelo_operador_com_o_bilhete_de_volta(notas):
+    _ponte(notas, volta=True)
+    _execucao(notas, {"estado": "parado", "inicio": _h("18:00:00"), "fim": _h("18:30:00"),
+                      "motivo": "parado pelo operador no fim do item 1"}, LOTE)  # fmt: skip
+    w = _onde(notas, _h("18:40:00"))["onde"]
+    assert (w["situacao"], w["destaque"]) == ("parado", 5)
+    assert _textos(w)[0] == "o lote foi parado com 1 de 3 itens; o chat revisa o bilhete de volta"
+
+
+def _revisao(notas: Path, correcoes, sugestoes=2, nota="Lido e rodado numa cópia.", id_: str = ID, **mais) -> None:
+    (notas / "revisoes").mkdir(exist_ok=True)
+    dados = {"etapa": "Fase 7", "lote": "1", "hora": "2026-12-22T18:52:00-03:00", "correcoes_obrigatorias": correcoes,
+             "sugestoes": sugestoes, "nota": nota, **mais}  # fmt: skip
+    (notas / "revisoes" / f"{id_}.json").write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
+
+
+def test_onde_revisado_sem_correcao_espera_o_dono_e_portao_3_ambar(notas):
+    """Antes: com a revisão gravada, o bloco seguia em "em revisão", azul."""
+    _ponte(notas, volta=True)
+    _execucao(notas, {"estado": "terminado", "inicio": _h("18:00:00"), "fim": _h("18:30:00")}, LOTE)
+    _revisao(notas, 0)
+    w = _onde(notas, _h("18:55:00"))["onde"]
+    assert (w["situacao"], w["destaque"], w["cor"]) == ("revisado", 5, "warn")
+    assert w["etapas"][5]["texto"] == "revisado às 18:52" and w["etapas"][5]["cor"] == "warn"
+    assert _textos(w) == ("o chat revisou e não achou correção obrigatória; falta o seu aprovado", "você", "fechar ou o próximo lote")
+    assert w["portoes"][2]["cor"] == "warn" and "espera o aprovado do dono" in w["portoes"][2]["razao"]
+    assert "sem correção obrigatória · 2 sugestões · às 18:52" in w["portoes"][2]["razao"]
+    assert "Lido e rodado numa cópia." in w["etapas"][5]["razao"]
+
+
+@pytest.mark.parametrize(("n", "s5", "agora"), [
+    (1, "1 correção, às 18:52", "a revisão achou 1 correção obrigatória"),
+    (3, "3 correções, às 18:52", "a revisão achou 3 correções obrigatórias"),
+])  # fmt: skip
+def test_onde_revisado_com_correcao_e_vermelho_e_portao_3_cinza(notas, n, s5, agora):
+    _ponte(notas, volta=True)
+    _execucao(notas, {"estado": "terminado", "inicio": _h("18:00:00"), "fim": _h("18:30:00")}, LOTE)
+    _revisao(notas, n)
+    w = _onde(notas, _h("18:55:00"))["onde"]
+    assert (w["situacao"], w["destaque"], w["cor"]) == ("correcao", 5, "err")
+    assert w["etapas"][5]["texto"] == s5
+    assert _textos(w) == (agora, "chat, que propõe a correção", "um lote de correção, com o seu sim")
+    assert w["portoes"][2]["cor"] == "none" and "a revisão achou" in w["portoes"][2]["razao"]
+
+
+def test_onde_revisao_com_defeito_segue_em_revisao_com_o_motivo(notas):
+    _ponte(notas, volta=True)
+    _execucao(notas, {"estado": "terminado", "inicio": _h("18:00:00"), "fim": _h("18:30:00")}, LOTE)
+    _revisao(notas, True)  # true no lugar de número: nunca parece revisão boa
+    w = _onde(notas, _h("18:55:00"))["onde"]
+    assert (w["situacao"], w["cor"]) == ("terminado", "run") and w["etapas"][5]["texto"] == "em revisão"
+    assert w["portoes"][2]["cor"] == "none" and "não conta como revisado" in w["portoes"][2]["razao"]
+    assert "não é um número inteiro (true)" in w["etapas"][5]["razao"]
+
+
+def test_onde_revisao_de_outra_etapa_nao_vale(notas):
+    _ponte(notas, volta=True)
+    _execucao(notas, {"estado": "terminado", "inicio": _h("18:00:00"), "fim": _h("18:30:00")}, LOTE)
+    _revisao(notas, 0, etapa="Fase 8")
+    w = _onde(notas, _h("18:55:00"))["onde"]
+    assert w["situacao"] == "terminado" and "não vale" in w["etapas"][5]["razao"]
+
+
+def test_onde_card_em_entregue_leva_a_etapa_6_com_ou_sem_revisao(notas):
+    for correcoes in (None, 0, 2):
+        if correcoes is not None:
+            _revisao(notas, correcoes)
+        _ponte(notas, volta=True)
+        _execucao(notas, {"estado": "terminado", "inicio": _h("18:00:00"), "fim": _h("18:30:00")}, LOTE)
+        w = _onde(notas, _h("18:55:00"), coluna="Entregue")["onde"]
+        assert (w["situacao"], w["destaque"], w["cor"]) == ("aprovado", 6, "ok"), correcoes
+        assert w["portoes"][2]["cor"] == "ok"
+
+
+def test_onde_revisao_gravada_com_o_lote_rodando_nao_muda_o_rodando(notas):
+    _ponte(notas)
+    _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, LOTE)
+    _revisao(notas, 0)
+    w = _onde(notas, _h("18:05:07"))["onde"]
+    assert (w["situacao"], w["destaque"]) == ("rodando", 3) and w["portoes"][2]["cor"] == "none"
+
+
+def test_onde_aprovado_com_o_card_em_entregue(notas):
+    _ponte(notas, volta=True)
+    _execucao(notas, {"estado": "terminado", "inicio": _h("18:00:00"), "fim": _h("18:30:00")}, LOTE)
+    w = _onde(notas, _h("18:40:00"), coluna="Entregue")["onde"]
+    assert (w["situacao"], w["destaque"], w["cor"]) == ("aprovado", 6, "ok")
+    assert [e["estado"] for e in w["etapas"]] == ["feito"] * 6 + ["agora"]
+    assert w["etapas"][5]["texto"] == "aprovado" and w["etapas"][6]["texto"] == "próximo lote ou fechamento"
+    assert _textos(w) == ("o card está em Entregue; nada rodando", "chat", "o próximo lote")
+    assert w["portoes"][2]["cor"] == "ok"
+
+
+def test_onde_bilhete_entregue_ao_ponte_md_sem_execucao(notas):
+    _ponte(notas, volta=True, mais=IDA.format(lote=2, card="TASK-6"))
+    _execucao(notas, {"estado": "terminado", "inicio": _h("18:00:00"), "fim": _h("18:30:00")}, LOTE)
+    w = _onde(notas, _h("18:40:00"), coluna="Entregue")["onde"]
+    assert w["lote"] == {"etapa": "Fase 7", "lote": "2"} and (w["situacao"], w["destaque"]) == ("bilhete", 2)
+    assert [e["texto"] for e in w["etapas"]][:4] == ["TASK-6", "feito", "bilhete no ponte.md, sem execução", "a seguir"]
+    assert _textos(w) == ("o bilhete está no ponte.md, ainda sem execução", "chat, que entrega pela ponte", "o Claude Code executa o lote")
+    assert w["etapas"][3]["texto"] == "a seguir"  # os itens e o tempo do lote anterior não entram
+
+
+def test_onde_nada_ainda(notas):
+    w = _onde(notas, _h("18:00:00"))["onde"]
+    assert (w["situacao"], w["destaque"], w["lote"]) == ("nada", None, None)
+    assert [e["texto"] for e in w["etapas"]] == ["—"] * 7
+    assert _textos(w) == ("nenhum bilhete no ponte.md nem execução", "—", "—")
+
+
+def test_onde_sem_ponte_md(notas):
+    (notas / "ponte.md").unlink()
+    _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, LOTE)
+    w = _onde(notas, _h("18:05:07"))["onde"]
+    assert w["aviso"] == "ponte.md não encontrado" and w["situacao"] == "rodando" and w["cards"] == []
+
+
+def test_onde_ponte_md_mudando_entre_dois_pedidos(notas, monkeypatch):
+    """O ponte.md é relido só quando a data ou o tamanho mudam: dois pedidos sem mudança, uma leitura; com
+    a mudança (também com o mesmo tamanho e outra data), o segundo pedido já mostra o texto novo."""
+    _ponte(notas)
+    lidos = []
+    ler = observa.Fontes.ler
+    monkeypatch.setattr(observa.Fontes, "ler", lambda self, arq: (lidos.append(Path(arq).name), ler(self, arq))[1])
+    d = datetime.fromisoformat(_h("18:00:00"))
+    ob = observa.Observa(notas, b"", vivo=lambda pid: True, agora=lambda: d)
+    assert ob.ao_vivo()["onde"]["situacao"] == "bilhete" and ob.ao_vivo()["onde"]["situacao"] == "bilhete"
+    assert lidos.count("ponte.md") == 1
+    arq = notas / "ponte.md"
+    antes = arq.stat()
+    arq.write_text(arq.read_text(encoding="utf-8").replace("Lote: 1", "Lote: 3"), encoding="utf-8")  # o mesmo tamanho
+    os.utime(arq, ns=(antes.st_atime_ns, antes.st_mtime_ns + 5_000_000_000))
+    assert arq.stat().st_size == antes.st_size
+    assert ob.ao_vivo()["onde"]["lote"] == {"etapa": "Fase 7", "lote": "3"} and lidos.count("ponte.md") == 2
+    arq.write_text("# ponte\n", encoding="utf-8")
+    assert ob.ao_vivo()["onde"]["situacao"] == "nada" and lidos.count("ponte.md") == 3
+
+
+def test_onde_ponte_md_ilegivel_no_meio_de_uma_gravacao_a_aba_nao_cai(servidor, notas):
+    _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, LOTE)
+    (notas / "ponte.md").write_bytes("Fase: 7 · Lote: 1\n".encode("utf-8") + b"\xe2\x80")  # um caractere pela metade
+    status, _, corpo = _pedir(servidor, "GET", "/api/ao-vivo")
+    d = json.loads(corpo)
+    assert status == 200 and d["execucao"]["id"] == ID and set(d) == CHAVES_DE_HOJE | {"onde"}
+    assert d["onde"]["etapas"] == [] and d["onde"]["motivo"].startswith("não li o ponte.md agora (UnicodeDecodeError)")
+
+
+# ── A fila de bilhetes (chave fila): uma linha no cartão do lote, só quando há fila ───────────────
+
+HTML_MAU = '<img src=x onerror="alert(1)"><script>alert(2)</script>'
+BILHETE_FILA = "🟪 BILHETE · Claude do chat → Claude Code\nFase: 7 · Lote: {lote}\nCard: TASK-1\n\nAssunto: {assunto}\n\nITENS\n\n1. Um\n\nFIM DO BILHETE\n"
+
+
+def _na_fila(notas: Path, nome: str, lote: str, assunto: str) -> None:
+    (notas / "fila").mkdir(exist_ok=True)
+    (notas / "fila" / nome).write_text(BILHETE_FILA.format(lote=lote, assunto=assunto), encoding="utf-8")
+
+
+def test_sem_fila_a_tela_fica_como_hoje(notas):
+    _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, LOTE)
+    (notas / "fila" / "entregues").mkdir(parents=True)
+    (notas / "fila" / "entregues" / "x-1.md").write_text(BILHETE_FILA.format(lote="9", assunto="velho"), encoding="utf-8")
+    assert _ao_vivo(notas, _h("18:03:00"))["fila"] is None
+
+
+def test_lote_da_fila_rodando_mostra_a_posicao_e_o_proximo(notas):
+    pasta = _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, LOTE)
+    (pasta / "fila.json").write_text(json.dumps({"posicao": 2, "total": 3, "ids": ["a1"]}), encoding="utf-8")
+    _na_fila(notas, "2-lote-3.md", "3", "o terceiro lote")
+    f = _ao_vivo(notas, _h("18:03:00"))["fila"]
+    assert f["texto"] == "Fila: lote 2 de 3 · próximo: Lote 3, o terceiro lote" and f["parada"] is False
+
+
+def test_primeiro_lote_com_bilhetes_esperando(notas):
+    _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, LOTE)
+    _na_fila(notas, "1-lote-2.md", "2", "o segundo")
+    _na_fila(notas, "2-lote-3.md", "3", "o terceiro")
+    f = _ao_vivo(notas, _h("18:03:00"))["fila"]
+    assert f["situacao"] == "aguardando" and f["texto"] == "Fila: lote 1 de 3 · próximo: Lote 2, o segundo"
+
+
+def test_fila_parada_mostra_o_motivo_e_quantos_esperam(notas):
+    _execucao(notas, {"estado": "terminado", "inicio": _h("18:00:00"), "fim": _h("18:20:00"),
+                      "fila": {"situacao": "parou", "motivo": "o item 2/3 voltou DONE_WITH_CONCERNS (com ressalva)", "posicao": 1}}, LOTE)  # fmt: skip
+    _na_fila(notas, "1-lote-2.md", "2", "o segundo")
+    f = _ao_vivo(notas, _h("18:30:00"), vivo=False)["fila"]
+    assert f["texto"] == "A fila parou: o item 2/3 voltou DONE_WITH_CONCERNS (com ressalva) · 1 bilhete(s) esperando" and f["parada"]
+
+
+def test_fila_que_ainda_nao_comecou_aguarda_e_nao_aparece_parada(notas):
+    """Bilhete gravado depois de a última execução acabar, sem passar pela fila: a mesma regra do andamento."""
+    _execucao(notas, {"estado": "terminado", "inicio": _h("18:00:00"), "fim": _h("18:20:00")}, LOTE)
+    _na_fila(notas, "1-lote-2.md", "2", "o segundo")
+    f = _ao_vivo(notas, _h("18:30:00"), vivo=False)["fila"]
+    assert f["situacao"] == "aguardando" and f["parada"] is False and f["comecou"] is False
+    assert f["texto"] == "1 bilhete(s) esperando; a fila começa quando o primeiro lote for entregue"
+
+
+@pytest.mark.parametrize(("estado", "caiu"), [("rodando", True), ("terminado", False)])
+def test_executor_que_caiu_com_bilhete_visto_aparece_parado(notas, estado, caiu):
+    _execucao(notas, {"estado": estado, "inicio": _h("18:00:00"), "fila_vista": {"hora": _h("18:05:00"), "bilhetes": ["1-lote-2.md"]}}, LOTE)
+    _na_fila(notas, "1-lote-2.md", "2", "o segundo")
+    f = _ao_vivo(notas, _h("18:30:00"), vivo=False)["fila"]
+    assert f["situacao"] == "parou" and f["parada"] and f["texto"].startswith("A fila parou: o lote, com bilhete já esperando")
+    assert ("(o processo caiu)" in f["texto"]) is caiu
+
+
+def test_a_tela_nao_tem_copia_da_regra_da_fila():
+    import inspect
+
+    fonte = inspect.getsource(ao_vivo.bloco_da_fila)
+    assert "fila.situacao_da_fila(" in fonte and "sem a decisão da fila" not in fonte and '"decidindo"' not in fonte
+
+
+def test_passagem_que_caiu_aparece_parada(notas):
+    _execucao(notas, {"estado": "terminado", "inicio": _h("18:00:00"), "fim": _h("18:20:00"),
+                      "fila": {"situacao": "passando", "passo": "movendo para entregues"}}, LOTE)  # fmt: skip
+    _na_fila(notas, "1-lote-2.md", "2", "o segundo")
+    f = _ao_vivo(notas, _h("18:30:00"), vivo=False)["fila"]
+    assert f["situacao"] == "caiu" and f["parada"] and "nada recomeça sozinho" in f["texto"]
+
+
+def test_ultimo_da_fila_e_fila_que_terminou(notas):
+    pasta = _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, LOTE)
+    (pasta / "fila.json").write_text(json.dumps({"posicao": 3, "total": 3, "ids": ["a1", "a2"]}), encoding="utf-8")
+    assert _ao_vivo(notas, _h("18:03:00"))["fila"]["texto"] == "Fila: lote 3 de 3 · último da fila"
+    est = json.loads((pasta / "estado.json").read_text(encoding="utf-8"))
+    est.update(estado="terminado", fim=_h("18:20:00"), fila={"situacao": "terminou", "posicao": 3, "total": 3})
+    (pasta / "estado.json").write_text(json.dumps(est), encoding="utf-8")
+    assert _ao_vivo(notas, _h("18:30:00"), vivo=False)["fila"]["texto"] == "A fila terminou: lote 3 de 3 · nenhum bilhete esperando"
+
+
+def test_o_observa_le_so_o_fila_json_e_os_bilhetes_que_esperam(notas):
+    f = observa.Fontes(notas)
+    assert f.permitido(notas / "execucoes" / ID / "fila.json")
+    assert f.permitido(notas / "fila" / "1-lote-2.md")
+    for fora in (notas / "fila" / "entregues" / "x-1.md", notas / "fila" / "notas.txt", notas / "fila" / ".." / "segredo.md"):
+        assert not f.permitido(fora), fora
+
+
+@precisa_node
+def test_a_pagina_mostra_a_linha_so_com_fila_e_escapa_o_texto(notas):
+    pasta = _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, LOTE)
+    d = _ao_vivo(notas, _h("18:03:00"))
+    tela = _js("telaVivo(d,{})", d=d)
+    assert "filalinha" not in tela and "Fila:" not in tela
+    (pasta / "fila.json").write_text(json.dumps({"posicao": 2, "total": 3}), encoding="utf-8")
+    _na_fila(notas, "2-lote-3.md", "3", HTML_MAU)
+    tela = _js("telaVivo(d,{})", d=_ao_vivo(notas, _h("18:03:00")))
+    linha = tela[tela.index('class="filalinha"'):]
+    assert 'data-fila="em-curso"' in linha and "Fila: lote 2 de 3 · próximo: Lote 3, &lt;img" in linha
+    assert "<img" not in tela and "<script" not in tela
+    assert tela.index("filalinha") < tela.index('class="itens"')  # no cartão do lote, logo abaixo do título
+    parada = _js("vLinhaFila(f)", f={"texto": HTML_MAU, "parada": True})
+    assert 'class="filalinha amb"' in parada and 'data-fila="parada"' in parada and "<img" not in parada
+    assert _js("vLinhaFila(f)", f=None) == "" and _js("vLinhaFila(f)", f={"texto": ""}) == ""
+
+
+def test_botao_parar_no_intervalo_da_fila_vale_para_a_fila(servidor, notas, com_log):
+    """O lote terminou e o executor segue vivo, decidindo a fila: o botão aparece e o pedido fica para a fila."""
+    pasta = _execucao(notas, {"estado": "terminado", "inicio": _h("18:00:00"), "fim": _h("18:20:00"), "pid": os.getpid()}, LOTE)
+    ob = observa.Observa(notas, b"", agora=lambda: datetime.fromisoformat(_h("18:20:30")))
+    assert ob.ao_vivo("127.0.0.1")["pode_parar"] is False  # sem fila, como antes
+    _na_fila(notas, "1-lote-2.md", "2", "o segundo")
+    d = ob.ao_vivo("127.0.0.1")
+    assert d["fila"]["situacao"] == "decidindo" and d["pode_parar"] is True and ob.ao_vivo("192.168.0.20")["pode_parar"] is False
+    status, _, corpo = _post(servidor, _pedido(modo="agora"), _cab(servidor))
+    r = json.loads(corpo)
+    assert status == 200 and r["id"] == ID and "a fila está decidindo" in r["fila"] and (pasta / "parar").is_file()
+
+
+def test_botao_parar_de_execucao_encerrada_sem_fila_segue_recusado(servidor, notas, com_log):
+    pasta = _execucao(notas, {"estado": "terminado", "inicio": _h("18:00:00"), "fim": _h("18:20:00"), "pid": 2**31 - 7}, LOTE)
+    _na_fila(notas, "1-lote-2.md", "2", "o segundo")  # bilhete esperando, mas o executor já saiu: não é o intervalo
+    status, _, corpo = _post(servidor, _pedido(modo="agora"), _cab(servidor))
+    assert status == 409 and "não está rodando" in json.loads(corpo)["erro"] and not (pasta / "parar").exists()

@@ -6,7 +6,8 @@ Uso, na raiz do modelo:
     tools-bridge\.venv\Scripts\python.exe tools-bridge\iniciar\iniciar.py --destino <pasta do projeto>
         --nome "<nome>" --servidor <ponte-x> --prefixo <ponte_x_> [--kanban "<nome do quadro>"]
         [--testes "<comando de testes>"] [--regra "<regra do domínio>" ...] [--sem-quadro]
-        [--porta-observa <porta>|auto] [--pelo-install] [--sem-perguntas]
+        [--porta-observa <porta>|auto] [--autonomia ligada|desligada] [--tester ligado|desligado]
+        [--revisor ligado|desligado] [--fila ligada|desligada] [--pelo-install] [--sem-perguntas]
     tools-bridge\.venv\Scripts\python.exe tools-bridge\iniciar\iniciar.py --regerar      (na cópia)
 
 Campo obrigatório que faltar nos argumentos é perguntado no terminal; com --sem-perguntas, a falta
@@ -20,6 +21,19 @@ depois); com --sem-perguntas, fica o valor-modelo entre <sinais> e o AVISO.
 --porta-observa preenche execucao.porta_observa: um número (recusado se for a
 porta do observa de outro auto-bridge registrado no Claude Desktop) ou "auto", a primeira porta livre
 a partir da 8702 que nenhum outro projeto registrado usa. Sem ela, fica null (o start.ps1 usa 8701).
+--autonomia preenche o campo autonomia do bridge.yaml: "ligada" (true, o padrão: a revisão do chat vale como o
+"Entregue" do dono e o chat entrega o próximo lote da fila aprovada) ou "desligada" (false: o chat só confere e
+conta). Outro valor é erro, sem gravar nada. Não é perguntada no terminal: quem pergunta é o chat, na instalação.
+--tester preenche o campo tester do bridge.yaml: "ligado" (true, o padrão: um programa roda os testes numa cópia
+do projeto a cada commit, enquanto o desenvolvedor segue, e o lote só fecha com o último commit passando) ou
+"desligado" (false: o desenvolvedor roda os testes, como antes). Outro valor é erro, sem gravar nada. Também não
+é perguntada no terminal.
+--revisor preenche o campo revisor do bridge.yaml: "ligado" (true, o padrão: no fim do lote, depois do tester,
+outro Claude, numa sessão nova e só de leitura, revisa a entrega e grava um parecer, que é apoio) ou "desligado"
+(false: sem revisor). Outro valor é erro, sem gravar nada. Também não é perguntada no terminal.
+--fila preenche o campo fila do bridge.yaml: "ligada" (true, o padrão: até 3 lotes aprovados, do mesmo card e
+do mesmo branch, rodam um depois do outro, e a fila para sozinha ao primeiro sinal ruim) ou "desligada" (false:
+cada lote espera o chat entregar). Outro valor é erro, sem gravar nada. Também não é perguntada no terminal.
 --pelo-install: chamado pelo install.ps1 -Projeto, que já faz o uv sync, o registro, o doctor e o
 commit; a lista final traz só o que ainda é do dono.
 
@@ -28,9 +42,12 @@ O que faz, nesta ordem (as recusas vêm antes de qualquer gravação):
      existente; destino dentro do modelo; nome vazio; servidor ou prefixo inválidos (mesmas regras
      do configuracao.py); servidor ou prefixo iguais aos do modelo (ponte-autobridge, ponte_ab_);
      --testes ou --regra vazios ou com caractere de controle; --sem-quadro junto com --kanban;
-     --porta-observa que não é número de porta nem "auto", ou igual à de outro projeto registrado.
+     --porta-observa que não é número de porta nem "auto", ou igual à de outro projeto registrado; --autonomia
+     que não é "ligada" nem "desligada"; --tester ou --revisor que não é "ligado" nem "desligado"; --fila que
+     não é "ligada" nem "desligada".
   2. Copia o modelo para <destino>\auto-bridge\, sem: .git, bridge.yaml, bridge-notes\ (com o
-     quadro do Backlog.md do modelo, bridge-notes\backlog\, citado à parte), docs\planejamento\,
+     quadro do Backlog.md do modelo, bridge-notes\backlog\, e os bilhetes da fila, bridge-notes\fila\, citados
+     à parte), docs\planejamento\,
      x_backup\, Claude outputs\, tools-bridge\.venv\, tests\, __pycache__\ e .pytest_cache\ (cache,
      estado, cartões e os testes do próprio modelo não vão para o projeto).
   3. Gera, a partir de templates\: auto-bridge\bridge.yaml (projeto.pasta ".."), e
@@ -89,6 +106,7 @@ from pathlib import Path
 PASTA_PONTE = Path(__file__).resolve().parents[1] / "ponte"
 sys.path.insert(0, str(PASTA_PONTE))
 
+import comum  # noqa: E402
 import configuracao  # noqa: E402
 import registrar  # noqa: E402
 import yaml  # noqa: E402
@@ -99,7 +117,7 @@ PASTA_COPIA = "auto-bridge"
 
 SERVIDOR_DO_MODELO = "ponte-autobridge"
 PREFIXO_DO_MODELO = "ponte_ab_"
-VERSAO_PADRAO = "0.4.0"
+VERSAO_PADRAO = "0.5.0"
 
 # Caminhos (relativos à raiz do modelo, barra normal) que a cópia deixa de fora; __pycache__ em
 # qualquer nível.
@@ -108,6 +126,7 @@ EXCLUIDOS = (
     "bridge.yaml",
     "bridge-notes",
     "bridge-notes/backlog",  # o quadro do modelo: os cartões dele nunca vão para um projeto
+    "bridge-notes/fila",  # os bilhetes da fila do modelo nunca vão para um projeto
     "docs/planejamento",
     "x_backup",
     "Claude outputs",
@@ -120,15 +139,8 @@ EXCLUIDOS_EM_QUALQUER_NIVEL = ("__pycache__",)
 
 PASTA_BACKUP = "x_backup"  # dentro da cópia: <destino>\auto-bridge\x_backup\
 SUBPASTA_BACKUP = "iniciar"  # por quem gravou: chat\, claude-code\ e iniciar\
-LINHA_IMPORT = "@auto-bridge/bridge-notes/CLAUDE.md"
-LINHAS_GITIGNORE = (
-    "auto-bridge/tools-bridge/.venv/",
-    "auto-bridge/bridge-notes/execucoes/",
-    "auto-bridge/tools-bridge/observa/.observa.log",
-    "__pycache__/",
-    "x_backup/",
-    "auto-bridge/bridge-notes/instalacao.json",  # o resultado do install.ps1 -Projeto
-)
+LINHA_IMPORT = comum.linha_import(PASTA_COPIA)  # "@auto-bridge/bridge-notes/CLAUDE.md"
+LINHAS_GITIGNORE = comum.linhas_gitignore(PASTA_COPIA)  # as seis, com o log do observa e o instalacao.json
 
 CAMPOS = (  # (campo, opção, pergunta)
     ("destino", "--destino", "Pasta do projeto (onde nasce a subpasta auto-bridge)"),
@@ -145,6 +157,12 @@ class ErroIniciar(RuntimeError):
 
 
 SINAL_TESTES = '"<comando de testes do projeto>"'
+LINHA_AUTONOMIA = "autonomia: true "  # no templates\bridge.yaml, seguida dos espaços até o comentário
+AUTONOMIA = {"ligada": True, "desligada": False}  # --autonomia
+LINHA_TESTER = "tester: true "  # no templates\bridge.yaml, seguida dos espaços até o comentário
+TESTER = {"ligado": True, "desligado": False}  # --tester
+LINHA_REVISOR = "revisor: true "  # no templates\bridge.yaml, seguida dos espaços até o comentário
+LINHA_FILA = "fila: true "  # no templates\bridge.yaml, seguida dos espaços até o comentário
 SINAL_REGRA = '  - "<regra do domínio, escrita pelo dono>"'
 
 
@@ -167,6 +185,50 @@ def conferir_opcoes(testes: str | None, regras: list[str] | None) -> None:
 
 PORTA_INICIAL = 8702  # a 8701 é a do modelo
 PORTA_FINAL = 8999
+
+
+def autonomia_da_opcao(valor: str | None) -> bool:
+    """--autonomia: sem ela, ligada (True); "ligada" ou "desligada", sem diferença de maiúscula; outro valor →
+    ErroIniciar, antes de gravar qualquer coisa."""
+    if valor is None:
+        return True
+    chave = str(valor).strip().lower()
+    if chave not in AUTONOMIA:
+        raise ErroIniciar(f"--autonomia aceita ligada ou desligada (veio: {valor!r}). Nada foi gravado.")
+    return AUTONOMIA[chave]
+
+
+def tester_da_opcao(valor: str | None) -> bool:
+    """--tester: sem ela, ligado (True); "ligado" ou "desligado", sem diferença de maiúscula; outro valor →
+    ErroIniciar, antes de gravar qualquer coisa."""
+    if valor is None:
+        return True
+    chave = str(valor).strip().lower()
+    if chave not in TESTER:
+        raise ErroIniciar(f"--tester aceita ligado ou desligado (veio: {valor!r}). Nada foi gravado.")
+    return TESTER[chave]
+
+
+def revisor_da_opcao(valor: str | None) -> bool:
+    """--revisor: sem ela, ligado (True); "ligado" ou "desligado", sem diferença de maiúscula; outro valor →
+    ErroIniciar, antes de gravar qualquer coisa."""
+    if valor is None:
+        return True
+    chave = str(valor).strip().lower()
+    if chave not in TESTER:
+        raise ErroIniciar(f"--revisor aceita ligado ou desligado (veio: {valor!r}). Nada foi gravado.")
+    return TESTER[chave]
+
+
+def fila_da_opcao(valor: str | None) -> bool:
+    """--fila: sem ela, ligada (True); "ligada" ou "desligada", sem diferença de maiúscula; outro valor →
+    ErroIniciar, antes de gravar qualquer coisa."""
+    if valor is None:
+        return True
+    chave = str(valor).strip().lower()
+    if chave not in AUTONOMIA:
+        raise ErroIniciar(f"--fila aceita ligada ou desligada (veio: {valor!r}). Nada foi gravado.")
+    return AUTONOMIA[chave]
 
 
 def porta_em_uso(porta: int) -> bool:
@@ -352,9 +414,12 @@ def copiar_modelo(alvo: Path) -> None:
 
 def gerar_bridge_yaml(alvo: Path, nome: str, servidor: str, prefixo: str, kanban: str,
                       testes: str | None = None, regras: list[str] | None = None,
-                      quadro: dict | None = None, porta_observa: int | None = None) -> Path:  # fmt: skip
+                      quadro: dict | None = None, porta_observa: int | None = None,
+                      autonomia: bool = True, tester: bool = True, revisor: bool = True,
+                      fila: bool = True) -> Path:  # fmt: skip
     """Valores entre aspas duplas no formato JSON (YAML válido com aspas, dois-pontos e acentos).
-    Com o quadro do projeto achado, kanban.pasta e kanban.etapas vêm dele (sem coluna: null)."""
+    Com o quadro do projeto achado, kanban.pasta e kanban.etapas vêm dele (sem coluna: null). Com
+    autonomia False (ou tester, revisor ou fila False), o campo sai false, com o comentário do modelo na mesma coluna."""
     texto = ler_texto(TEMPLATES / "bridge.yaml")
     trocas = {
         "<versão do método>": versao_do_metodo(),
@@ -375,6 +440,14 @@ def gerar_bridge_yaml(alvo: Path, nome: str, servidor: str, prefixo: str, kanban
             trocas[f'    {etapa}: "{configuracao.COLUNAS_DO_METODO[etapa]}"'] = f"    {etapa}: {valor}"
     if porta_observa is not None:
         trocas["  porta_observa: null"] = f"  porta_observa: {porta_observa}"
+    if not autonomia:
+        trocas[LINHA_AUTONOMIA] = "autonomia: false"
+    if not tester:
+        trocas[LINHA_TESTER] = "tester: false"
+    if not revisor:
+        trocas[LINHA_REVISOR] = "revisor: false"
+    if not fila:
+        trocas[LINHA_FILA] = "fila: false"
     for sinal, valor in trocas.items():
         if sinal not in texto:
             raise ErroIniciar(f"templates\\bridge.yaml sem o valor-modelo {sinal}: modelo alterado?")
@@ -382,16 +455,6 @@ def gerar_bridge_yaml(alvo: Path, nome: str, servidor: str, prefixo: str, kanban
     arq = alvo / configuracao.ARQUIVO
     gravar_crlf(arq, texto)
     return arq
-
-
-def _achatar(dados, prefixo: str = "") -> dict[str, object]:
-    planos: dict[str, object] = {}
-    if isinstance(dados, dict):
-        for k, v in dados.items():
-            planos.update(_achatar(v, f"{prefixo}{k}."))
-    else:
-        planos[prefixo[:-1]] = dados
-    return planos
 
 
 def valores_das_variaveis(arquivo: Path) -> dict[str, str]:
@@ -403,7 +466,7 @@ def valores_das_variaveis(arquivo: Path) -> dict[str, str]:
     dados = yaml.safe_load(arquivo.read_text(encoding="utf-8")) or {}
     valores = {
         k: ("—" if v is None else str(v))
-        for k, v in _achatar(dados).items()
+        for k, v in comum.achatar(dados).items()
         if not isinstance(v, list)
     }
     regras = dados.get("regras_do_dominio") or []
@@ -450,14 +513,9 @@ def gerar_notas(alvo: Path) -> dict[str, Path]:
 
 
 def sinais_pendentes(arquivo: Path) -> list[str]:
-    """Campos do bridge.yaml que ainda têm valor-modelo entre <sinais>."""
-    dados = yaml.safe_load(arquivo.read_text(encoding="utf-8")) or {}
-    pendentes = []
-    for k, v in _achatar(dados).items():
-        itens = v if isinstance(v, list) else [v]
-        if any(isinstance(i, str) and i.startswith("<") and i.endswith(">") for i in itens):
-            pendentes.append(k)
-    return pendentes
+    """Campos do bridge.yaml que ainda têm valor-modelo entre <sinais>. Sem aparar: valor com espaço
+    antes do "<" ou depois do ">" não conta (o doctor, que apara, conta; diferença conservada)."""
+    return list(comum.sinais_pendentes(arquivo, aparar=False))
 
 
 # ── CLAUDE.md e .gitignore da raiz do projeto ────────────────────────────────
@@ -617,7 +675,7 @@ MARCAS = (
     "<!-- auto-bridge:projeto:inicio -->",
     "<!-- auto-bridge:projeto:fim -->",
 )
-INSTRUCOES = ("soul.md", "CLAUDE.md")
+INSTRUCOES = comum.INSTRUCOES
 SUBPASTA_REGERAR = "bridge-notes"  # x_backup\iniciar\bridge-notes\ (os da raiz do projeto ficam em x_backup\iniciar\)
 _RX_TITULO_REGRAS = re.compile(r"^##\s+Regras do domínio")
 VARIAVEL_REGRAS = "{{regras_do_dominio}}"
@@ -787,7 +845,8 @@ def main_regerar(raiz: Path = MODELO) -> int:
 def iniciar(destino: Path, nome: str, servidor: str, prefixo: str, kanban: str | None = None,
             config_desktop: Path | None = None, testes: str | None = None,
             regras: list[str] | None = None, sem_quadro: bool = False,
-            porta_observa: str | None = None) -> dict:  # fmt: skip
+            porta_observa: str | None = None, autonomia: str | None = None,
+            tester: str | None = None, revisor: str | None = None, fila: str | None = None) -> dict:  # fmt: skip
     """Prepara o projeto. Devolve o que foi gravado e os avisos. Com o quadro do projeto achado na
     raiz (quadro), ele é usado onde está e nada é criado (kanban: None). Sem ele: com sem_quadro, o
     quadro do Backlog.md não é criado e não há aviso (kanban: None); senão, o iniciar cria o do
@@ -796,6 +855,10 @@ def iniciar(destino: Path, nome: str, servidor: str, prefixo: str, kanban: str |
         raise ErroIniciar("--sem-quadro e --kanban juntos: escolha um. Nada foi gravado.")
     kanban = kanban if kanban not in (None, "") else f"{nome.strip()} · auto-bridge"
     conferir_opcoes(testes, regras)
+    ligada = autonomia_da_opcao(autonomia)
+    tester_ligado = tester_da_opcao(tester)
+    revisor_ligado = revisor_da_opcao(revisor)
+    fila_ligada = fila_da_opcao(fila)
     alvo = conferir(Path(destino), nome, servidor, prefixo, kanban)
     destino = alvo.parent
     porta = escolher_porta(porta_observa, config_desktop, alvo)  # recusa antes de gravar
@@ -813,7 +876,8 @@ def iniciar(destino: Path, nome: str, servidor: str, prefixo: str, kanban: str |
             "recusar. Troque mcp.servidor no bridge.yaml da cópia antes de registrar."
         )
     copiar_modelo(alvo)
-    yaml_gerado = gerar_bridge_yaml(alvo, nome, servidor, prefixo, kanban, testes, regras, existente, porta)
+    yaml_gerado = gerar_bridge_yaml(alvo, nome, servidor, prefixo, kanban, testes, regras, existente, porta, ligada,
+                                    tester_ligado, revisor_ligado, fila_ligada)  # fmt: skip
     configuracao.carregar(yaml_gerado)  # o gerado tem de carregar como a ponte o carrega
     notas = gerar_notas(alvo)
     claude = ligar_claude_md(destino)
@@ -840,6 +904,10 @@ def iniciar(destino: Path, nome: str, servidor: str, prefixo: str, kanban: str |
         "avisos": avisos,
         "pontes": pontes_registradas(config_desktop),
         "porta_observa": porta,
+        "autonomia": ligada,
+        "tester": tester_ligado,
+        "revisor": revisor_ligado,
+        "fila": fila_ligada,
     }
 
 
@@ -911,6 +979,10 @@ def _argumentos(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--regra", action="append")
     p.add_argument("--sem-quadro", action="store_true")
     p.add_argument("--porta-observa")
+    p.add_argument("--autonomia")
+    p.add_argument("--tester")
+    p.add_argument("--revisor")
+    p.add_argument("--fila")
     p.add_argument("--pelo-install", action="store_true")
     p.add_argument("--sem-perguntas", action="store_true")
     return p.parse_args(argv)
@@ -966,7 +1038,8 @@ def main(argv: list[str], perguntar=input, config_desktop: Path | None = None) -
             config_desktop = registrar.config_do_desktop()
         r = iniciar(Path(args.destino), args.nome, args.servidor, args.prefixo, args.kanban,
                     config_desktop=config_desktop, testes=args.testes, regras=args.regra,
-                    sem_quadro=args.sem_quadro, porta_observa=args.porta_observa)  # fmt: skip
+                    sem_quadro=args.sem_quadro, porta_observa=args.porta_observa,
+                    autonomia=args.autonomia, tester=args.tester, revisor=args.revisor, fila=args.fila)  # fmt: skip
     except (ErroIniciar, configuracao.ErroConfiguracao) as e:
         print(f"ERRO  {e}")
         return 1
@@ -981,6 +1054,29 @@ def main(argv: list[str], perguntar=input, config_desktop: Path | None = None) -
     print(f"OK    modelo copiado para {alvo}")
     porta = r["porta_observa"]
     print(f"OK    {r['bridge_yaml']} (projeto.pasta: ..{'' if porta is None else f'; porta_observa: {porta}'})")
+    if r["autonomia"]:
+        print("OK    autonomia do chat ligada (autonomia: true no bridge.yaml): a revisão do chat vale como o Entregue "
+              "e o chat entrega o próximo lote da fila aprovada; para desligar, troque por autonomia: false")  # fmt: skip
+    else:
+        print("OK    autonomia do chat desligada (autonomia: false no bridge.yaml): o chat só confere e conta; para "
+              "ligar, troque por autonomia: true")  # fmt: skip
+    if r["tester"]:
+        print("OK    tester ligado (tester: true no bridge.yaml): um programa roda os testes numa cópia a cada commit e o "
+              "lote só fecha com o último commit passando; para desligar, troque por tester: false")  # fmt: skip
+    else:
+        print("OK    tester desligado (tester: false no bridge.yaml): o desenvolvedor roda os testes, como antes; para "
+              "ligar, troque por tester: true")  # fmt: skip
+    if r["revisor"]:
+        print("OK    revisor ligado (revisor: true no bridge.yaml): no fim do lote, outro Claude só de leitura revisa a "
+              "entrega e grava um parecer, que é apoio; para desligar, troque por revisor: false")  # fmt: skip
+    else:
+        print("OK    revisor desligado (revisor: false no bridge.yaml): sem revisor; para ligar, troque por revisor: true")
+    if r["fila"]:
+        print("OK    fila de bilhetes ligada (fila: true no bridge.yaml): até 3 lotes aprovados rodam um depois do outro "
+              "e param ao primeiro sinal ruim; para desligar, troque por fila: false")  # fmt: skip
+    else:
+        print("OK    fila de bilhetes desligada (fila: false no bridge.yaml): cada lote espera o chat entregar; para "
+              "ligar, troque por fila: true")  # fmt: skip
     for arq in r["notas"].values():
         print(f"OK    {arq}")
     for rotulo, info in (("CLAUDE.md", r["claude_md"]), (".gitignore", r["gitignore"])):

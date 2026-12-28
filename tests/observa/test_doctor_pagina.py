@@ -294,8 +294,13 @@ def test_o_doctor_ps1_de_verdade_da_o_mesmo_resultado_do_terminal(tmp_path):
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(RAIZ / "doctor.ps1")],
                        capture_output=True, timeout=200, check=False)  # fmt: skip
     terminal = observa.ler_saida_do_doctor(r.stdout.decode("utf-8", "replace"))
-    assert d["contagem"] == terminal["contagem"], (d["contagem"], terminal["contagem"])
-    assert [(x["nivel"], x["texto"].split(" (")[0]) for x in d["linhas"]] == [(x["nivel"], x["texto"].split(" (")[0]) for x in terminal["linhas"]]
+    pela_pagina = [(x["nivel"], x["texto"].split(" (")[0]) for x in d["linhas"]]
+    no_terminal = [(x["nivel"], x["texto"].split(" (")[0]) for x in terminal["linhas"]]
+    so_na_pagina = [x for x in d["linhas"] if (x["nivel"], x["texto"].split(" (")[0]) not in no_terminal]
+    so_no_terminal = [x for x in terminal["linhas"] if (x["nivel"], x["texto"].split(" (")[0]) not in pela_pagina]
+    mudou = {"só pela página": so_na_pagina, "só no terminal": so_no_terminal}  # a falha diz quais linhas mudaram
+    assert d["contagem"] == terminal["contagem"], (d["contagem"], terminal["contagem"], mudou)
+    assert pela_pagina == no_terminal, mudou
     # a ponte que responde pelo stdio também aparece no botão "Conferir instalação"
     assert any(x["nivel"] == "ok" and x["texto"].startswith("a ponte responde pelo stdio: 7 ferramentas") for x in d["linhas"]), d["linhas"]
 

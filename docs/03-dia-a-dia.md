@@ -15,10 +15,13 @@ valores do seu projeto). Os nomes de tool usam `<prefixo>` no lugar do prefixo d
 
 ## Passo 1 · Do pedido ao placar
 
-- **Quem faz:** o pedido e os três "sim" são **só pessoa**; o resto é do chat e do Claude Code. **Onde:** chat do
+- **Quem faz:** o pedido e os três "sim" são **só pessoa** (com a autonomia ligada, o seu sim à fila de lotes vale
+  para o bilhete de cada lote dela, e o da entrega pode ficar com a revisão do chat); o resto é do chat, do Claude Code
+  (o desenvolvedor) e, com o tester ligado, de um programa que roda os testes (o tester). **Onde:** chat do
   Project.
 
-O ciclo tem 7 fases e **3 portões**; nos portões, só o dono decide (`knowledge-bridge\ciclo\ciclo.md`):
+O ciclo tem 7 fases e **3 portões**; nos portões, só o dono decide; com a autonomia ligada, o sim dele à fila vale para os bilhetes dela (Portão 2) e a
+revisão do chat pode valer como o sim no Portão 3 (`knowledge-bridge\ciclo\ciclo.md`):
 
 | Momento | Quem | O que acontece |
 |---|---|---|
@@ -26,24 +29,24 @@ O ciclo tem 7 fases e **3 portões**; nos portões, só o dono decide (`knowledg
 | Especificar | Chat | O chat escreve o DET (ou a ficha curta, num ajuste de 1 lote): requisitos, opções e recomendação. |
 | **Portão 1** | Dono | Você aprova o DET. Sem o sim, nenhum bilhete é escrito. |
 | Desenhar o lote | Chat | O chat grava o bilhete no fim de `auto-bridge\bridge-notes\ponte.md` e mostra no bloco 🟪. |
-| **Portão 2** | Dono | Você aprova o bilhete. Sem o sim, nada é entregue pela ponte. |
+| **Portão 2** | Dono | Você aprova o bilhete. Sem o sim, nada é entregue pela ponte. Com a autonomia ligada, o seu sim à fila escrita no plano vale para o bilhete de cada lote dela, dentro do assunto que a fila descreve; o que sair desse assunto espera o seu sim ao bilhete. |
 | Executar | Claude Code | O chat entrega pela `<prefixo>entregar`; o Claude Code faz os itens, com commit e push por item, e marca cada um no `andamento.md`. Na mesma resposta da entrega, o chat agenda uma volta à conversa e diz a hora. |
 | Bilhete de volta | Claude Code | Gravado no fim do `ponte.md`, no último commit do lote; ao terminar a execução, a ponte grava o placar. O chat volta sozinho, sem você perguntar. |
-| Revisar | Chat | O chat lê o bilhete de volta (`<prefixo>bilhete`), o placar (`<prefixo>placar`) e o repositório, e mostra a revisão. |
-| **Portão 3** | Dono | Você aprova a entrega revisada. Sem o sim, o lote fica em teste. Com o sim, o trabalho do card entra no branch principal no lote seguinte (abaixo). |
+| Revisar | Chat | O chat lê o bilhete de volta (`<prefixo>bilhete`), o placar (`<prefixo>placar`) e o repositório, mostra a revisão e grava o resultado em `auto-bridge\bridge-notes\revisoes\` (quantas correções obrigatórias e quantas sugestões), que o observa mostra. Gravar não aprova nada. |
+| **Portão 3** | Dono, ou a revisão do chat com a autonomia ligada | Você aprova a entrega revisada; com a autonomia ligada (abaixo), a revisão do chat que passa nos cinco critérios vale como o seu sim. Sem o sim, o lote fica em teste. Com o sim, o trabalho do card entra no branch principal no lote seguinte (abaixo). No observa, o Portão 3 fica âmbar quando a revisão gravada não achou correção obrigatória (a vez é sua) e verde quando o card está em "Entregue". |
 
 **O card no quadro.** Todo pedido vira um card do quadro do Backlog.md, e o caminho é sempre card → especificação →
 bilhete → entrega. O bilhete cita o seu card na linha `Card: TASK-N`. O card anda pelas colunas assim: **A fazer**
 (card novo) → **Especificar** (o chat, ao começar o DET ou a ficha curta) → **Em execução** (o Claude Code, no
 primeiro commit do lote) → **Em teste** (o Claude Code, no último commit; aqui entram a revisão do chat e o seu teste)
-→ **Entregue** (o chat, só com o seu sim). O chat abre cada resposta dizendo a etapa (ex.: `Etapa: Especificar ·
+→ **Entregue** (o chat, só com o seu sim, ou com a revisão dele, com a autonomia ligada). O chat abre cada resposta dizendo a etapa (ex.: `Etapa: Especificar ·
 TASK-7`). Num quadro que já tinha as suas colunas, os nomes estão em `kanban.etapas` do `bridge.yaml`. Bilhete sem a
 linha `Card` ou com um card que não existe no quadro: as checagens avisam, sem impedir a entrega.
 
 **O branch do card.** Um branch é uma cópia de trabalho do projeto dentro do git: o que se grava nele não muda o
 branch principal (o `main`, na maioria dos projetos) até alguém juntar os dois. Cada card é feito no seu branch, que o
 bilhete diz na linha `Branch: task-N-tema (sai de main)`. Enquanto o card não é aprovado, o branch principal fica
-como estava. Com o seu sim em "Entregue", o Claude Code junta o branch do card ao principal no item 1 do lote seguinte
+como estava. Com o card em "Entregue" (o seu sim, ou a revisão do chat com a autonomia ligada), o Claude Code junta o branch do card ao principal no item 1 do lote seguinte
 (sem lote à vista, o chat manda um bilhete curto só para isso), rodando os testes de novo antes de gravar. Se der
 conflito ou um teste falhar, ele desfaz a junção, para e avisa (guia 05). Um card aberto por vez: o próximo só começa
 depois de o anterior ser juntado ou recusado. Card recusado: o código fica no branch dele, e só os registros do método
@@ -53,9 +56,65 @@ voltam ao principal. A regra inteira está em `knowledge-bridge\regras\trabalho.
 uma volta a esta conversa para daqui a 10 minutos e diz a hora. Na volta, ele consulta o andamento: se o lote ainda
 roda, diz em uma linha onde está e agenda outra volta; se terminou, lê o bilhete de volta, confere e responde sem
 você perguntar; se parou ou espera você, explica e diz o que você decide. Se ele disser que não consegue agendar,
-escreva `terminou` no chat quando o observa mostrar o fim. A volta só confere e conta: nela, o chat não entrega outro
-lote, não junta branch e não publica, mesmo que você já tenha dito sim; o que depende de você fica preparado, à espera
-da sua resposta. A volta não aprova nada: os portões continuam seus.
+escreva `terminou` no chat quando o observa mostrar o fim. Com a autonomia desligada, a volta só confere e conta:
+nela, o chat não entrega outro lote, não junta branch e não publica, mesmo que você já tenha dito sim; o que depende
+de você fica preparado, à espera da sua resposta. A volta não aprova nada: os portões continuam seus.
+
+**A autonomia do chat.** O campo `autonomia` do `bridge.yaml` da cópia decide o que a volta pode fazer. Com `true` (o
+valor de uma instalação nova), a revisão do chat vale como o seu "Entregue" quando os cinco critérios passam: itens
+DONE sem ressalva; testes sem falha nem erro; mudança lida, cópia rodada e nenhuma correção obrigatória; nada além
+do bilhete, e tudo desfeito pelo git; o próximo lote na fila que você aprovou, escrita no plano. Aí o chat grava a
+revisão, leva o card a "Entregue" e entrega o próximo lote da fila, com a junção no item 1, e conta o que aprovou,
+por quê e o que vale você olhar. Falhando um critério, ou sem fila escrita, ele para e conta. Com `false`, a volta
+só confere e conta, como acima. Com os dois valores, ficam com você: a fila, o envio ao GitHub público, o desenho de
+tela, nomes novos, o escopo, lote parado ou com erro e o reinício de programa; e o chat nunca aprova pedido de
+permissão nem contorna passo barrado. A regra inteira está em `knowledge-bridge\regras\trabalho.md`, seção 9.
+
+**Ligar e desligar a autonomia** (pessoa ou chat, sem lote rodando). Abra `auto-bridge\bridge.yaml` e troque a linha
+`autonomia: true` por `autonomia: false` para desligar (para ligar, o contrário). Sem a linha, como numa cópia
+instalada antes dela, vale desligada; um valor que não é `true` nem `false` também vale desligada, e o doctor e a
+ponte avisam o campo, o valor e o motivo. A mudança vale na consulta seguinte da ponte, sem reiniciar o Claude
+Desktop e sem colar de novo as instruções do Project: a ponte devolve o valor em vigor a cada resposta, e o chat
+segue esse valor. O `doctor.ps1` mostra numa linha se ela está ligada ou desligada. Se preferir, peça ao chat: ele
+troca a linha, com backup, e o commit vai com o lote seguinte.
+
+**O tester.** No lote trabalham três papéis: o **desenvolvedor** (o Claude Code, que programa), o **tester** (um
+**programa**, que não gasta modelo: a cada commit com código, roda os testes numa cópia do projeto, fora da pasta dele,
+enquanto o desenvolvedor segue) e o **revisor** (outro Claude, numa sessão nova e só de leitura, que revisa a entrega
+no fim do lote). Com o tester ligado
+(`tester: true` no `bridge.yaml`, o padrão de uma instalação nova), o desenvolvedor roda só os testes do que tocou;
+teste que falha vira recado a ele, que corrige antes do item seguinte; e **o lote só fecha com o último commit de
+código passando**: com falha, ou sem veredicto, ele fica esperando a sua resposta, com o motivo. O que o tester não
+testou nunca aparece como "passou": a faixa do tester, no painel do desenvolvedor da aba Ao vivo, diz quando nada foi
+testado. Se o tester não rodar (projeto sem comando de testes, preparo que falhou), o desenvolvedor testa como antes
+e diz isso no bilhete de volta. A regra inteira: `knowledge-bridge\regras\trabalho.md`, seção 10.1.
+
+**Ligar e desligar o tester** (pessoa ou chat, sem lote rodando). Troque `tester: true` por `tester: false` no
+`auto-bridge\bridge.yaml` (para ligar, o contrário); vale no lote seguinte. Os comandos ficam em `execucao`:
+`partes_testes` (um comando por parte; vazia, o `comando_testes`), `partes_juntas` (quantas ao mesmo tempo) e
+`preparo_testes` (o comando que prepara a cópia, como instalar as dependências). O `doctor.ps1` mostra numa linha o
+valor em vigor, os comandos e as partes juntas, e avisa se sobrou uma cópia de outra execução.
+
+**O revisor.** Com `revisor: true` no `bridge.yaml` (o padrão de uma instalação nova), quando o lote termina, depois
+do veredicto do tester, outro Claude lê o bilhete, a mudança do lote e o resultado dos testes, numa sessão nova, sem a
+conversa do desenvolvedor e **sem poder gravar nada**, e grava um **parecer**: item a item, o que foi cumprido, as
+correções obrigatórias, as sugestões e o que não deu para verificar. Enquanto ele lê, o lote aparece rodando, e o
+bloco Revisor da aba Ao vivo mostra o que ele faz. **O parecer é apoio:** não muda o lote nem aprova nada, e a revisão
+do chat continua sendo a que vale. Se ele não terminar (erro, Parar, tempo máximo de 20 minutos), o bloco diz "Não
+revisou", que nunca quer dizer que está certo. O custo dele aparece à parte do custo do lote, no placar. Para
+desligar, troque `revisor: true` por `revisor: false` (vale no lote seguinte); o `doctor.ps1` mostra o valor em vigor.
+
+**A fila de bilhetes.** Com `fila: true` no `bridge.yaml` (o padrão de uma instalação nova), você pode aprovar até 3
+lotes do mesmo card de uma vez: o chat entrega o primeiro e guarda os outros em `bridge-notes\fila\` (no máximo 2). No
+fim de cada lote, a ponte confere tudo (itens prontos sem ressalva, checagens sem achado, o tester com "passou", o
+revisor com "sem correção", nenhum Parar) e só então começa o próximo, sem esperar o chat. Ao primeiro sinal ruim, a
+fila **para sozinha**, e o cartão do lote na aba Ao vivo mostra "A fila parou: <motivo>", com quantos bilhetes esperam;
+em curso, mostra "Fila: lote 2 de 3 · próximo: …"; com bilhetes guardados antes de o primeiro lote começar, mostra
+"N bilhete(s) esperando; a fila começa quando o primeiro lote for entregue". O Parar também para a fila, inclusive
+entre um lote e o outro. **Nada chega à `main` pela fila:** quando
+ela termina ou para, o chat revisa todos os lotes dela, do primeiro ao último, e só então o seu sim (ou a autonomia)
+leva o card a "Entregue". Se algo cair no meio, nada recomeça sozinho: o chat conta onde ficou e você decide. Para
+desligar, troque `fila: true` por `fila: false`; o `doctor.ps1` mostra o valor e quantos bilhetes esperam.
 
 Mensagens prontas para colar no chat, nesta ordem (uma por momento):
 
@@ -117,14 +176,22 @@ execução. O placar fica fora do commit do lote: entra no item 1 do lote seguin
 - **Quem faz:** pessoa ou Claude Code. **Onde:** qualquer PowerShell (o `start.ps1` devolve o terminal; o observa
   fica no ar sozinho, sem janela, mesmo com o terminal fechado) e o navegador.
 
-O observa é uma página local com seis abas: **Ao vivo** (o lote rodando agora: itens, relógio com a
-faixa medida e, por agente, o que está fazendo, a última fala e o passo a passo), **Ciclo** (em que fase está o lote e
-os 3 portões), **Trilha** (as execuções, as durações medidas e a projeção), **Placar** (o placar de cada lote, com o custo de cada item e o do fechamento), **Backlog** (o quadro do
+O observa é uma página local com sete abas: **Ao vivo** (o lote rodando agora: o bloco **Onde estamos**, itens,
+relógio com a faixa medida e, por agente, o que está fazendo, a última fala e o passo a passo), **Ciclo** (em que fase está o lote e
+os 3 portões), **Terminal** (a conversa corrida do Claude Code, abaixo), **Trilha** (as execuções, as durações medidas e a projeção), **Placar** (o placar de cada lote, com o custo de cada item e o do fechamento), **Backlog** (o quadro do
 projeto, só leitura) e **Configurações** (o aviso de custo por lote, o único valor que a página grava). Na
 entrega de um bilhete, a ponte já roda o `start.ps1` sozinha e abre a aba Ao vivo; se a página já está aberta, não
 abre outra: a aba se destaca (título com o item em curso; no ícone, um olho que pisca e olha para os lados, na cor
 do estado; e, se você permitir no botão **Avisar neste navegador**, uma notificação quando o lote espera você, para
 ou termina).
+
+**A aba Terminal** mostra o lote como uma conversa corrida, num fundo escuro: o pedido que abriu a sessão, cada fala
+inteira do Claude Code e cada ação (comando, leitura, edição, busca, commit), com o resumo do resultado logo embaixo.
+Os botões **Desenvolvedor** e **Revisor** trocam de agente. **Seguir o fim** vem ligado e leva a lista junto com as
+linhas novas; rolar para cima desliga, para ler com calma, e chegar de novo ao fim liga outra vez. O rodapé diz há quanto
+tempo o lote roda e qual é. **O que não mostra:** o conteúdo dos arquivos (de uma leitura, só o nome; de uma edição, o
+nome e as linhas mudadas) e a saída inteira dos comandos (só o resumo). **Só leitura:** não há onde digitar, e nada do
+que se faz na aba chega ao Claude Code. Um lote de antes desta aba aparece com as falas cortadas, como foram gravadas.
 
 **De onde vem `$projeto`:** é a pasta do projeto, definida no bloco do guia 02, passo 1. Num terminal novo, cole
 aquele bloco antes; ou troque `(Join-Path $projeto 'auto-bridge')` pelo caminho da cópia (ex.:
@@ -197,6 +264,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 restart --rede
 ```text
 Sim. Entregue o bilhete pela ponte com janela=true e me diga o id da execução.
 ```
+- **Onde estamos:** logo abaixo do painel do custo, a aba Ao vivo mostra as 7 etapas do ciclo e os 3 portões, com a
+  etapa de agora em destaque e uma linha com **Agora**, **Com quem está** e **Depois** (por exemplo: "o Claude Code
+  executa o item 3 de 5, há 6 min" · "Claude Code" · "bilhete de volta"). Atualiza a cada 2 s, como o resto da aba, e
+  segue a mesma regra da aba Ciclo. Enquanto o lote roda, a etapa Executar pulsa; se a execução para no meio, ela fica
+  vermelha. Com o bilhete de volta e o card em "Entregue" (o chat move com o seu sim, ou com a revisão dele, com a autonomia ligada), o Portão 3 fica verde e a etapa
+  de agora passa a ser Fechar a onda. Na etapa Revisar, o resultado gravado pelo chat separa três momentos: **em
+  revisão** (azul, o chat ainda revisa), **revisado** (âmbar, sem correção obrigatória: falta o seu aprovado, e o
+  Portão 3 fica âmbar) e **com correção** (vermelho: o chat propõe um lote de correção, com o seu sim). Passe o mouse
+  numa etapa ou num portão para ver de onde veio a cor. Na aba Placar, o cartão O1 mostra a versão do plano do lote (a
+  da linha `DET` do bilhete) e o O5, o resultado da revisão.
 - **Acompanhar o custo:** no alto da aba Ao vivo, preso ao rolar, fica o painel do lote: o **custo até agora**
   (equivalente, em dólares), o tempo rodando, quantas **respostas do modelo** já vieram e a hora da última. O custo
   sobe a cada resposta do modelo, subagentes incluídos; a linha do trilho é o **aviso** do `bridge.yaml`. A borda do
@@ -261,7 +338,7 @@ Sim. Entregue o bilhete pela ponte com janela=true e me diga o id da execução.
   auto-bridge, sem janela, e mostra o mesmo resultado do terminal. Só lê: não corrige nada e não gasta modelo.
   - **O que aparece:** o resumo "N certos · N atenção · N problema", com a hora; primeiro os problemas e as atenções,
     cada um com **O que fazer** e o botão **Copiar** quando a ação é um comando; os certos ficam embaixo, recolhidos.
-  - **Quando roda:** só ao clicar (abrir a aba não roda nada), uma conferência por vez, com limite de 90 s. Durante,
+  - **Quando roda:** só ao clicar (abrir a aba não roda nada), uma conferência por vez, com limite de 150 s. Durante,
     o botão fica parado e diz "Conferindo…". Sem resposta no limite, a aba mostra o erro e diz como rodar no terminal.
   - **De outro aparelho:** o botão não aparece, com o motivo; a conferência só roda no computador do observa.
 - **O próximo é** o passo 4.

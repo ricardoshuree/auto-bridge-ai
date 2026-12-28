@@ -23,7 +23,7 @@ regras completas ficam em `{{auto_bridge.pasta}}\knowledge-bridge\` (princípios
   **"{{kanban.etapas.execucao}}"** no primeiro commit do lote e para **"{{kanban.etapas.teste}}"** no último, pelo
   comando do Backlog.md (`backlog task edit <n> -s "<coluna>"`, na pasta de cima do quadro: `{{auto_bridge.pasta}}\bridge-notes`
   para o quadro do auto-bridge, a raiz do projeto para o quadro do projeto). "Especificar" e "Entregue" são do chat;
-  "Entregue", só com o sim do dono. Nome de coluna "—": a etapa não tem coluna no quadro (`kanban.etapas` do
+  o "Entregue" é do dono, ou da revisão do chat com a autonomia ligada (`autonomia: true` no `bridge.yaml`). Nome de coluna "—": a etapa não tem coluna no quadro (`kanban.etapas` do
   `bridge.yaml`); diga no bilhete de volta e siga.
 
 ## 2. Andamento, commit e push por item
@@ -34,15 +34,23 @@ regras completas ficam em `{{auto_bridge.pasta}}\knowledge-bridge\` (princípios
   **commit e push** com a mensagem `<Fase F ou Onda N> · Lote L · item k/M: <resumo>`.
 - Se a sessão cair, a próxima continua do `git status` e do primeiro item sem `[x]`.
 - **Um branch por card:** a linha `Branch: task-N-tema (sai de <branch>)` do bilhete diz onde gravar o lote (um
-  branch é uma cópia de trabalho do projeto dentro do git). Depois do sim do dono em "Entregue", você junta o branch ao
+  branch é uma cópia de trabalho do projeto dentro do git). Depois do "Entregue" (do dono, ou da revisão do chat com a autonomia ligada), você junta o branch ao
   de partida no item 1 do lote seguinte, com os testes de novo; conflito ou teste falhando: desfazer, parar e avisar.
   A regra inteira: `{{auto_bridge.pasta}}\knowledge-bridge\regras\trabalho.md` §3.1.
 
 ## 3. Testes
 
 - Testes sempre em **primeiro plano**, com o timeout do bloco do projeto. Nada em segundo plano dentro de um lote.
-- Se a suíte passar do limite, dividir por pasta.
+- Se a suíte passar do limite, dividir como manda `{{auto_bridge.pasta}}\knowledge-bridge\regras\trabalho.md` §10:
+  uma pasta por comando (um arquivo, ou partes pelo nome dos testes, quando a pasta não cabe), cada parte em primeiro
+  plano, com o tempo anotado. O turno nunca termina com um comando em segundo plano.
 - Teste que falha antes e passa depois, quando o item muda comportamento.
+- **Com o tester ligado** (`tester: true` no `bridge.yaml`): um programa, o tester, roda os testes numa cópia do
+  projeto a cada commit, sem gastar modelo, e você (o desenvolvedor) segue. Rode só os testes do que tocou no item,
+  nunca a suíte inteira. Recado da ponte de teste falhando: corrija antes de começar outro item. No fim, antes do
+  bilhete de volta, rode o `--esperar` que a ponte manda no começo do lote e só feche com o veredicto "passou". Se a
+  ponte avisar que o tester não rodou, teste como acima e diga isso no bilhete de volta. Com `tester: false`, ou sem
+  o campo, como acima. A regra inteira: `{{auto_bridge.pasta}}\knowledge-bridge\regras\trabalho.md` §10.1.
 
 ## 4. Gravação de arquivos
 

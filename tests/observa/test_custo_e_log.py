@@ -77,6 +77,11 @@ def test_sem_origem_gravada_o_custo_proprio_e_o_custo(tmp_path):
         ({"custo": None, "origem": "a"}, {"a": {"custo": 1.0}}, None, "sem custo gravado"),
         ({"custo": 5.0, "origem": "a"}, {"a": {"custo": 5.0}}, 0.0, None),
         ({"custo": 5.0}, {}, 5.0, None),
+        # execução vazia (custo 0 no SDK): o número do contador, nunca 0 − o da origem
+        ({"custo": 0, "vazia": True, "custo_contador": 0.02, "origem": "a"}, {"a": {"custo": 0.34}}, 0.02, None),
+        ({"custo": 0, "vazia": True, "custo_contador": None, "origem": "a"}, {"a": {"custo": 0.34}}, None, "sem o número do contador"),
+        # a seguinte desconta o 0 do SDK da vazia, não o número do contador dela
+        ({"custo": 0.17, "origem": "v"}, {"v": {"custo": 0, "vazia": True, "custo_contador": 0.02}}, 0.17, None),
     ],
 )
 def test_custo_proprio_casos(x, por_id, valor, trecho):
@@ -160,3 +165,49 @@ def test_log_de_toda_gravacao_e_recusa(srv_com_log):
     assert "freio" not in vistos
     assert re.search(r"gravação recusada: 409 ", vistos) and re.search(r"gravação recusada: 403 Origin", vistos)
     assert '"POST /api/configuracoes HTTP/1.1" 200' in vistos
+
+
+def _placar_de(notas: Path, id_: str, estado: str, custo, turnos, contador, origem=None) -> None:
+    dados = {"execucao": {"id": id_, "etapa": "Fase 10", "lote": "13", "inicio": "2026-12-25T16:00:00-03:00",
+                          "fim": "2026-12-25T16:10:00-03:00", "estado": estado, "origem": origem},
+             "lote": {"custo_usd_equivalente": custo, "turnos": turnos},
+             "contador": {"custo_usd": contador}, "itens": [], "testes": [], "fonte": {}}  # fmt: skip
+    (notas / "placares" / f"{id_}.json").write_text(json.dumps(dados), encoding="utf-8")
+
+
+def test_lote_com_execucao_vazia_volta_a_lista_e_soma_os_contadores(tmp_path):
+    """Os números do lote 13 da Fase 10 da oficina: quatro execuções, a segunda voltou vazia (antes da marca
+    vazia no estado.json: zero turnos e custo 0 no SDK). A soma dos custos próprios é a dos contadores."""
+    notas = _notas(tmp_path, {})
+    for arq in (notas / "placares").iterdir():
+        arq.unlink()
+    _placar_de(notas, "20261225-160925-f5d6b8", "esperando resposta", 0.3374772, 13, 0.337477)
+    _placar_de(notas, "20261225-162244-f15efe", "esperando resposta", 0, 0, 0.019999, "20261225-160925-f5d6b8")
+    _placar_de(notas, "20261225-163235-fd9d3e", "erro", 0.1739982, 16, 0.173998, "20261225-162244-f15efe")
+    _placar_de(notas, "20261225-184608-24f671", "terminado", 0.8101418, 10, 0.636144, "20261225-163235-fd9d3e")
+    antes = {a.name: a.read_bytes() for a in (notas / "placares").iterdir()}
+    execs = observa.execucoes(observa.Observa(notas, b"").fontes)
+    assert [x["vazia"] for x in execs] == [False, True, False, False]
+    assert [round(x["custo_proprio"], 6) for x in execs] == [0.337477, 0.019999, 0.173998, 0.636144]
+    assert all(x["custo_proprio_motivo"] is None for x in execs)
+    lotes = observa.custos_dos_lotes(execs)
+    assert [(x["nome"], x["custo"], x["execucoes"]) for x in lotes] == [("10.13", 1.17, 4)]
+    soma_contadores = round(0.337477 + 0.019999 + 0.173998 + 0.636144, 6)
+    assert round(sum(x["custo_proprio"] for x in execs), 6) == soma_contadores == 1.167618
+    assert {a.name: a.read_bytes() for a in (notas / "placares").iterdir()} == antes  # nada regravado
+
+
+@pytest.mark.parametrize(
+    ("x", "marcada", "vazia"),
+    [
+        ({"turnos": 0, "custo": 0, "estado": "esperando resposta"}, False, True),
+        ({"turnos": 0, "custo": 0.0, "estado": "esperando resposta"}, False, True),
+        ({"turnos": 0, "custo": 0, "estado": "erro"}, False, False),  # erro não é vazia
+        ({"turnos": 3, "custo": 0, "estado": "esperando resposta"}, False, False),
+        ({"turnos": None, "custo": None, "estado": "rodando"}, False, False),
+        ({"turnos": False, "custo": False, "estado": "esperando resposta"}, False, False),
+        ({"turnos": 5, "custo": 1.0, "estado": "esperando resposta"}, True, True),  # a marca do estado.json vale
+    ],
+)
+def test_e_vazia(x, marcada, vazia):
+    assert bool(observa.e_vazia(x, marcada)) is vazia

@@ -89,7 +89,11 @@ def pagina(tmp_path):
                 break
             time.sleep(0.1)
         assert ws, "a aba do observa não apareceu no Edge"
-        yield {"srv": srv, "arq": arq, "ws": ws, "notas": notas, "ob": ob}
+        p = {"srv": srv, "arq": arq, "ws": ws, "notas": notas, "ob": ob}
+        # o endereço aparece na lista antes de a página carregar: até lá, a aba é o documento vazio inicial (onde o
+        # localStorage é negado); espera a página do observa carregar, como no test_onde_pagina
+        esperar(p, 'location.protocol==="http:"&&document.readyState==="complete"', 20000)
+        yield p
     finally:
         edge.kill()
         try:
@@ -100,20 +104,38 @@ def pagina(tmp_path):
         srv.server_close()
 
 
-def js(p: dict, expressao: str):
+def _avaliar_cru(p: dict, expressao: str) -> tuple[dict, str]:
+    """Uma avaliação na aba: a resposta do navegador lida (pode vir sem o campo "result") e o texto cru dela."""
     r = subprocess.run([NODE, str(CDP), p["ws"]], input=expressao, capture_output=True, text=True,
                        encoding="utf-8", timeout=40, check=False)  # fmt: skip
     assert r.returncode == 0, r.stderr
-    saida = json.loads(r.stdout)
+    return json.loads(r.stdout), r.stdout
+
+
+def js(p: dict, expressao: str):
+    saida, cru = _avaliar_cru(p, expressao)
     assert "exceptionDetails" not in saida, saida
+    assert "result" in saida, f"o navegador respondeu sem o campo result: {cru}"
     return saida["result"].get("value")
 
 
 def esperar(p: dict, condicao: str, prazo_ms: int = 10000):
-    """Espera a condição (JS) ficar verdadeira na página e devolve o valor dela."""
-    return js(p, f"""new Promise((ok,no)=>{{const t0=Date.now();const f=()=>{{let r;try{{r=({condicao})}}catch(e){{}}
-        if(r)return ok(r);if(Date.now()-t0>{prazo_ms})return no(new Error("prazo: {condicao.replace('"', "'")}"));
+    """Espera a condição (JS) ficar verdadeira na página e devolve o valor dela.
+
+    Resposta do navegador sem o campo "result" (a página no meio de uma troca, a máquina carregada) conta como
+    "ainda não", dentro do mesmo prazo; no fim do prazo, a falha mostra a última resposta crua. Nada se repete além do prazo.
+    """
+    fim = time.monotonic() + prazo_ms / 1000
+    while True:
+        resta = max(int((fim - time.monotonic()) * 1000), 0)
+        saida, cru = _avaliar_cru(p, f"""new Promise((ok,no)=>{{const t0=Date.now();const f=()=>{{let r;try{{r=({condicao})}}catch(e){{}}
+        if(r)return ok(r);if(Date.now()-t0>{resta})return no(new Error("prazo: {condicao.replace('"', "'")}"));
         setTimeout(f,100)}};f()}})""")
+        if "result" in saida:
+            assert "exceptionDetails" not in saida, f"prazo de {prazo_ms} ms: {condicao}; resposta do navegador: {cru}"
+            return saida["result"].get("value")
+        assert time.monotonic() < fim, f"prazo de {prazo_ms} ms: {condicao}; última resposta do navegador, sem o campo result: {cru}"
+        time.sleep(0.2)
 
 
 DIGITA = """((id,v)=>{const e=document.getElementById(id);e.value=v;e.dispatchEvent(new Event("input",{bubbles:true}));return true})"""
