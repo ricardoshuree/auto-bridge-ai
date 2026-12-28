@@ -111,6 +111,15 @@ tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
 .cru{margin:0 0 10px 72px;font:12px/1.55 Consolas,monospace;color:var(--mut);overflow-wrap:anywhere}.cru .falha{color:var(--laranja)}
 #aba-ao-vivo .subfim>summary{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;cursor:pointer;list-style:none}#aba-ao-vivo .subfim[open]>summary{margin-bottom:12px}
 #tip{position:fixed;pointer-events:none;background:var(--tx);color:var(--card);font-size:12px;padding:6px 9px;border-radius:6px;max-width:340px;overflow-wrap:anywhere;z-index:9}
+/* o bilhete do passo 2 (abas Ao vivo e Ciclo; desenho: docs\planejamento\bilhete_rascunho.html): o resumo e a janela ficam fora dos blocos redesenhados */
+[data-bil]{cursor:pointer}[data-bil]:hover,[data-bil]:focus-visible{outline:2px solid var(--run);outline-offset:1px}
+#bres{position:fixed;z-index:25;width:330px;max-width:calc(100vw - 24px);max-height:calc(100vh - 16px);overflow:auto;background:var(--card);color:var(--tx);border:1px solid var(--mut);border-radius:10px;padding:12px 14px;box-shadow:0 8px 28px #0004;font-size:13px;overflow-wrap:anywhere}
+#bres[hidden]{display:none}#bres>b{font-size:15px}#bres ol{margin:8px 0;padding-left:20px}#bres li{margin:3px 0}#bres .sub{font-size:12px}#bres .rz{border-top:1px solid var(--ln);margin-top:6px;padding-top:6px}
+#bil{width:min(860px,calc(100vw - 24px));height:min(84vh,820px);padding:0;border:1px solid var(--mut);border-radius:12px;background:var(--card);color:var(--tx)}
+#bil[open]{display:flex;flex-direction:column}#bil::backdrop{background:#0008}
+#bil .cab{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--ln)}#bil .cab b{font-size:16px}
+#bil button{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--ln);border-radius:6px;padding:6px 14px;cursor:pointer}#bil button:focus-visible,#bil pre:focus-visible{outline:2px solid var(--run);outline-offset:2px}
+#bil pre{margin:0;padding:16px;overflow:auto;flex:1;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 "Segoe UI",system-ui,sans-serif}
 /* o bloco "Onde estamos" (desenho aprovado: docs\planejamento\onde_estamos_rascunho.html); em tela estreita rola de lado dentro do bloco */
 .of{display:flex;align-items:stretch;overflow-x:auto;padding:11px 2px 4px}
 .ob{flex:1 1 0;min-width:112px;position:relative;background:var(--bg);border:1px solid var(--ln);border-radius:10px;padding:10px;font-size:12px}
@@ -199,7 +208,7 @@ tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
 <div id="painel"><section class="card pn" id="pn" hidden><div id="pn-al" role="alert"></div><div class="plin"><div id="pn-v"></div><div id="pn-t"></div><div id="pn-bt"></div></div><div id="pn-x" aria-live="polite"></div></section></div>
 <div id="onde"></div>
 <div id="vivo"></div>
-<div class="nota">Fontes: estado.json, eventos.jsonl e custo.json da execução mais recente, andamento.md e as execuções terminadas (faixa medida), pela rota /api/ao-vivo, pedida a cada 2 s. O bloco "Onde estamos" segue a mesma regra da aba Ciclo (bilhetes do ponte.md, placares, estado.json, os cards da linha Card do bilhete no quadro do Backlog.md e o resultado da revisão do chat em bridge-notes\revisoes\); os itens vêm do andamento.md e os tempos, do estado.json e dos commits da execução; o ponte.md só é relido quando muda. "Pensando" é o tempo entre um resultado e a ação seguinte do mesmo agente. O custo corre durante o lote: cada resposta do modelo traz o seu custo, somado neste computador (nada sai dele); no fim, a soma é conferida com o custo final do Agent SDK. O botão Parar só aparece no computador onde o observa roda. Nenhum número aqui é estimado.</div>
+<div class="nota">Fontes: estado.json, eventos.jsonl e custo.json da execução mais recente, andamento.md e as execuções terminadas (faixa medida), pela rota /api/ao-vivo, pedida a cada 2 s. O bloco "Onde estamos" segue a mesma regra da aba Ciclo (bilhetes do ponte.md, placares, estado.json, os cards da linha Card do bilhete no quadro do Backlog.md e o resultado da revisão do chat em bridge-notes\revisoes\); os itens vêm do andamento.md e os tempos, do estado.json e dos commits da execução; o ponte.md só é relido quando muda. No passo 2, o resumo do bilhete do chat vem nessa mesma rota; o bilhete inteiro, só pela rota /api/bilhete, só de leitura, pedida no clique. "Pensando" é o tempo entre um resultado e a ação seguinte do mesmo agente. O custo corre durante o lote: cada resposta do modelo traz o seu custo, somado neste computador (nada sai dele); no fim, a soma é conferida com o custo final do Agent SDK. O botão Parar só aparece no computador onde o observa roda. Nenhum número aqui é estimado.</div>
 </section>
 <section class="aba" id="aba-ciclo" hidden>
 <div class="aviso" id="caviso" hidden></div>
@@ -213,7 +222,7 @@ tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
  <table><thead><tr><th>Lote</th><th class="n">DONE</th><th class="n">Com ressalva</th><th class="n">Precisa contexto</th><th class="n">Bloqueado</th></tr></thead><tbody id="tab-status"></tbody></table>
  <div class="fonte">todo lote com bilhete de volta, na ordem do ponte.md · "—": o bilhete de volta não tem a seção STATUS POR ITEM (passe o mouse para ver o motivo)</div></div>
 </div>
-<div class="nota">Diagrama: as 7 fases e os 3 portões de knowledge-bridge\ciclo\ciclo.md. Cores: as aprovadas no Placar; passe o mouse sobre a fase ou o portão para ver a razão. O Portão 3 fica cinza até a revisão do chat sem correção obrigatória, âmbar quando a vez é sua (revisado, à espera do seu aprovado) e verde com o bilhete de volta, nada rodando nem esperando e todos os cards da linha Card do bilhete na coluna de "Entregue" do quadro (kanban.etapas.entregue). O resultado da revisão vem de bridge-notes\revisoes\, gravado pelo chat: em revisão, revisado ou com correção. A aba Ao vivo mostra o mesmo bloco, pela mesma regra. Nenhum número aqui é estimado.</div>
+<div class="nota">Diagrama: as 7 fases e os 3 portões de knowledge-bridge\ciclo\ciclo.md. Cores: as aprovadas no Placar; passe o mouse sobre a fase ou o portão para ver a razão. O Portão 3 fica cinza até a revisão do chat sem correção obrigatória, âmbar quando a vez é sua (revisado, à espera do seu aprovado) e verde com o bilhete de volta, nada rodando nem esperando e todos os cards da linha Card do bilhete na coluna de "Entregue" do quadro (kanban.etapas.entregue). O resultado da revisão vem de bridge-notes\revisoes\, gravado pelo chat: em revisão, revisado ou com correção. A aba Ao vivo mostra o mesmo bloco, pela mesma regra. No passo 2, passe o mouse para o resumo do bilhete do chat do lote (rota /api/ciclo) e clique para lê-lo inteiro (rota /api/bilhete, só de leitura, pedida no clique). Nenhum número aqui é estimado.</div>
 </section>
 <section class="aba" id="aba-terminal" hidden>
 <div class="aviso" id="tm-erro" hidden></div>
@@ -287,6 +296,8 @@ tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
 <div class="nota">Fonte: bridge.yaml e os placares gravados (custo de cada lote: a soma dos custos próprios das execuções dele), pela rota /api/configuracoes, pedida a cada 5 s com esta aba aberta. Ao salvar, só o bridge.yaml é gravado, com backup em x_backup\observa\. Salvar só funciona no computador onde o observa roda. Conferir instalação roda o doctor.ps1 deste auto-bridge (rota /api/doctor) só quando você clica, neste computador: o mesmo resultado do doctor no terminal.</div>
 </section>
 </main><div id="tip" hidden></div>
+<div id="bres" role="tooltip" hidden></div>
+<dialog id="bil" aria-labelledby="bil-t"><div class="cab"><div><b id="bil-t">Bilhete</b><div class="sub">do chat para o Claude Code · só leitura</div></div><button type="button" id="bil-fe">Fechar</button></div><pre id="bil-tx" tabindex="0"></pre></dialog>
 <script>
 "use strict";
 const FASES=["Entrada","Especificar","Desenhar o lote","Executar","Bilhete de volta","Revisar","Fechar a onda"];
@@ -391,7 +402,8 @@ const corOk=c=>CORES.includes(c)?c:"none";
 async function ciclo(){let c;try{c=await api("/api/ciclo")}catch(e){const a=$("caviso");a.textContent="Não li o ciclo: "+e.message;a.hidden=false;return}
  $("caviso").hidden=true;const ag=c.agora||{};
  $("clote").textContent=c.lote?"lote mostrado: "+c.lote.etapa+" · Lote "+c.lote.lote+" (o último do ponte.md)":"nenhum lote (sem bilhete no ponte.md nem execução)";
- const caixa=f=>`<div class="fase${ag.n===f.n?" aqui":""}" title="${esc(f.razao)}">${ag.n===f.n?'<span class="aqui-tag">agora</span>':""}<div class="t"><span class="dot ${corOk(f.cor)}"></span>${f.n} · ${esc(f.nome)}</div><div class="w">${esc(f.onde)}</div><div class="o"><b>${esc(f.o.codigo)}</b> · <span class="${f.o.tipo==="—"?"fonte-no":"fonte-ok"}">${f.o.tipo==="—"?"— ":esc(f.o.tipo)+": "}${esc(f.o.texto)}</span></div></div>`;
+ BIL.ciclo=c.bilhete||null;
+ const caixa=f=>`<div class="fase${ag.n===f.n?" aqui":""}"${f.n===2&&vBilOk(c.bilhete)?vBilAttr("ciclo",c.bilhete,f.n+" · "+f.nome,f.razao):` title="${esc(f.razao)}"`}>${ag.n===f.n?'<span class="aqui-tag">agora</span>':""}<div class="t"><span class="dot ${corOk(f.cor)}"></span>${f.n} · ${esc(f.nome)}</div><div class="w">${esc(f.onde)}</div><div class="o"><b>${esc(f.o.codigo)}</b> · <span class="${f.o.tipo==="—"?"fonte-no":"fonte-ok"}">${f.o.tipo==="—"?"— ":esc(f.o.tipo)+": "}${esc(f.o.texto)}</span></div></div>`;
  const portao=p=>`<div class="portao${p.cor==="ok"?" pok":p.cor==="warn"?" pesp":""}" title="${esc(p.razao)}"><b></b>Portão ${p.n}<br>${esc(p.nome)}</div>`;
  $("fluxo").innerHTML=(c.fases||[]).map(f=>{const p=(c.portoes||[]).find(x=>x.depois===f.n);return caixa(f)+(p?portao(p):f.n<6?'<div class="seta">→</div>':"")}).join("");
  const ressalvas=(c.fases||[]).filter(f=>f.cor==="warn"||f.cor==="err").map(f=>"o ponto "+f.n+" está "+(f.cor==="warn"?"âmbar":"vermelho")+": "+f.razao);
@@ -573,13 +585,20 @@ const vAviso=(antes,d)=>{const m=vMarco(d);if(antes===undefined||m===null||m===a
 // o bloco "Onde estamos" (desenho aprovado: docs\planejamento\onde_estamos_rascunho.html), da chave onde da rota; a regra do "agora" é a da aba Ciclo
 // (no servidor). Cores só da lista; todo texto por vEsc. A página só troca o bloco quando este HTML muda (o pulsar e a rolagem lateral não recomeçam).
 const V_COR=c=>["ok","run","warn","err","none"].includes(c)?c:"none";
+// o bilhete do passo 2 (abas Ao vivo e Ciclo): o quadro com o bilhete recebe foco e abre a janela; o resumo toma o lugar da dica
+const vBilOk=b=>!!(b&&typeof b==="object"&&b.linha&&!b.motivo);
+const vBilAttr=(onde,b,nome,dica)=>` data-bil="${onde}" data-dica="${vEsc(dica||"")}" tabindex="0" role="button" aria-haspopup="dialog" aria-describedby="bres" aria-label="${vEsc("Passo "+nome+": o bilhete do chat"+(b.etapa?", "+b.etapa+" · Lote "+(b.lote??"?"):"")+". Abre o bilhete inteiro.")}"`;
+const vResumo=(b,dica)=>{if(!vBilOk(b))return"";const its=(Array.isArray(b.itens)?b.itens:[]).filter(i=>i&&typeof i==="object"),cs=(Array.isArray(b.cards)?b.cards:[]).map(vEsc).join(", "),fl=Array.isArray(b.faltas)?b.faltas:[];
+ const sub=[cs,b.assunto?vEsc(b.assunto):""].filter(Boolean).join(" · ");
+ return`<b>${b.etapa?vEsc(b.etapa)+" · Lote "+vEsc(b.lote??"?"):"Bilhete do chat"}</b>${sub?`<div class="sub">${sub}</div>`:""}${its.length?`<ol>${its.map(i=>`<li${Number.isInteger(i.n)&&i.n>0?` value="${i.n}"`:""}>${vEsc(i.titulo)}</li>`).join("")}</ol>`:""}${fl.length?`<div class="sub">fora do molde: ${fl.map(vEsc).join(", ")}</div>`:""}${dica?`<div class="sub rz">${vEsc(dica)}</div>`:""}<div class="sub">Clique para ler o bilhete inteiro</div>`};
 const vOnde=(w,fora)=>{if(!w)return"";const lt=w.lote,cs=Array.isArray(w.cards)?w.cards:[],ets=Array.isArray(w.etapas)?w.etapas:[],pts=Array.isArray(w.portoes)?w.portoes:[],tx=w.textos||{};
  const sub=[lt?vEsc(lt.etapa)+" · Lote "+vEsc(lt.lote):"",...cs.map(c=>vEsc(c.id))].filter(Boolean).join(" · "),tit=cs.filter(c=>c.titulo).map(c=>c.id+": "+c.titulo).join(" · ");
  const topo=`<div class="topo"><b>Onde estamos</b><span class="sub"${tit?` title="${vEsc(tit)}"`:""}>${sub||"nenhum lote"}${w.aviso?" · "+vEsc(w.aviso):""}</span></div>`;
  if(w.motivo||!ets.length)return`<section class="card${fora?" velho":""}" id="onde-bloco">${topo}<div class="sub">${vEsc(w.motivo||"sem dados do lote")}</div></section>`;
  const cx=ets.map(e=>{const k=e.n,aq=e.estado==="agora",ok=e.estado==="feito",oc=V_COR(w.cor),p=pts.find(z=>z.depois===k),dica=[e.razao,e.item].filter(Boolean).join(" · ");
   const liga=p?`<div class="portao${p.cor==="ok"?" pok":p.cor==="warn"?" pesp":""}" title="${vEsc(p.razao)}"><b></b>Portão ${vEsc(p.n)}<br>${vEsc(p.nome)}</div>`:k<6?'<div class="seta">→</div>':"";
-  return`<div class="ob${ok?" ok":""}${aq?" aq":""}${aq&&w.situacao==="rodando"?" pulsa":""}" style="--oc:var(--${oc})"${aq?' aria-current="step"':""}${dica?` title="${vEsc(dica)}"`:""}>${aq?'<span class="tg">agora</span>':""}<b><span class="dot ${V_COR(e.cor)}"></span>${vEsc(k)} · ${vEsc(e.nome)}</b><span class="w">${vEsc(e.com_quem)}</span><span class="s">${vEsc(e.texto)}</span></div>${liga}`}).join("");
+  const bil=k===2&&vBilOk(w.bilhete);
+  return`<div class="ob${ok?" ok":""}${aq?" aq":""}${aq&&w.situacao==="rodando"?" pulsa":""}" style="--oc:var(--${oc})"${aq?' aria-current="step"':""}${bil?vBilAttr("vivo",w.bilhete,k+" · "+e.nome,dica):dica?` title="${vEsc(dica)}"`:""}>${aq?'<span class="tg">agora</span>':""}<b><span class="dot ${V_COR(e.cor)}"></span>${vEsc(k)} · ${vEsc(e.nome)}</b><span class="w">${vEsc(e.com_quem)}</span><span class="s">${vEsc(e.texto)}</span></div>${liga}`}).join("");
  return`<section class="card${fora?" velho":""}" id="onde-bloco">${topo}<div class="of">${cx}</div><div class="ofim"><div><span>Agora:</span> ${vEsc(tx.agora??"—")}</div><div><span>Com quem está:</span> ${vEsc(tx.com_quem??"—")}</div><div><span>Depois:</span> ${vEsc(tx.depois??"—")}</div></div></section>`};
 // ao-vivo:puro:fim
 const PROJ=$("proj").textContent.split(" · ")[0];
@@ -630,7 +649,8 @@ function vAvisoDeCusto(d){const x=d&&d.execucao;if(!vRodando(x)||!d.custo||d.cus
  try{sessionStorage.setItem("observa-passou",JSON.stringify([...VPASSOU]))}catch(e){}
  vNotifica({titulo:"Passou do aviso · "+(x.etapa||"?")+" · Lote "+(x.lote??"?"),corpo:"O lote passou do aviso de US$ "+vUs2(d.custo.aviso)+" e continua rodando. Você decide se ele segue ou para."})}
 let OHTML=null;
-function vDesenhaOnde(){const h=VD?vOnde(VD.onde,!!VFORA):"";if(h===OHTML)return;OHTML=h;const c=$("onde"),f=c.querySelector(".of"),x=f?f.scrollLeft:0;c.innerHTML=h;const g=c.querySelector(".of");if(g)g.scrollLeft=x}
+function vDesenhaOnde(){const h=VD?vOnde(VD.onde,!!VFORA):"";if(h===OHTML)return;OHTML=h;const c=$("onde"),f=c.querySelector(".of"),x=f?f.scrollLeft:0,a=document.activeElement,foco=!!(a&&c.contains(a)&&a.dataset.bil);
+ BIL.trocando=true;c.innerHTML=h;const g=c.querySelector(".of");if(g)g.scrollLeft=x;const q=c.querySelector('[data-bil="vivo"]');if(foco&&q)q.focus({preventScroll:true});BIL.trocando=false;bilRefaz("vivo")}
 // os blocos: elementos que ficam entre um redesenho e outro (o redesenho troca só o miolo, .bc); a quina não perde o foco
 // e o arraste não é solto; a disposição (filas de blocos) fica neste navegador, em localStorage, quando ele deixa
 const VBL={el:{},vis:[],arr:null,CH:"observa-blocos",PAD:[["dev","tes"],["rev"]]};
@@ -688,6 +708,32 @@ VBL.dica.querySelector("button").onclick=()=>{VBL.ordem=VBL.PAD.map(f=>[...f]);V
 function vDesenha(){const t=$("vivo"),ab=new Set([...t.querySelectorAll("details[open]")].map(x=>x.dataset.k)),y=window.scrollY;vDesenhaPainel();vDesenhaOnde();vMonta(t,telaPartes(VD,{abertos:ab,fora:VFORA,ultimo:VULT}));window.scrollTo(window.scrollX,y);document.title=ABA==="backlog"&&window.bkTitulo?bkTitulo():vTitulo(VD,PROJ,VFORA);try{vIconeAba(vCor(VD,VFORA))}catch(e){}}
 async function vPuxa(){try{const d=await api("/api/ao-vivo");VD=d;VFORA=null;VULT=new Date().toTimeString().slice(0,8);vSincroniza(d);const a=vAviso(VMARCO,d);VMARCO=vMarco(d);if(a)vNotifica(a);vAvisoDeCusto(d)}catch(e){if(!VFORA)VFORA={desde:new Date().toTimeString().slice(0,8),erro:e.message}}vDesenha();setTimeout(vPuxa,2000)}
 const tip=$("tip");document.addEventListener("pointermove",v=>{const q=v.target.closest("[data-tip]");tip.hidden=!q;if(q){tip.textContent=q.dataset.tip;tip.style.left=Math.min(v.clientX+12,innerWidth-tip.offsetWidth-8)+"px";tip.style.top=Math.min(v.clientY+14,innerHeight-tip.offsetHeight-8)+"px"}});
+// ── O bilhete do passo 2 (abas Ao vivo e Ciclo; desenho: docs\planejamento\bilhete_rascunho.html): o resumo ao passar o mouse
+// ou com o foco do teclado, e a janela com o bilhete inteiro no clique, no toque, com Enter ou espaço (rota /api/bilhete, pedida
+// só aí). Os dois ficam fora dos blocos: o redesenho de 2 s não os apaga, e a janela guarda o texto e a rolagem até fechar.
+const BIL={ciclo:null,de:null,volta:null,t:0,n:0,trocando:false},BRES=$("bres"),BJAN=$("bil"),BTX=$("bil-tx");
+const bilQuadro=o=>document.querySelector(`[data-bil="${o==="ciclo"?"ciclo":"vivo"}"]`);
+const bilDados=o=>o==="ciclo"?BIL.ciclo:VD&&VD.onde&&VD.onde.bilhete;
+function bilPoe(q){const W=document.documentElement.clientWidth,H=document.documentElement.clientHeight;BRES.style.maxWidth=(W-24)+"px";BRES.style.maxHeight=(H-16)+"px";
+ const a=q.getBoundingClientRect(),w=BRES.offsetWidth,h=BRES.offsetHeight;let t=a.bottom+8;if(t+h>H-8&&a.top-8-h>=8)t=a.top-8-h;  // W e H: a largura e a altura visíveis, sem as barras de rolagem
+ BRES.style.left=Math.max(8,Math.min(a.left,W-w-8))+"px";BRES.style.top=Math.max(8,Math.min(t,H-h-8))+"px"}
+function bilMostra(q){clearTimeout(BIL.t);const h=vResumo(bilDados(q.dataset.bil),q.dataset.dica||"");if(!h){BRES.hidden=true;return}if(BRES.innerHTML!==h)BRES.innerHTML=h;BIL.de=q.dataset.bil;BRES.hidden=false;bilPoe(q)}
+function bilEsconde(ja){clearTimeout(BIL.t);if(ja)BRES.hidden=true;else BIL.t=setTimeout(()=>{BRES.hidden=true},180)}
+function bilRefaz(o){if(BRES.hidden||BIL.de!==o)return;const q=bilQuadro(o);if(!q||q.offsetParent===null){bilEsconde(true);return}
+ const h=vResumo(bilDados(o),q.dataset.dica||"");if(!h){bilEsconde(true);return}if(BRES.innerHTML!==h)BRES.innerHTML=h;bilPoe(q)}
+async function bilAbre(o){bilEsconde(true);BIL.volta=o;const n=++BIL.n;$("bil-t").textContent="Bilhete";BTX.textContent="lendo o bilhete…";if(!BJAN.open)BJAN.showModal();BTX.scrollTop=0;
+ try{const d=await api("/api/bilhete");if(n!==BIL.n||!BJAN.open)return;$("bil-t").textContent="Bilhete · "+d.etapa+" · Lote "+d.lote;BTX.textContent=d.texto}
+ catch(e){if(n===BIL.n&&BJAN.open)BTX.textContent="Não li o bilhete: "+(e.erro||e.message)}}
+const bilAlvo=(e,s)=>e.target&&e.target.closest?e.target.closest(s):null;
+document.addEventListener("pointerover",e=>{const q=bilAlvo(e,"[data-bil]");if(q){if(e.pointerType==="mouse"&&!VBL.arr)bilMostra(q)}else if(bilAlvo(e,"#bres"))clearTimeout(BIL.t)});
+document.addEventListener("pointerout",e=>{const q=bilAlvo(e,"[data-bil],#bres");if(q&&!(e.relatedTarget&&q.contains(e.relatedTarget)))bilEsconde()});
+document.addEventListener("focusin",e=>{const q=bilAlvo(e,"[data-bil]");if(q&&!BIL.trocando&&q.matches(":focus-visible"))bilMostra(q)});
+document.addEventListener("focusout",e=>{if(!BIL.trocando&&bilAlvo(e,"[data-bil]"))bilEsconde()});
+document.addEventListener("click",e=>{const q=bilAlvo(e,"[data-bil]");if(q){bilAbre(q.dataset.bil);return}if(bilAlvo(e,"#bres")&&BIL.de)bilAbre(BIL.de)});
+document.addEventListener("keydown",e=>{const q=bilAlvo(e,"[data-bil]");if(!q)return;if(e.key==="Enter"||e.key===" "){e.preventDefault();bilAbre(q.dataset.bil)}else if(e.key==="Escape")bilEsconde(true)});
+document.addEventListener("scroll",()=>{if(!BRES.hidden)bilRefaz(BIL.de)},true);addEventListener("resize",()=>{if(!BRES.hidden)bilRefaz(BIL.de)});
+$("bil-fe").onclick=()=>BJAN.close();BJAN.addEventListener("click",e=>{if(e.target===BJAN)BJAN.close()});
+BJAN.addEventListener("close",()=>{BIL.n++;const q=bilQuadro(BIL.volta);if(q&&q.offsetParent!==null)q.focus({preventScroll:true})});
 inicia();aba();vBotao();vPuxa();olhoWorker();olhoVive();
 // ── Aba Configurações (rota /api/configuracoes) ──
 {

@@ -272,8 +272,10 @@ Sim. Entregue o bilhete pela ponte com janela=true e me diga o id da execução.
   de agora passa a ser Fechar a onda. Na etapa Revisar, o resultado gravado pelo chat separa três momentos: **em
   revisão** (azul, o chat ainda revisa), **revisado** (âmbar, sem correção obrigatória: falta o seu aprovado, e o
   Portão 3 fica âmbar) e **com correção** (vermelho: o chat propõe um lote de correção, com o seu sim). Passe o mouse
-  numa etapa ou num portão para ver de onde veio a cor. Na aba Placar, o cartão O1 mostra a versão do plano do lote (a
-  da linha `DET` do bilhete) e o O5, o resultado da revisão.
+  numa etapa ou num portão para ver de onde veio a cor. Na etapa **Desenhar o lote**, o mouse mostra o resumo do bilhete
+  do chat (o assunto e os itens), e um clique, um toque ou Enter abre o bilhete inteiro, só para leitura; a aba Ciclo faz
+  o mesmo. Com o observa aberto para a rede, os outros aparelhos também leem o bilhete. Na aba Placar, o cartão O1
+  mostra a versão do plano do lote (a da linha `DET` do bilhete) e o O5, o resultado da revisão.
 - **Acompanhar o custo:** no alto da aba Ao vivo, preso ao rolar, fica o painel do lote: o **custo até agora**
   (equivalente, em dólares), o tempo rodando, quantas **respostas do modelo** já vieram e a hora da última. O custo
   sobe a cada resposta do modelo, subagentes incluídos; a linha do trilho é o **aviso** do `bridge.yaml`. A borda do

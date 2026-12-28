@@ -137,7 +137,8 @@ def test_nenhuma_rota_le_fora_das_notas_permitidas(servidor, notas, monkeypatch)
     monkeypatch.setattr(builtins, "open", _open)
     monkeypatch.setattr(pathlib.Path, "open", _path_open)
     caminhos = ["/", "/api/placares", f"/api/placar/{ID_LOTE2}", f"/api/etapas/{ID_LOTE2}",
-                f"/api/etapas/{ID_LOTE1}", "/api/placar/..%2F..%2Fsegredo.txt", "/api/placar/segredo"]  # fmt: skip
+                f"/api/etapas/{ID_LOTE1}", "/api/placar/..%2F..%2Fsegredo.txt", "/api/placar/segredo",
+                "/api/bilhete", "/api/bilhete?arquivo=..%2Fsegredo.txt", "/api/bilhete/..%2Fsegredo.txt"]  # fmt: skip
     for c in caminhos:
         pedir(servidor, "GET", c)
     monkeypatch.undo()
@@ -327,7 +328,7 @@ def test_pagina_com_o_nome_do_projeto_escapado_e_as_quatro_abas(bridge_yaml):
 def test_pagina_le_os_dados_so_pelas_rotas_do_observa():
     pagina = observa.PAGINA.read_text(encoding="utf-8")
     rotas = set(re.findall(r'api\("([^"]+)"', pagina))
-    assert rotas == {"/api/placares", "/api/placar/", "/api/etapas/", "/api/ciclo", "/api/trilha", "/api/ao-vivo", "/api/terminal?",
+    assert rotas == {"/api/placares", "/api/placar/", "/api/etapas/", "/api/ciclo", "/api/bilhete", "/api/trilha", "/api/ao-vivo", "/api/terminal?",
                      "/api/configuracoes", "/api/backlog"}  # fmt: skip
     # todo GET passa pela função api(); os outros fetch são os três POST: o pedido de parada do painel da aba Ao vivo,
     # a gravação da aba Configurações e o Conferir instalação
@@ -1058,6 +1059,142 @@ def test_rota_api_ciclo(servidor, notas):
     status, cab, corpo = pedir(servidor, "GET", "/api/ciclo")
     assert status == 200 and cab["Content-Type"].startswith("application/json")
     assert json.loads(corpo)["lote"] == {"etapa": "Fase 22", "lote": "2"}
+
+
+# ── O bilhete do passo 2: o resumo (rotas /api/ciclo e /api/ao-vivo) e o texto inteiro (/api/bilhete) ─────
+
+BIL_IDA = "🟪 BILHETE · Claude do chat → Claude Code"
+BIL_VOLTA = "🟪 BILHETE · Claude Code → Claude do chat · 10/03/2027 10:00"
+
+
+def _linhas_da_amostra(de: int, ate: int) -> str:
+    return "\n".join(PONTE_AMOSTRA.read_text(encoding="utf-8").replace("\r\n", "\n").split("\n")[de - 1:ate])
+
+
+def test_bilhete_resumo_da_amostra(notas_amostra):
+    """O resumo é o do bilhete do chat do lote mostrado (o mesmo da função ciclo()): o Assunto com a continuação
+    da linha seguinte e o título de cada item, sem o "requisito"."""
+    b = _ciclo(notas_amostra)["bilhete"]
+    assert (b["etapa"], b["lote"], b["linha"], b["completo"], b["faltas"], b["motivo"]) == ("Fase 22", "2", 337, True, [], None)
+    assert b["assunto"] == ("as conferências, o aviso no salvar, a ação conferir, o quadro do exemplo e os relatórios "
+                            "versionados (último lote da fase 22).")  # fmt: skip
+    assert [i["n"] for i in b["itens"]] == list(range(1, 9))
+    assert b["itens"][0]["titulo"] == "Relatórios pendentes no git"
+    assert b["itens"][1]["titulo"] == "app\\conferir\\formato.py"
+    assert b["itens"][7]["titulo"] == "As conferências rodam neste próprio lote"
+    assert not any("requisito" in i["titulo"] for i in b["itens"])
+    assert b["cards"] == []  # a amostra não tem a linha Card
+
+
+def test_bilhete_resumo_sem_requisito_nem_card_e_com_os_cards(notas):
+    (notas / "ponte.md").write_text(
+        f"# ponte\n\n---\n\n{BIL_IDA}\nFase: 3 · Lote: 4\nCard: TASK-47, TASK-46\nBranch: task-47-um-tema-qualquer (sai de main)\n\n"
+        "Assunto: um assunto curto.\nOrigem: o chat.\n\nITENS\n\n"
+        "1. Junção e pendentes · requisito: R-7 · card: TASK-46\n   - corpo · card: TASK-9\n"
+        "2. A tela · requisito: R-8 · card: TASK-47\n3. Sem marcas: a · b\n\nFIM DO BILHETE\n", encoding="utf-8")  # fmt: skip
+    b = _ciclo(notas)["bilhete"]
+    assert b["cards"] == ["TASK-47", "TASK-46"] and b["assunto"] == "um assunto curto."
+    assert [i["titulo"] for i in b["itens"]] == ["Junção e pendentes", "A tela", "Sem marcas: a · b"]
+
+
+def test_bilhete_fora_do_molde_mostra_o_que_houver_e_vai_ate_o_proximo_bilhete(notas):
+    """Sem Assunto, sem itens numerados e sem FIM DO BILHETE: o resumo com as faltas, e o texto até o próximo
+    bilhete (sem o "---" e as linhas em branco do fim)."""
+    (notas / "ponte.md").write_text(
+        f"# ponte\n\n---\n\n{BIL_IDA}\nFase: 3 · Lote: 5\n\nUm pedido solto, sem molde.\n- um ponto\n\n---\n\n"
+        f"{BIL_VOLTA}\nFase: 3 · Lote: 5 · completo\n\nFIM DO BILHETE\n", encoding="utf-8")  # fmt: skip
+    obs = observa.Observa(notas, b"")
+    b = obs.ciclo()["bilhete"]
+    assert (b["etapa"], b["lote"], b["assunto"], b["itens"], b["completo"]) == ("Fase 3", "5", None, [], False)
+    assert b["faltas"] == ["sem a linha Assunto", "sem itens numerados", "sem a linha FIM DO BILHETE"]
+    inteiro = obs.bilhete("")
+    assert inteiro["texto"] == f"{BIL_IDA}\nFase: 3 · Lote: 5\n\nUm pedido solto, sem molde.\n- um ponto"
+    assert inteiro["completo"] is False
+
+
+def test_bilhete_fora_do_molde_no_fim_do_arquivo_e_com_linha_de_tracos_dentro(notas):
+    obs = observa.Observa(notas, b"")
+    (notas / "ponte.md").write_text(f"# ponte\n\n{BIL_IDA}\nFase: 3 · Lote: 6\nAssunto: x.\n\nsem fim\n\n\n", encoding="utf-8")
+    assert obs.bilhete("")["texto"] == f"{BIL_IDA}\nFase: 3 · Lote: 6\nAssunto: x.\n\nsem fim"
+    # com FIM DO BILHETE, uma linha "---" no meio não corta o texto: vai até o fim, igual ao ponte.md
+    (notas / "ponte.md").write_text(f"# ponte\n\n{BIL_IDA}\nFase: 3 · Lote: 7\n\nantes\n---\ndepois\n\nFIM DO BILHETE\n\n---\n", encoding="utf-8")
+    b = obs.bilhete("")
+    assert b["texto"] == f"{BIL_IDA}\nFase: 3 · Lote: 7\n\nantes\n---\ndepois\n\nFIM DO BILHETE" and b["completo"] is True
+
+
+def test_bilhete_sem_o_bilhete_vazio_com_o_motivo(notas, tmp_path):
+    b = _ciclo(notas)["bilhete"]  # ponte.md sem bilhete; placares da amostra (Fase 22 · Lote 2)
+    assert (b["etapa"], b["itens"], b["cards"], b["assunto"]) == (None, [], [], None)
+    assert b["motivo"] == "o ponte.md não tem o bilhete do chat de Fase 22 · Lote 2"
+    (notas / "ponte.md").unlink()
+    assert _ciclo(notas)["bilhete"]["motivo"] == "ponte.md não encontrado"
+    vazio = tmp_path / "vazio"
+    vazio.mkdir()
+    (vazio / "ponte.md").write_text("# ponte\n", encoding="utf-8")
+    assert observa.Observa(vazio, b"").ciclo()["bilhete"]["motivo"] == "o ponte.md não tem bilhete do chat com a linha Fase/Onda · Lote"
+
+
+def test_bilhete_resumo_igual_nas_abas_ciclo_e_ao_vivo(notas_amostra):
+    obs = observa.Observa(notas_amostra, b"", vivo=lambda pid: True)
+    assert obs.ao_vivo()["onde"]["bilhete"] == obs.ciclo()["bilhete"]
+    assert "texto" not in obs.ciclo()["bilhete"]  # o texto inteiro só na /api/bilhete
+
+
+def test_bilhete_ponte_ilegivel_na_aba_ao_vivo_tem_o_motivo(notas_amostra, monkeypatch):
+    def _quebra(self):
+        raise OSError("no meio de uma gravação")
+    monkeypatch.setattr(observa.Fontes, "ponte", _quebra)
+    onde = observa.Observa(notas_amostra, b"", vivo=lambda pid: True).ao_vivo()["onde"]
+    assert onde["bilhete"]["itens"] == [] and "não li o ponte.md" in onde["bilhete"]["motivo"]
+
+
+def test_bilhete_texto_inteiro_calculado_uma_vez_por_ponte_md(notas_amostra):
+    obs = observa.Observa(notas_amostra, b"")
+    primeiro = obs.bilhete("")
+    guardado = observa._CACHE_INTEIRO  # noqa: SLF001
+    obs.ciclo()
+    assert observa._CACHE_INTEIRO is guardado  # noqa: SLF001 (o mesmo texto do ponte.md: nada processado de novo)
+    assert obs.bilhete("") == primeiro
+
+
+def test_rota_api_bilhete_o_texto_inteiro(servidor, notas):
+    shutil.copy(PONTE_AMOSTRA, notas / "ponte.md")
+    status, cab, corpo = pedir(servidor, "GET", "/api/bilhete")
+    assert status == 200 and cab["Content-Type"].startswith("application/json")
+    b = json.loads(corpo)
+    assert (b["etapa"], b["lote"], b["linha"], b["completo"]) == ("Fase 22", "2", 337, True)
+    assert b["texto"] == _linhas_da_amostra(337, 448)  # do cabeçalho até FIM DO BILHETE, igual ao ponte.md
+    assert b["texto"].endswith("FIM DO BILHETE")
+
+
+@pytest.mark.parametrize("caminho", ["/api/bilhete?lote=1", "/api/bilhete?caminho=..%2F..%2Fsegredo.txt", "/api/bilhete?1"])
+def test_rota_api_bilhete_nao_aceita_consulta(servidor, notas, caminho):
+    shutil.copy(PONTE_AMOSTRA, notas / "ponte.md")
+    status, _, corpo = pedir(servidor, "GET", caminho)
+    assert status == 400 and "não aceita consulta" in json.loads(corpo)["erro"]
+
+
+@pytest.mark.parametrize("caminho", ["/api/bilhete/1", "/api/bilhete/Fase%2022", "/api/bilhete/..%2Fsegredo.txt"])
+def test_rota_api_bilhete_nao_aceita_caminho(servidor, notas, caminho):
+    shutil.copy(PONTE_AMOSTRA, notas / "ponte.md")
+    assert pedir(servidor, "GET", caminho)[0] == 404
+
+
+def test_rota_api_bilhete_recusas_claras(servidor, notas):
+    status, _, corpo = pedir(servidor, "GET", "/api/bilhete")  # ponte.md sem bilhete
+    assert status == 404 and json.loads(corpo)["erro"] == "o ponte.md não tem o bilhete do chat de Fase 22 · Lote 2"
+    (notas / "ponte.md").write_bytes(f"{BIL_IDA}\nFase: 1 · Lote: 1\n".encode() + b"\xff\xfe quebrado\n")
+    status, _, corpo = pedir(servidor, "GET", "/api/bilhete")  # ilegível (UTF-8 quebrado)
+    assert status == 503 and "não li o ponte.md agora (UnicodeDecodeError)" in json.loads(corpo)["erro"]
+    (notas / "ponte.md").unlink()
+    status, _, corpo = pedir(servidor, "GET", "/api/bilhete")
+    assert status == 404 and json.loads(corpo)["erro"] == "ponte.md não encontrado"
+
+
+def test_rota_api_bilhete_so_get(servidor):
+    for metodo in ("POST", "PUT", "DELETE"):
+        status, cab, _ = pedir(servidor, metodo, "/api/bilhete")
+        assert status == 405 and cab["Allow"] == "GET"
 
 
 def test_pagina_tem_a_aba_ciclo_do_rascunho():

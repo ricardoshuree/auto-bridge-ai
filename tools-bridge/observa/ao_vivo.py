@@ -422,12 +422,15 @@ def onde_vazio(motivo: str, lote: dict | None = None) -> dict:
     """O bloco sem as etapas: o motivo (ponte.md ilegível agora, por exemplo), para a aba não cair."""
     return {"lote": lote, "cards": [], "situacao": "sem dados", "destaque": None, "cor": "none", "etapas": [],
             "portoes": [], "agora": None, "textos": {"agora": "—", "com_quem": "—", "depois": "—"},
-            "motivo": motivo, "aviso": None}  # fmt: skip
+            "motivo": motivo, "aviso": None,
+            "bilhete": {"etapa": None, "lote": None, "cards": [], "assunto": None, "itens": [], "linha": None,
+                        "completo": False, "faltas": [], "motivo": motivo}}  # fmt: skip
 
 
 def bloco_onde(c: dict, dados: dict, commits: list[dict], ponte_ausente: bool = False) -> dict:
     """A chave onde da rota /api/ao-vivo: o lote, os cards, as 7 etapas (nome, com quem, estado, cor e o texto
-    curto), os 3 portões, o "agora" e os textos agora, com quem está e depois. `c`: o resultado de
+    curto), os 3 portões, o "agora", os textos agora, com quem está e depois, e o bilhete (o resumo do bilhete do
+    chat do passo 2, o mesmo de c["bilhete"]; o texto inteiro só pela rota /api/bilhete). `c`: o resultado de
     observa.ciclo() (a regra única do "agora" e dos portões; nada dela é repetido aqui); `dados`: o resto da
     rota (itens do andamento.md e a execução mais recente, do estado.json); `commits`: os eventos commit da
     execução mais recente (o tempo no item vem do commit do item anterior). Só com fonte: itens só se o
@@ -566,6 +569,8 @@ def bloco_onde(c: dict, dados: dict, commits: list[dict], ponte_ausente: bool = 
         "etapas": etapas, "portoes": portoes, "agora": ag,
         "textos": {"agora": textos[0], "com_quem": textos[1], "depois": textos[2]},
         "motivo": None, "aviso": "ponte.md não encontrado" if ponte_ausente else None,
+        "bilhete": c.get("bilhete") or {"etapa": None, "lote": None, "cards": [], "assunto": None, "itens": [],
+                                        "linha": None, "completo": False, "faltas": [], "motivo": "sem o resumo do bilhete"},
         "fonte": "a regra da aba Ciclo (ponte.md, placares, estado.json e o quadro); itens do andamento.md; tempos do estado.json e dos commits nos eventos",
     }  # fmt: skip
 

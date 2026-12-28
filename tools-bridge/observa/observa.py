@@ -29,8 +29,15 @@ rota → 405):
                        da linha DET do bilhete do chat do lote, ou null com o motivo) e revisao (O5: o
                        resultado da revisão da execução mais recente do lote, ou o motivo de não valer);
   /api/ciclo           a aba Ciclo: o lote mais recente com os 7 pontos, o "agora", os 3 portões e a
-                       linha O de cada fase; lotes por etapa e status dos itens por lote;
-  /api/trilha          a aba Trilha: uma linha por execução, as durações medidas, a projeção, a
+                       linha O de cada fase; lotes por etapa e status dos itens por lote; bilhete: o resumo
+                       do bilhete do chat do lote mostrado (etapa, lote, cards, assunto e o título de cada
+                       item, sem o "requisito" e o "card"; sem o bilhete, vazio, com o motivo);
+  /api/bilhete         só leitura, pedida só no clique no passo 2: o texto inteiro do bilhete do chat do
+                       lote mostrado (o mesmo lote da função ciclo()), do cabeçalho até FIM DO BILHETE, como
+                       está no ponte.md (fora do molde: até o próximo bilhete ou o fim do arquivo), com etapa,
+                       lote, linha e completo. Não aceita caminho, lote nem número: consulta → 400. ponte.md
+                       ausente ou sem o bilhete → 404; ilegível agora → 503; sempre com o motivo;
+  /api/trilha         a aba Trilha: uma linha por execução, as durações medidas, a projeção, a
                        execução rodando e o intervalo entre lotes;
   /api/saude           identidade do servidor (o lançador confere antes de parar): app ("observa"),
                        projeto, pid, iniciado_em, porta, rede (true ou false) e pagina_vista_ha_s: há
@@ -46,7 +53,8 @@ rota → 405):
                        pedida, recado entregue ou parado) e pode_parar (rodando e pedido deste computador);
                        onde: o bloco "Onde estamos", com a mesma função ciclo() da aba Ciclo e os textos do
                        ao_vivo.bloco_onde (ponte.md relido só quando a data ou o tamanho mudam; ilegível
-                       agora → o bloco sem as etapas, com o motivo, e a rota segue respondendo).
+                       agora → o bloco sem as etapas, com o motivo, e a rota segue respondendo); dentro
+                       dele, bilhete: o mesmo resumo da rota /api/ciclo (o texto inteiro, só na /api/bilhete).
   /api/terminal        a aba Terminal (cálculo em terminal.py), só leitura: da execução mais recente (a mesma da
                        aba Ao vivo), as linhas de um agente (consulta agente=desenvolvedor ou revisor) na
                        ordem: o pedido, as falas, as ações com o resumo do resultado, os avisos e o fim.
@@ -516,6 +524,92 @@ def _bilhetes_do_lote(ponte: str, etapa: str, lote: str):
     return idas[-1], cruzada.volta_do_lote(todos, idas[-1])
 
 
+def lote_e_bilhete(todos: list, execs: list[dict]) -> tuple[list, tuple | None, object | None]:
+    """(bilhetes do chat com a linha Fase/Onda · Lote, o lote mostrado, o bilhete do chat dele): o lote do último
+    bilhete do chat no ponte.md; sem bilhete, o da última execução (e aí sem bilhete do chat). A regra única do
+    lote das abas Ciclo e Ao vivo: a função ciclo() e a rota /api/bilhete usam esta mesma."""
+    idas = [b for b in todos if b.ida and b.etapa_lote()]
+    if idas:
+        lote = tuple(idas[-1].etapa_lote()[:2])
+    else:
+        lote = next((lt for x in reversed(execs) if (lt := _lote_de(x))), None)
+    chat = next((b for b in reversed(idas) if tuple(b.etapa_lote()[:2]) == lote), None)
+    return idas, lote, chat
+
+
+_RX_ASSUNTO_DO_RESUMO = re.compile(r"^\s*Assunto:\s*(.*?)\s*$")  # a linha Assunto do resumo do bilhete (aceita vazia: a continuação vem abaixo)
+_RX_CAMPO = re.compile(r"^\s*[A-ZÀ-Þ][\wÀ-ÿ/ ]{0,30}:(\s|$)")  # "Origem: …", "Modo: …", "DET: …" (outra linha do cabeçalho)
+_RX_PARTE_DO_ITEM = re.compile(r"^\s*(requisito|card)\s*:", re.IGNORECASE)  # "· requisito: X · card: TASK-N"
+_CACHE_INTEIRO: tuple = (None, None, None)  # (o texto do ponte.md, a linha do bilhete, (texto inteiro, completo))
+
+
+def bilhete_inteiro(ponte: str, chat) -> tuple[str, bool]:
+    """(texto, completo) do bilhete do chat `chat` como está no ponte.md: do cabeçalho até a linha FIM DO BILHETE,
+    com ela (completo true). Fora do molde, sem essa linha: até o próximo bilhete ou o fim do arquivo, sem o "---"
+    e as linhas em branco do fim (completo false). Calculado de novo só quando o texto do ponte.md ou o bilhete
+    mudam (a classe Fontes devolve o mesmo texto enquanto o arquivo não muda; o arquivo tem perto de 1 MB)."""
+    global _CACHE_INTEIRO  # noqa: PLW0603 (o cache do processo)
+    texto, linha, pronto = _CACHE_INTEIRO
+    if linha == chat.inicio and (texto is ponte or texto == ponte):
+        return pronto
+    linhas = ponte.replace("\r\n", "\n").split("\n")
+    trecho: list[str] = []
+    completo = False
+    for t in linhas[chat.inicio - 1:]:
+        if trecho and t.startswith(molde.INICIO_BILHETE):
+            break
+        trecho.append(t)
+        if t.strip() == molde.FIM:
+            completo = True
+            break
+    if not completo:
+        while trecho and (not trecho[-1].strip() or trecho[-1].strip() == "---"):
+            trecho.pop()
+    pronto = ("\n".join(trecho), completo)
+    _CACHE_INTEIRO = (ponte, chat.inicio, pronto)  # trocado inteiro: as threads do servidor leem sem trava
+    return pronto
+
+
+def resumo_do_bilhete(ponte: str | None, chat, lote: tuple | None) -> dict:
+    """O resumo do bilhete do chat do lote mostrado, para o passo 2 das abas Ciclo e Ao vivo: etapa, lote, cards (da
+    linha Card), assunto (da linha Assunto), o título de cada item numerado de ITENS (sem o "requisito" e o "card"
+    da linha), a linha no ponte.md e completo (achou FIM DO BILHETE). Fora do molde, o que houver, com as faltas.
+    Sem o bilhete, tudo vazio, com o motivo. O texto inteiro só vem pela rota /api/bilhete."""
+    vazio = {"etapa": None, "lote": None, "cards": [], "assunto": None, "itens": [], "linha": None,
+             "completo": False, "faltas": [], "motivo": None}  # fmt: skip
+    if ponte is None:
+        return {**vazio, "motivo": "ponte.md não encontrado"}
+    if chat is None:
+        if lote is None:
+            return {**vazio, "motivo": "o ponte.md não tem bilhete do chat com a linha Fase/Onda · Lote"}
+        return {**vazio, "motivo": f"o ponte.md não tem o bilhete do chat de {lote[0]} · Lote {lote[1]}"}
+    texto, completo = bilhete_inteiro(ponte, chat)
+    b = molde.Bilhete(tuple(texto.split("\n")), chat.inicio)
+    el = b.etapa_lote()
+    primeira = (molde.secoes(b) or [("", len(b.linhas))])[0][1]
+    assunto = None
+    for k in range(1, primeira):
+        m = _RX_ASSUNTO_DO_RESUMO.match(b.linhas[k])
+        if m and m.group(1):
+            partes = [m.group(1)]
+            for t in b.linhas[k + 1:primeira]:  # a continuação: até a linha em branco ou o próximo "Campo:"
+                if not t.strip() or _RX_CAMPO.match(t):
+                    break
+                partes.append(t.strip())
+            assunto = " ".join(partes)
+            break
+    cards = molde.cards_do_cabecalho(b)
+    itens = []
+    for n, i in molde.itens(b):
+        titulo = re.sub(r"^\d+\.\s+", "", b.linhas[i]).strip()
+        partes = [p.strip() for p in titulo.split("·") if not _RX_PARTE_DO_ITEM.match(p)]
+        itens.append({"n": n, "titulo": " · ".join(p for p in partes if p) or titulo})
+    faltas = [f for f, falta in (("sem a linha Assunto", assunto is None), ("sem itens numerados", not itens),
+                                 ("sem a linha FIM DO BILHETE", not completo)) if falta]  # fmt: skip
+    return {**vazio, "etapa": el[0] if el else None, "lote": el[1] if el else None, "cards": cards[0] if cards else [],
+            "assunto": assunto, "itens": itens, "linha": chat.inicio, "completo": completo, "faltas": faltas}  # fmt: skip
+
+
 def _status_da_volta(volta) -> dict[int, str]:
     """{k: status} das linhas "| k/M | status |" da seção STATUS POR ITEM do bilhete de volta."""
     trecho = molde.trecho_da_secao(volta, "STATUS POR ITEM")
@@ -916,12 +1010,7 @@ def ciclo(ponte: str | None, andamento: str | None, execs: list[dict], cartoes: 
     rodando nem esperando e todos os cards da linha Card na coluna `entregue` (função aprovado; `ler_cards`
     lê os cards citados). É a regra única do "agora" e dos portões: a aba Ao vivo usa esta mesma função."""
     todos = _bilhetes(ponte)
-    idas = [b for b in todos if b.ida and b.etapa_lote()]
-    if idas:
-        lote = tuple(idas[-1].etapa_lote()[:2])
-    else:
-        lote = next((lt for x in reversed(execs) if (lt := _lote_de(x))), None)
-    chat = next((b for b in reversed(idas) if tuple(b.etapa_lote()[:2]) == lote), None)
+    idas, lote, chat = lote_e_bilhete(todos, execs)
     volta = cruzada.volta_do_lote(todos, chat) if chat else None
     ex = next((x for x in reversed(execs) if _lote_de(x) == lote), None)
     ap = aprovado(chat, ler_cards, entregue)
@@ -1028,7 +1117,8 @@ def ciclo(ponte: str | None, andamento: str | None, execs: list[dict], cartoes: 
         "det": det,
         "lotes_por_etapa": lotes_por_etapa,
         "status_por_lote": _status_por_lote(todos),
-        "fonte": "ponte.md (bilhetes), andamento.md (colados), placares e estado.json das execuções",
+        "bilhete": resumo_do_bilhete(ponte, chat, lote),
+        "fonte": "ponte.md (bilhetes), andamento.md (colados), placares e estado.json das execuções; o bilhete inteiro do passo 2, pela rota /api/bilhete",
     }
 
 
@@ -1405,6 +1495,28 @@ class Observa:
         return ciclo(f.ponte(), f.andamento(), execs, f.cartoes(), self.ler_cards(), self.kanban_etapas.get("entregue"),
                      f.revisao)
 
+    def bilhete(self, consulta: str) -> dict:
+        """GET /api/bilhete, só leitura, pedida só no clique: o texto inteiro do bilhete do chat do lote que as abas
+        Ciclo e Ao vivo mostram (a regra de lote_e_bilhete, a mesma da função ciclo()), como está no ponte.md. Não
+        aceita caminho, lote nem número: qualquer consulta → 400. ponte.md ausente, sem o bilhete ou ilegível agora
+        → recusa com o motivo (404, 404 e 503), nunca erro interno."""
+        if consulta:
+            raise ErroRota(400, "a rota /api/bilhete não aceita consulta: é sempre o bilhete do lote mostrado")
+        f = self.fontes
+        try:
+            ponte_md = f.ponte()
+        except (OSError, UnicodeDecodeError) as e:
+            raise ErroRota(503, f"não li o ponte.md agora ({type(e).__name__}); tente de novo em instantes") from e
+        if ponte_md is None:
+            raise ErroRota(404, "ponte.md não encontrado")
+        _, lote, chat = lote_e_bilhete(_bilhetes(ponte_md), execucoes(f, self.vivo))
+        if chat is None:
+            raise ErroRota(404, resumo_do_bilhete(ponte_md, None, lote)["motivo"])
+        texto, completo = bilhete_inteiro(ponte_md, chat)
+        etapa, n_lote, _ = chat.etapa_lote()
+        return {"etapa": etapa, "lote": n_lote, "linha": chat.inicio, "completo": completo, "texto": texto,
+                "fonte": f"ponte.md, linha {chat.inicio}"}  # fmt: skip
+
     def trilha(self) -> dict:
         agora = self.agora() if self.agora else datetime.now().astimezone()
         return trilha(execucoes(self.fontes, self.vivo), self.fontes.ponte(), agora)
@@ -1521,6 +1633,8 @@ class Observa:
             return _json(self.placares())
         if caminho == "/api/ciclo":
             return _json(self.ciclo())
+        if caminho == "/api/bilhete":
+            return _json(self.bilhete(consulta))
         if caminho == "/api/trilha":
             return _json(self.trilha())
         if caminho == "/api/ao-vivo":

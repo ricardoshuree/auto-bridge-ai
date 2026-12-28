@@ -2,7 +2,7 @@
 # Este é o do próprio modelo: o auto-bridge usa a sua ponte para se construir.
 # O iniciar deixa este arquivo de fora ao copiar o modelo para um projeto novo.
 
-versao_metodo: 0.5.1            # versão do auto-bridge de onde a cópia veio
+versao_metodo: 0.6.0            # versão do auto-bridge de onde a cópia veio
 projeto:
   nome: "auto-bridge"
   pasta: "."                    # raiz do projeto: "." é o próprio modelo (num projeto, "..")
@@ -43,6 +43,7 @@ execucao:
     - 'uv run --project tools-bridge pytest tests/install/test_projeto_com_codigo.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/install/test_uninstall.py -k "volta or recusa or conferir" -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/install/test_uninstall.py -k "not (volta or recusa or conferir)" -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/install/test_update.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/observa/test_ajustes.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/observa/test_ao_vivo.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/observa/test_backlog_pagina.py -q -p no:cacheprovider'

@@ -117,6 +117,14 @@ O que foi adotado e recusado de cada um, com a versão consultada, está em [ori
 Da mais nova para a mais antiga. Para trazer uma versão nova a um projeto que já usa o método, veja o
 [guia 04](docs/04-atualizar-o-metodo.md).
 
+### 0.6.0
+
+- Um comando atualiza o auto-bridge de um projeto (`update.ps1`): confere, mostra o que muda, pergunta e faz tudo num
+  branch à parte, com cópia de segurança e um commit; se algo falhar, o projeto volta ao que era.
+- O prompt de instalação reconhece o auto-bridge já instalado e conduz a atualização, do seu sim ao reinício.
+- No observa, passar o mouse no passo 2 do ciclo mostra o resumo do bilhete do lote, e o clique abre o bilhete
+  inteiro, só para leitura.
+
 ### 0.5.1
 
 - A instalação pergunta se o repositório do projeto é público e avisa, antes do primeiro envio, o que todos poderão ver.

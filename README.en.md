@@ -118,6 +118,14 @@ What was adopted and rejected from each one, with the version consulted, is in [
 Newest first. To bring a new version into a project that already uses the method, see
 [guide 04](docs/04-atualizar-o-metodo.md).
 
+### 0.6.0
+
+- One command updates a project's auto-bridge (`update.ps1`): it checks, shows what changes, asks and does everything
+  on a separate branch, with a backup and one commit; if something fails, the project goes back to how it was.
+- The installation prompt recognizes an auto-bridge already installed and guides the update, from your yes to the restart.
+- In observa, hovering over step 2 of the cycle shows the batch ticket's summary, and a click opens the whole ticket,
+  read-only.
+
 ### 0.5.1
 
 - The installation asks whether the project's repository is public and warns, before the first push, what everyone will see.

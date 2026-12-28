@@ -10,6 +10,7 @@ prefixo das tools do projeto.
 | Sintoma | Causa | O que fazer (quem faz) |
 |---|---|---|
 | As tools `<prefixo>…` não aparecem no chat | O Claude Desktop não foi reiniciado **pela bandeja** depois do registro; ou a ponte não foi registrada; ou foi registrada com outro Python | Rode o doctor da cópia (guia 02, passo 6; pessoa ou Claude Code). `⚠️ ponte … não registrada` → guia 02, passo 5. `❌ ponte … registrada com outro Python` → siga a linha `→`. Depois, confira as pontes (guia 02, passo 8a) e reinicie pela bandeja (só pessoa). |
+| As tools `<prefixo>…` sumiram ou não respondem depois de atualizar o método (o `update.ps1` terminou com `ATUALIZAÇÃO PRONTA`) | O Claude Desktop segue com a ponte de antes até o reinício **pela bandeja**; ou o reinício não aconteceu porque havia lote rodando noutra ponte; ou as ferramentas da cópia (`tools-bridge\.venv`) ficaram pela metade | Bloco "A ponte não responde depois de atualizar". |
 | O chat diz que a ponte está ocupada: a entrega foi recusada | Já há uma execução rodando **neste** projeto: a ponte roda uma por vez | Peça ao chat o andamento (`<prefixo>andamento`; só pessoa, no chat) e espere terminar. Nada a consertar. |
 | O andamento mostra **PAROU** | O processo do Claude Code morreu com o estado "rodando": queda de conexão no meio do item (lição L-11), reinício ou atualização do Claude Desktop (L-07), ou o computador desligou | A perda é de no máximo um item: os anteriores já têm commit e push. Veja o bloco "Retomar depois de PAROU". |
 | A execução caiu logo depois de o Claude Desktop se atualizar sozinho | Atualização do Claude Desktop com lote rodando (L-07): o reinício derruba a ponte, e a sessão antiga não volta | Igual ao PAROU: retomar do primeiro item sem `[x]`. Para evitar: não reiniciar nem aceitar atualização com lote rodando (guia 03, passo 6). |
@@ -146,6 +147,36 @@ colado na instalação sai). Para conferir, procure pelo prefixo da ponte (o das
 diz qual); se aparecer, o texto do auto-bridge ainda está lá: apague-o e deixe o que for seu. Reinicie o Claude
 Desktop pela bandeja só se a saída pedir: ela pede enquanto a ponte desta cópia está aberta; sem ela, diz que não
 precisa reiniciar.
+
+## A ponte não responde depois de atualizar
+
+- **Quem faz:** o reinício, **só pessoa**; o doctor e o `uv sync`, pessoa ou Claude Code. **Onde:** a bandeja e o
+  PowerShell, na pasta da cópia.
+
+O `update.ps1` troca o código da ponte na cópia, mas o Claude Desktop só carrega a ponte nova quando abre de novo.
+
+**1 · Reinício:** confira que nenhum lote está rodando, em nenhum projeto (a saída do `update.ps1` avisa se havia lote
+noutra ponte), saia do Claude Desktop pelo ícone perto do relógio (fechar a janela não basta) e abra de novo.
+
+**2 · Doctor da cópia:**
+
+🟢 **Terminal (PowerShell) · copie e cole:**
+```powershell
+cd (Join-Path $projeto 'auto-bridge')
+powershell -NoProfile -ExecutionPolicy Bypass -File .\doctor.ps1
+#pronto
+```
+
+- **O que esperar:** nenhum ❌, com a linha que diz que a ponte respondeu e quantas ferramentas ela tem; depois, peça
+  ao chat o andamento (`<prefixo>andamento`).
+- **`❌` no `tools-bridge\.venv` ou no Python da cópia:** rode, na mesma pasta, `uv sync --project tools-bridge --locked`
+  e o doctor de novo. Se o `uv sync` falhar com `os error 32` (arquivo em uso), a ponte de antes ainda prende o
+  `python.exe` da cópia: reinicie o Claude Desktop pela bandeja e rode de novo.
+- **`❌ bridge.yaml …`:** o `update.ps1` muda só a linha `versao_metodo`; compare com a cópia de segurança em
+  `x_backup\update\<data>\arquivos\bridge.yaml` da cópia e desfaça o que não for seu.
+- **Ainda sem resposta:** o branch de antes ficou intacto. Para voltar à versão de antes, `git -C $projeto switch
+  <branch de antes>` e reinicie o Claude Desktop; o branch `auto-bridge-<versão>` fica, para tentar de novo depois
+  (pessoa ou Claude Code).
 
 ## Não verificado
 

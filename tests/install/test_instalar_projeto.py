@@ -1055,7 +1055,7 @@ def test_as_novidades_comecam_pela_versao_do_bridge_yaml_e_vao_da_mais_nova_para
     texto = LEIAME[idioma].read_text(encoding="utf-8")
     secao = texto.split("\n" + titulo, 1)[1].split("\n## ", 1)[0]
     versoes = re.findall(r"(?m)^### (\d+)\.(\d+)\.(\d+)\s*$", secao)
-    assert [".".join(v) for v in versoes] == ["0.5.1", "0.5.0", "0.4.0", "0.3.0", "0.2.0"]
+    assert [".".join(v) for v in versoes] == ["0.6.0", "0.5.1", "0.5.0", "0.4.0", "0.3.0", "0.2.0"]
     atual = re.search(r"(?m)^versao_metodo:\s*(\S+)", (RAIZ / "bridge.yaml").read_text(encoding="utf-8")).group(1)
     assert ".".join(versoes[0]) == atual
     assert versoes == sorted(versoes, key=lambda v: tuple(map(int, v)), reverse=True)

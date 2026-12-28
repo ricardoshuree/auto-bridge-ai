@@ -236,6 +236,41 @@ SCRIPTS = [
         ],
     },
     {
+        "apelido": "update",
+        "arquivo": "update.ps1",
+        "grupo": PREPARAR,
+        "resumo": "Atualiza o método de um projeto para a versão mais nova, num branch à parte",
+        "detalhe": [
+            ("PARA QUE SERVE", [
+                "Lê o projeto, diz se há versão mais nova (a maior entre a da pasta do modelo e a",
+                "do GitHub) e, com o seu sim, troca a base do método num branch novo, com cópia de",
+                "segurança e um commit, sem envio. O que é do projeto nunca é sobrescrito.",
+            ]),
+            ("COMO LANÇAR", [
+                "Na pasta do modelo: sem -Projeto, lista os projetos registrados e você escolhe:",
+                "$ " + _PS + r".\update.ps1",
+                "Um projeto, só conferindo (nada muda):",
+                "$ " + _PS + r".\update.ps1 -Projeto 'C:\pasta\do-projeto' -SoConferir",
+                "Um projeto, com o sim já dado no chat (não pergunta):",
+                "$ " + _PS + r".\update.ps1 -Projeto 'C:\pasta\do-projeto' -Sim",
+                "Dentro da cópia (auto-bridge do projeto), ele chama o do modelo para este projeto.",
+            ]),
+            ("O QUE FAZ", [
+                "Branch auto-bridge-<versão com hífens> a partir do atual; cópia de segurança em",
+                "x_backup\\update\\ da cópia; troca da base; iniciar.py --regerar; a linha versao_metodo;",
+                "uv sync; doctor da cópia; um commit só da auto-bridge (os registros de bridge-notes",
+                "por guardar ficam fora). Falhou um passo: volta ao branch e aos arquivos de antes.",
+            ]),
+            ("ATENÇÃO", [
+                "Recusa, sem mudar nada, com lote rodando, fora do git ou de um branch, merge pela",
+                "metade, mudança por guardar na base da cópia ou branch novo que já existe. A ponte",
+                "nova só vale depois do reinício do Claude Desktop. Campos novos chegam desligados.",
+            ]),
+            ("SAÍDA", ["0 com ATUALIZAÇÃO PRONTA, NADA A ATUALIZAR ou SÓ CONFERI; 1 com NÃO ATUALIZEI ou FALTA RESOLVER: N."]),
+            ("GUIA", ["docs\\04-atualizar-o-metodo.md"]),
+        ],
+    },
+    {
         "apelido": "start",
         "arquivo": "start.ps1",
         "grupo": ACOMPANHAR,

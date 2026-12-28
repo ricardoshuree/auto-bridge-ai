@@ -20,7 +20,7 @@ import observa  # noqa: E402
 
 NOME = "maquina-teste"
 IP = "192.168.50.7"
-ROTAS = ["/", "/api/placares", "/api/placar/x", "/api/placar/..%2Fsegredo", "/api/etapas/x", "/api/ciclo",
+ROTAS = ["/", "/api/placares", "/api/placar/x", "/api/placar/..%2Fsegredo", "/api/etapas/x", "/api/ciclo", "/api/bilhete",
          "/api/trilha", "/api/ao-vivo", "/api/terminal", "/api/terminal?agente=revisor&desde=0", "/api/saude",
          "/nao-existe"]  # fmt: skip
 METODOS = ["GET", "POST", "HEAD", "PUT"]

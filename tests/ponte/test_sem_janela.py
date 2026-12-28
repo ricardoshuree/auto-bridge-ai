@@ -121,6 +121,9 @@ def test_o_executor_segue_vivo_com_quem_o_lancou_encerrado_e_o_parar_encerra_tud
     assert r.returncode == 0, r.stderr
     pid = int(r.stdout.strip().splitlines()[-1])
     d = _esperar_arquivo(sonda / "sonda.json")
+    fim = time.monotonic() + 15  # a sonda grava o sonda.json antes da primeira batida: com a máquina carregada, o intervalo aparece
+    while not (sonda / "batida").exists() and time.monotonic() < fim:
+        time.sleep(0.05)
     b1 = (sonda / "batida").read_text(encoding="utf-8")
     time.sleep(1.0)
     assert _vivo(d["pid"]) and (sonda / "batida").read_text(encoding="utf-8") != b1, d  # o lançador saiu; o executor segue

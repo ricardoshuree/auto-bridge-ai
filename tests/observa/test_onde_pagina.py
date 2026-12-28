@@ -15,7 +15,9 @@ pulados (com o motivo).
 
 from __future__ import annotations
 
+import base64
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -568,3 +570,212 @@ def test_passo_a_passo_escolha_guardada_alturas_iguais_e_tela_estreita(tela):
                                   'rola:document.documentElement.scrollWidth>innerWidth,exp:b.getAttribute("aria-expanded"),'
                                   'alt:Math.round(document.getElementById("pp-dev").getBoundingClientRect().height)}),450)},300))')]))  # fmt: skip
     assert r[0] == {"dir": "column", "cabe": True, "rola": False, "exp": "false", "alt": 0}, r
+
+
+# ── O bilhete do passo 2: o resumo ao passar o mouse, a janela com o bilhete inteiro e o redesenho de 2 s no meio ──
+
+IDA_BIL = ("🟪 BILHETE · Claude do chat → Claude Code\nFase: 7 · Lote: {lote}\nCard: TASK-5\n\n"
+           "Assunto: o assunto <img src=x onerror=\"window.__x=1\"> do lote.\n\nITENS\n\n"
+           "1. Pendentes · requisito: R-1 · card: TASK-5\n" + "   - uma linha do corpo do item, para a janela rolar\n" * 60 +
+           "2. <script>window.__x=2</script>A tela · requisito: R-2\n3. Fim\n\nFIM DO BILHETE\n\n---\n\n")  # fmt: skip
+PONTE_BIL = "# ponte\n\n" + IDA_BIL.format(lote=1)
+TEXTO_BIL = IDA_BIL.format(lote=1).split("\n\n---\n\n")[0]  # do cabeçalho até FIM DO BILHETE
+QV = '[data-bil="vivo"]'
+QC = '[data-bil="ciclo"]'
+NOVO = 'typeof VD!=="undefined"&&VD&&VD.onde&&VD.onde.bilhete&&VD.onde.bilhete.assunto&&document.querySelector(' + json.dumps(QV) + ')'  # o resumo do PONTE_BIL chegou
+RES = ('(()=>{const r=document.getElementById("bres"),b=r.getBoundingClientRect(),q=document.querySelector(QQ);'
+       'return{vis:!r.hidden,txt:r.innerText,html:r.innerHTML,li:r.querySelectorAll("li").length,img:r.querySelectorAll("img,script").length,'
+       'rz:(r.querySelector(".rz")||{}).textContent||null,dica:q?q.dataset.dica:null,fora:r.parentElement===document.body,'
+       'dentro:b.left>=0&&b.top>=0&&b.right<=innerWidth&&b.bottom<=innerHeight,x:window.__x}})()')
+JAN = ('(()=>{const d=document.getElementById("bil"),t=document.getElementById("bil-tx");return{open:d.open,titulo:document.getElementById("bil-t").textContent,'
+       'texto:t.textContent,topo:t.scrollTop,x:window.__x,foco:document.activeElement?(document.activeElement.dataset.bil||document.activeElement.id||document.activeElement.tagName):null}})()')
+
+
+def _res(onde: str = QV) -> str:
+    return RES.replace("QQ", json.dumps(onde))
+
+
+def _mover(x: float, y: float) -> list:
+    return ["Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y, "button": "none", "buttons": 0}]
+
+
+def _clique(x: float, y: float) -> list:
+    return [["Input.dispatchMouseEvent", {"type": "mousePressed", "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1}],
+            ["Input.dispatchMouseEvent", {"type": "mouseReleased", "x": x, "y": y, "button": "left", "buttons": 0, "clickCount": 1}]]  # fmt: skip
+
+
+def _meio(p: dict, seletor: str) -> tuple[float, float]:
+    r = js(p, CAIXA + f"({json.dumps(seletor)})")
+    return r[0] + r[2] / 2, r[1] + r[3] / 2
+
+
+def _depois(ms: int, expressao: str) -> list:
+    return _avaliar(f"new Promise(ok=>setTimeout(()=>ok({expressao}),{ms}))")
+
+
+@COM_NAVEGADOR
+def test_bilhete_resumo_no_mouse_janela_no_clique_e_o_redesenho_no_meio(tela):
+    p = tela
+    _escrever(p["notas"], ponte=PONTE_BIL, estado={"estado": "rodando"})
+    js(p, "window.__x=0;true")
+    esperar(p, NOVO, 15000)
+    q = js(p, f'(()=>{{const q=document.querySelector({json.dumps(QV)});return{{title:q.getAttribute("title"),role:q.getAttribute("role"),'
+              'tab:q.getAttribute("tabindex"),pop:q.getAttribute("aria-haspopup"),nome:q.getAttribute("aria-label"),s:q.querySelector(".s").textContent,'
+              'texto:q.innerText,n:[...document.querySelectorAll("#onde-bloco .ob")].indexOf(q),outros:document.querySelectorAll("#onde-bloco [data-bil]").length}})()')
+    assert q["title"] is None and q["role"] == "button" and q["tab"] == "0" and q["pop"] == "dialog", q  # o resumo no lugar da dica
+    assert "Fase 7 · Lote 1" in q["nome"] and q["n"] == 2 and q["outros"] == 1, q
+    assert q["s"] == "bilhete entregue" and "ver bilhete" not in q["texto"].lower(), q  # nenhum texto novo no quadro
+    x, y = _meio(p, QV)
+    r = _valores(cdp(p, [_mover(x, y), _depois(200, _res())]))[0]
+    assert r["vis"] and r["fora"] and r["dentro"] and r["x"] == 0, r
+    assert r["li"] == 3 and r["img"] == 0 and "requisito" not in r["txt"] and "Pendentes" in r["txt"], r
+    assert "Fase 7 · Lote 1" in r["txt"] and "TASK-5" in r["txt"] and '<img src=x onerror="window.__x=1">' in r["txt"], r  # escapado
+    assert r["rz"] and r["rz"] == r["dica"], r  # a razão da dica de hoje, numa linha dentro do resumo
+    # o redesenho de 2 s com o resumo aberto: o quadro é trocado (o item mudou), o resumo não pisca nem fecha
+    js(p, f'window.__q0=document.querySelector({json.dumps(QV)});window.__m=0;new MutationObserver(l=>window.__m+=l.length)'
+          '.observe(document.getElementById("bres"),{attributes:true,attributeFilter:["hidden"]});true')
+    _escrever(p["notas"], ponte=PONTE_BIL, estado={"estado": "rodando"}, item2="O item mudou no meio")
+    esperar(p, f'document.querySelector({json.dumps(QV)})!==window.__q0', 15000)
+    r = js(p, _res() + '&&{...' + _res() + ',m:window.__m}')
+    assert r["vis"] and r["m"] == 0 and r["rz"] == r["dica"], r
+    assert "O item mudou no meio" in js(p, 'document.querySelectorAll("#onde-bloco .ob")[3].title')  # o redesenho trouxe o dado novo
+    # do quadro para o resumo: fica aberto; para longe: fecha
+    rx, ry = _meio(p, "#bres")
+    r = _valores(cdp(p, [_mover((x + rx) / 2, (y + ry) / 2), _mover(rx, ry), _depois(400, _res())]))[0]
+    assert r["vis"], r
+    r = _valores(cdp(p, [_mover(4, 880), _depois(400, _res())]))[0]
+    assert not r["vis"], r
+    # o clique abre a janela com o bilhete inteiro, escapado, igual ao ponte.md
+    x, y = _meio(p, QV)
+    cdp(p, _clique(x, y))
+    j = esperar(p, 'document.getElementById("bil-tx").textContent.startsWith("🟪")&&' + JAN, 10000)
+    assert j["open"] and j["texto"] == TEXTO_BIL and j["titulo"] == "Bilhete · Fase 7 · Lote 1" and j["x"] == 0, j
+    assert not js(p, _res())["vis"]
+    # com a janela aberta: o redesenho mantém o texto e a rolagem; o lote muda e ela segue com o bilhete aberto
+    js(p, 'document.getElementById("bil-tx").scrollTop=90;true')
+    _escrever(p["notas"], ponte=PONTE_BIL + IDA_BIL.format(lote=2), estado={"estado": "rodando"})
+    esperar(p, 'document.querySelector("#onde-bloco .topo .sub").textContent.startsWith("Fase 7 · Lote 2")', 15000)
+    j = js(p, JAN)
+    assert j["open"] and j["texto"] == TEXTO_BIL and j["titulo"] == "Bilhete · Fase 7 · Lote 1" and j["topo"] == 90, j
+    # Esc fecha e o foco volta ao quadro
+    r = _valores(cdp(p, [*_tecla("Escape", 27), _depois(200, JAN)]))[0]
+    assert not r["open"] and r["foco"] == "vivo", r
+    assert js(p, '!document.getElementById("pn").hidden&&!!document.querySelector("#pn-bt button")'), "o painel com o Parar sumiu"
+
+
+@COM_NAVEGADOR
+def test_bilhete_teclado_toque_fechar_e_clique_fora(tela):
+    p = tela
+    _escrever(p["notas"], ponte=PONTE_BIL, estado={"estado": "rodando"})
+    esperar(p, NOVO, 15000)
+    foca = _avaliar(f'(document.querySelector({json.dumps(QV)}).focus(),document.activeElement.dataset.bil)')
+    r = _valores(cdp(p, [*_tecla("Shift", 16), foca, _depois(200, _res())]))
+    assert r[0] == "vivo" and r[1]["vis"], r  # o foco do teclado mostra o resumo
+    r = _valores(cdp(p, [["Input.dispatchKeyEvent", {"type": "keyDown", "key": " ", "code": "Space", "windowsVirtualKeyCode": 32, "text": " "}],
+                         ["Input.dispatchKeyEvent", {"type": "keyUp", "key": " ", "code": "Space", "windowsVirtualKeyCode": 32}],
+                         _depois(300, JAN)]))[0]  # fmt: skip
+    assert r["open"], r  # espaço abre
+    r = js(p, 'document.getElementById("bil-fe").click(),' + JAN)
+    assert not r["open"] and r["foco"] == "vivo", r  # Fechar devolve o foco ao quadro
+    r = _valores(cdp(p, [*_tecla("Enter", 13), _depois(300, JAN), *_clique(3, 3), _depois(200, JAN)]))
+    assert r[0]["open"] and not r[1]["open"] and r[1]["foco"] == "vivo", r  # Enter abre; o clique fora fecha
+    x, y = _meio(p, QV)
+    r = _valores(cdp(p, [["Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 1}],
+                         ["Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]}],
+                         ["Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []}],
+                         _depois(500, JAN)]))[0]  # fmt: skip
+    assert r["open"], r  # um toque abre a janela
+    js(p, 'document.getElementById("bil").close();true')
+
+
+@COM_NAVEGADOR
+def test_bilhete_sem_bilhete_o_quadro_fica_como_hoje(tela):
+    p = tela
+    _escrever(p["notas"], ponte="# ponte\n", estado={"estado": "rodando"})  # a execução sem o bilhete do chat no ponte.md
+    esperar(p, 'typeof VD!=="undefined"&&VD&&VD.onde&&VD.onde.bilhete&&VD.onde.bilhete.motivo&&document.querySelectorAll("#onde-bloco .ob").length===7&&!document.querySelector("[data-bil]")', 15000)
+    q = js(p, '(()=>{const q=document.querySelectorAll("#onde-bloco .ob")[2];return{bil:document.querySelectorAll("[data-bil]").length,'
+              'title:q.getAttribute("title"),tab:q.getAttribute("tabindex"),role:q.getAttribute("role")}})()')
+    assert q["bil"] == 0 and q["title"] and q["tab"] is None and q["role"] is None, q  # a dica de hoje, sem clique
+    x, y = _meio(p, "#onde-bloco .ob:nth-child(5)")
+    r = _valores(cdp(p, [_mover(x, y), *_clique(x, y), _depois(300, '{...' + JAN + ',res:!document.getElementById("bres").hidden}')]))[0]
+    assert not r["open"] and not r["res"], r
+
+
+@COM_NAVEGADOR
+def test_bilhete_na_aba_ciclo(tela):
+    p = tela
+    _escrever(p["notas"], ponte=PONTE_BIL, estado={"estado": "rodando"})
+    esperar(p, NOVO, 15000)
+    js(p, 'location.hash="#ciclo";true')
+    esperar(p, f'document.querySelector({json.dumps(QC)})&&BIL.ciclo&&BIL.ciclo.assunto', 15000)
+    q = js(p, f'(()=>{{const q=document.querySelector({json.dumps(QC)});return{{title:q.getAttribute("title"),role:q.getAttribute("role"),'
+              'n:[...document.querySelectorAll("#fluxo .fase")].indexOf(q),texto:q.innerText}})()')
+    assert q["title"] is None and q["role"] == "button" and q["n"] == 2 and "ver bilhete" not in q["texto"].lower(), q
+    x, y = _meio(p, QC)
+    r = _valores(cdp(p, [_mover(x, y), _depois(200, _res(QC))]))[0]
+    assert r["vis"] and r["dentro"] and "Fase 7 · Lote 1" in r["txt"] and r["rz"] == r["dica"] and r["li"] == 3, r
+    cdp(p, _clique(x, y))
+    j = esperar(p, 'document.getElementById("bil-tx").textContent.startsWith("🟪")&&' + JAN, 10000)
+    assert j["texto"] == TEXTO_BIL, j
+    r = js(p, 'document.getElementById("bil-fe").click(),' + JAN)
+    assert not r["open"] and r["foco"] == "ciclo", r
+
+
+@COM_NAVEGADOR
+@pytest.mark.parametrize("aba", ["ao-vivo", "ciclo"])
+@pytest.mark.parametrize("tema", ["light", "dark"])
+@pytest.mark.parametrize("largura", [1280, 390])
+def test_bilhete_tema_e_largura(tela, aba, tema, largura):
+    """O resumo dentro da janela, sem cortar pela rolagem lateral do bloco, e a janela que cabe, no claro e no escuro.
+    Com a variável AB_FOTOS (uma pasta), grava as fotos da tela ali; sem ela, nada é gravado."""
+    p = tela
+    _escrever(p["notas"], ponte=PONTE_BIL, estado={"estado": "rodando"})
+    esperar(p, NOVO, 15000)
+    js(p, f'location.hash="#{aba}";true')
+    sel = QV if aba == "ao-vivo" else QC
+    esperar(p, f'document.querySelector({json.dumps(sel)})' + ('&&BIL.ciclo&&BIL.ciclo.assunto' if aba == "ciclo" else ""), 15000)
+    abre = _avaliar(f'new Promise(ok=>setTimeout(()=>{{const q=document.querySelector({json.dumps(sel)});q.scrollIntoView({{block:"center",inline:"center"}});const sem=document.documentElement.scrollWidth;'
+                    'q.dispatchEvent(new PointerEvent("pointerover",{bubbles:true,pointerType:"mouse"}));setTimeout(()=>{const r=document.getElementById("bres").getBoundingClientRect();'
+                    'ok({vis:!document.getElementById("bres").hidden,l:r.left,r:r.right,t:r.top,b:r.bottom,w:innerWidth,h:innerHeight,'
+                    'alarga:document.documentElement.scrollWidth-sem,largos:[...document.querySelectorAll("body *")].filter(e=>e.getBoundingClientRect().right>innerWidth+1&&e.offsetParent!==null&&!e.closest(".of,.fluxo,nav")).slice(0,8).map(e=>e.tagName+"#"+e.id+"."+e.className+":"+Math.round(e.getBoundingClientRect().right)),fundo:getComputedStyle(document.getElementById("bres")).backgroundColor})},300)},400))')
+    janela = _avaliar(f'new Promise(ok=>{{document.querySelector({json.dumps(sel)}).click();const f=()=>{{const t=document.getElementById("bil-tx");'
+                      'if(!t.textContent.startsWith("🟪"))return setTimeout(f,100);const r=document.getElementById("bil").getBoundingClientRect();'
+                      'ok({l:r.left,r:r.right,w:innerWidth,fundo:getComputedStyle(document.getElementById("bil")).backgroundColor})};f()})')
+    foto = ["Page.captureScreenshot", {"format": "png"}]
+    r = cdp(p, [["Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": tema}]}],
+                ["Emulation.setDeviceMetricsOverride", {"width": largura, "height": 844 if largura == 390 else 900, "deviceScaleFactor": 1, "mobile": False}],
+                abre, foto, janela, foto, _avaliar('document.getElementById("bil").close(),true')])  # fmt: skip
+    a, j = r[2]["result"]["value"], r[4]["result"]["value"]
+    assert a["vis"] and a["w"] == largura and a["l"] >= 8 and a["r"] <= largura - 8 and a["t"] >= 0 and a["b"] <= a["h"], a
+    assert a["alarga"] == 0, a  # o resumo aberto não alarga a página (a barra de abas já passa de 390 px, de antes)
+    escuro = tema == "dark"
+    assert (a["fundo"] == "rgb(28, 32, 40)") is escuro and (j["fundo"] == "rgb(28, 32, 40)") is escuro, (a, j)
+    assert j["l"] >= 0 and j["r"] <= largura, j
+    pasta = os.environ.get("AB_FOTOS")
+    if pasta:
+        for k, nome in ((3, "resumo"), (5, "janela")):
+            (Path(pasta) / f"{aba}-{tema}-{largura}-{nome}.png").write_bytes(base64.b64decode(r[k]["data"]))
+
+
+@COM_NAVEGADOR
+@pytest.mark.parametrize("aba", ["ao-vivo", "ciclo"])
+def test_bilhete_resumo_na_largura_visivel_com_barra_de_rolagem(tela, aba):
+    """A 390 px, com a barra de rolagem da página ocupando parte da largura, o resumo cabe na largura visível
+    (sem a barra): a borda direita aparece inteira, a 8 px dela."""
+    p = tela
+    _escrever(p["notas"], ponte=PONTE_BIL, estado={"estado": "rodando"})
+    esperar(p, NOVO, 15000)
+    js(p, f'location.hash="#{aba}";true')
+    sel = QV if aba == "ao-vivo" else QC
+    esperar(p, f'document.querySelector({json.dumps(sel)})' + ('&&BIL.ciclo&&BIL.ciclo.assunto' if aba == "ciclo" else ""), 15000)
+    barra = ('document.head.insertAdjacentHTML("beforeend","<style>html{overflow-y:scroll}html::-webkit-scrollbar{width:20px;background:#888}'
+             'html::-webkit-scrollbar-thumb{background:#444}</style>"),true')
+    abre = _avaliar(f'new Promise(ok=>setTimeout(()=>{{const q=document.querySelector({json.dumps(sel)});q.scrollIntoView({{block:"center",inline:"end"}});'
+                    'q.dispatchEvent(new PointerEvent("pointerover",{bubbles:true,pointerType:"mouse"}));setTimeout(()=>{const r=document.getElementById("bres").getBoundingClientRect();'
+                    'ok({vis:!document.getElementById("bres").hidden,l:r.left,r:r.right,b:r.bottom,w:innerWidth,cw:document.documentElement.clientWidth,'
+                    'ch:document.documentElement.clientHeight})},300)},400))')
+    r = cdp(p, [["Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": False}],
+                _avaliar(barra), abre])  # fmt: skip
+    a = r[2]["result"]["value"]
+    assert a["vis"] and a["w"] == 390 and a["w"] - a["cw"] >= 15, a  # a barra de rolagem de verdade, de 20 px
+    assert a["l"] >= 8 and a["r"] <= a["cw"] - 8 + 0.5 and a["b"] <= a["ch"], a

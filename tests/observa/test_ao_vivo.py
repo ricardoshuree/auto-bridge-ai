@@ -1158,6 +1158,17 @@ def test_o_observa_le_so_o_fila_json_e_os_bilhetes_que_esperam(notas):
         assert not f.permitido(fora), fora
 
 
+def test_assunto_da_fila_pula_a_linha_assunto_vazia(notas):
+    """A linha "Assunto:" vazia não é o assunto do bilhete da fila: vale a primeira linha Assunto com texto; só com a
+    vazia, nenhum. (A regex do resumo do bilhete, que aceita a vazia, tem nome próprio e não muda a da fila.)"""
+    (notas / "fila").mkdir()
+    base = "🟪 BILHETE · Claude do chat → Claude Code\nFase: 7 · Lote: {lote}\nCard: TASK-1\n\n{linhas}\n\nITENS\n\n1. Um\n\nFIM DO BILHETE\n"
+    (notas / "fila" / "1-lote-2.md").write_text(base.format(lote="2", linhas="Assunto:\nAssunto: o certo"), encoding="utf-8")
+    (notas / "fila" / "2-lote-3.md").write_text(base.format(lote="3", linhas="Assunto:"), encoding="utf-8")
+    esperando = observa.Fontes(notas).bilhetes_da_fila(None)["esperando"]
+    assert [(e["lote"], e["assunto"]) for e in esperando] == [("2", "o certo"), ("3", None)]
+
+
 @precisa_node
 def test_a_pagina_mostra_a_linha_so_com_fila_e_escapa_o_texto(notas):
     pasta = _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, LOTE)

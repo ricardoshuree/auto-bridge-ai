@@ -1,8 +1,9 @@
 # 04 · Atualizar o método num projeto
 
 Quando o modelo do auto-bridge ganha uma versão nova, a cópia dentro do projeto (`<projeto>\auto-bridge\`) não muda
-sozinha. Este guia é o **caminho manual**: troca a **base** do método e nunca sobrescreve o que é do
-projeto. Com o método como subpasta do projeto, atualizar é raro.
+sozinha. O caminho curto é o **`update.ps1`**, logo abaixo: um comando confere, mostra o que muda, pergunta e troca a
+**base** do método num branch próprio, sem nunca sobrescrever o que é do projeto. Os passos 1 a 7 ficam como o
+**caminho manual**, o mesmo trabalho bloco a bloco. Com o método como subpasta do projeto, atualizar é raro.
 
 ## Como ler este guia
 
@@ -11,6 +12,41 @@ se der errado e o próximo passo. Cada bloco de comando vem com a marca 🟢 log
 
 Os blocos usam as variáveis do guia 02, passo 1 (`$modelo` e `$projeto`). **Num terminal novo, cole antes aquele
 bloco** com os valores do projeto.
+
+## O caminho curto: o update.ps1
+
+- **Quem faz:** pessoa ou Claude Code; ou o chat, pelo prompt de instalação (`docs\instalacao\prompt-de-instalacao.md`):
+  numa pasta que já tem o auto-bridge, ele segue pela atualização e monta a caixa com `-Sim`. **Onde:** PowerShell.
+
+🟢 **Terminal (PowerShell) · copie e cole:**
+```powershell
+cd $modelo
+powershell -NoProfile -ExecutionPolicy Bypass -File .\update.ps1 -Projeto $projeto
+#pronto
+```
+
+- **O que faz:** um `git fetch` na pasta do modelo e a versão nova (a maior entre a da pasta e a do GitHub, comparadas
+  por números). Mostra o projeto, a versão de hoje e a nova, o branch de hoje e o novo (`auto-bridge-<versão com
+  hífens>`), o que troca, o que não troca e os campos novos do `bridge.yaml`, e pergunta uma vez `Atualizar agora?
+  (S/N)`: só `s` ou `sim` atualiza (a linha `#pronto` da caixa não vale como resposta). Com o sim: o `git pull
+  --ff-only` da pasta do modelo, se o GitHub tem a versão mais nova; o branch novo; a cópia de segurança em
+  `x_backup\update\<data>\` da cópia; os passos 4 a 6 deste guia; um commit só da `auto-bridge` (os registros de
+  `bridge-notes\` por guardar ficam fora). Nada é enviado.
+- **O que esperar:** a última linha `ATUALIZAÇÃO PRONTA`, com "O que é seu" logo acima (colar de novo as Instruções do
+  Project, se a base do `soul.md` mudou; reiniciar o Claude Desktop; os campos novos, desligados; juntar o branch). O
+  resultado fica em `bridge-notes\instalacao.json` da cópia, com `"tipo": "atualizacao"`.
+- **Opções:** `-SoConferir` (tudo, menos mudar); `-Sim` (não pergunta: o sim já foi dado no chat; nunca passa por
+  cima de uma recusa). Sem `-Projeto`, na pasta do modelo, ele lista os projetos com auto-bridge registrados no Claude
+  Desktop, com a versão de cada um, e você escolhe pelo número. Dentro da cópia (`<projeto>\auto-bridge`), o
+  `update.ps1` dela chama o do modelo para o próprio projeto.
+- **Se der errado:** `NADA A ATUALIZAR` → o projeto já está na versão mais nova (nada mudou). `❌ recusado: …` e
+  `FALTA RESOLVER: N` → lote rodando, pasta fora do git ou de um branch, merge pela metade, mudança por guardar na
+  base da cópia (inclusive no `bridge.yaml`, no `soul.md` ou no `CLAUDE.md` dela) ou branch novo que já existe: a
+  linha de baixo diz o que fazer; nada foi mudado. `NÃO ATUALIZEI: o passo "…" falhou (…)` → o projeto voltou ao
+  branch e aos arquivos de antes; resolva o que a linha diz e rode de novo. Com o `python.exe` da cópia preso pela
+  ponte aberta, a linha diz que falta reiniciar o Claude Desktop.
+- **O próximo é** o reinício (passo 7, a parte do reinício) e, se a ponte não responder, o guia 05 ("A ponte não
+  responde depois de atualizar").
 
 ## O que se troca e o que nunca se sobrescreve
 
@@ -27,6 +63,9 @@ nova.
 A pasta `tests\` do modelo não vai para a cópia: são os testes do próprio auto-bridge, e o comando de testes do projeto
 não deve encontrá-los. Uma cópia antiga que ainda tem `<projeto>\auto-bridge\tests\` segue
 funcionando, e o doctor não reclama dela; a pasta pode sair: mova-a para `z_quarentena\` da cópia e faça o commit.
+
+Os passos 1 a 7, daqui em diante, são o **caminho manual**: o mesmo trabalho do `update.ps1`, bloco a bloco, no
+branch em que a pasta está.
 
 ## Passo 1 · Conferir as versões
 
@@ -88,13 +127,14 @@ Copy-Item (Join-Path $copia 'bridge-notes\soul.md'), (Join-Path $copia 'bridge-n
 🟢 **Terminal (PowerShell) · copie e cole:**
 ```powershell
 $copia = Join-Path $projeto 'auto-bridge'
-robocopy $modelo $copia /E /XD (Join-Path $modelo '.git') (Join-Path $modelo 'bridge-notes') (Join-Path $modelo 'x_backup') (Join-Path $modelo 'z_quarentena') (Join-Path $modelo 'Claude outputs') (Join-Path $modelo 'docs\planejamento') (Join-Path $modelo 'tools-bridge\.venv') (Join-Path $modelo 'tests') __pycache__ .pytest_cache /XF (Join-Path $modelo 'bridge.yaml') /NFL /NDL /NJH /NP
+robocopy $modelo $copia /E /XD (Join-Path $modelo '.git') (Join-Path $modelo 'bridge-notes') (Join-Path $modelo 'x_backup') (Join-Path $modelo 'z_quarentena') (Join-Path $modelo 'Claude outputs') (Join-Path $modelo 'docs\planejamento') (Join-Path $modelo 'tools-bridge\.venv') (Join-Path $modelo 'tests') __pycache__ .pytest_cache /XF (Join-Path $modelo '.git') (Join-Path $modelo 'bridge.yaml') (Join-Path $modelo 'tools-bridge\observa\.observa.log') /NFL /NDL /NJH /NP
 if ($LASTEXITCODE -ge 8) { "ERRO: o robocopy terminou com o código $LASTEXITCODE" } else { "Base copiada (código $LASTEXITCODE do robocopy; de 0 a 7 é sucesso)." }
 #pronto
 ```
 
 - **O que esperar:** o resumo do robocopy (diretórios e arquivos copiados) e `Base copiada …`. O `bridge.yaml` e o
-  `bridge-notes\` da cópia não são tocados.
+  `bridge-notes\` da cópia não são tocados. O `.git` fica de fora como pasta e também como arquivo (num modelo tirado
+  por `git worktree`, ele é um arquivo).
 - **Se der errado:** `ERRO: … código 8` ou mais → arquivo em uso ou sem permissão: feche o que estiver aberto na
   cópia e rode de novo (o backup do passo 3 e o commit anterior continuam lá).
 - **O próximo é** o passo 5.
@@ -172,6 +212,23 @@ git -C $projeto status --short
 - **Se as instruções do Project mudaram** (a base do `soul.md`): copie o `soul.md` de novo para as Instruções do
   Project (guia 02, passo 9).
 - **O próximo é** o guia `03-dia-a-dia.md`.
+
+## Da 0.5.1 para a 0.6.0
+
+O `update.ps1` (o caminho curto, acima) faz tudo; os passos 1 a 7 também servem, sem nada a mais:
+
+- **Quem está numa versão sem o `update.ps1`** (a 0.5.1 e as anteriores): a cópia ainda não tem o comando. Comece pelo
+  prompt de instalação, numa sessão nova (ele baixa ou atualiza a pasta do modelo e roda o `update.ps1` dela), ou
+  rode o `update.ps1` da pasta do modelo com `-Projeto`, como na caixa do caminho curto. Depois da 0.6.0, o
+  `update.ps1` da cópia também serve.
+- **As instruções:** os modelos das instruções não mudaram na 0.6.0: o passo 5 diz `sem mudança` nos dois arquivos, e
+  as Instruções do Project não precisam ser coladas de novo.
+- **O `bridge.yaml`:** só a linha `versao_metodo` muda. A 0.6.0 não pede campo novo.
+- **O que chega à cópia:** o `update.ps1`, o observa com o bilhete no passo 2 do ciclo (o resumo no mouse e o bilhete
+  inteiro no clique) e o prompt de instalação que segue pela atualização.
+- **O reinício:** o código da ponte não mudou na 0.6.0; o reinício do Claude Desktop pela bandeja, que o `update.ps1`
+  pede em toda atualização, deixa a ponte com os arquivos novos. O observa que já está aberto segue com a tela antiga
+  até o `start.ps1 restart`, na pasta `auto-bridge`, e um Ctrl+F5 na página.
 
 ## Da 0.5.0 para a 0.5.1
 
