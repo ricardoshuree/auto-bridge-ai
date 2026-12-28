@@ -118,6 +118,14 @@ What was adopted and rejected from each one, with the version consulted, is in [
 Newest first. To bring a new version into a project that already uses the method, see
 [guide 04](docs/04-atualizar-o-metodo.md).
 
+### 0.5.1
+
+- The installation asks whether the project's repository is public and warns, before the first push, what everyone will see.
+- The doctor warns about a test file outside the tester's parts, and the tester warns when the parts change mid-batch.
+- The cycle drawing and the illustrated guide show autonomy: at Gate 3, the chat's review can count as your yes.
+- Invalid numbers that reach observa and the bridge (port, size, pid) are refused with a clear message, never with
+  an internal error.
+
 ### 0.5.0
 
 - Chat autonomy: the chat's review that passes the method's criteria counts as your yes at delivery.

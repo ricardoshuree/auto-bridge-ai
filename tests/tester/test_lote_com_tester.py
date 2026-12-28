@@ -288,3 +288,55 @@ def test_bilhete_que_chega_a_fila_na_espera_do_veredicto_fica_marcado_na_hora(ab
     est, pasta = _lote([("commit", "codigo.txt", "bom \n", "Fase 1 · Lote 1 · item 1/2: um"), ("item", 1), ("item", 2), ("bilhete",)])
     assert vistos["voltas"] >= 3 and est["tester_veredicto"] == "passou", (vistos, est.get("tester_fechamento"))
     assert vistos["marca"] and vistos["marca"]["bilhetes"] == ["1-lote-2.md"], vistos
+
+
+# ── o recado das partes mudadas ─────────────────────────────────────────────
+
+
+def test_recado_das_partes_mudadas_uma_vez_por_commit(ab, tmp_path):
+    ab()
+    pasta = tmp_path / "exec"
+    pasta.mkdir()
+    pm = {"commit": "a1b2c3d4e5", "curto": "a1b2c3d", "entraram": ["pytest tests/c"], "sairam": [],
+          "texto": "o commit a1b2c3d mudou as partes do tester no bridge.yaml (entraram 1: pytest tests/c): este lote "
+                   "segue com as 2 partes do começo; as novas valem no próximo lote"}  # fmt: skip
+    tester.gravar_json(pasta / "tester.json", {"situacao": "testando", "commits": [], "partes_mudadas": pm})
+    sinal: dict = {}
+    r = executor.recados_do_tester(pasta, sinal)
+    assert r == [f"Recado da ponte: {pm['texto']}. Nada muda neste lote; se a mudança foi de propósito, diga no bilhete de volta."]
+    assert executor.recados_do_tester(pasta, sinal) == []
+    eventos = (pasta / "eventos.jsonl").read_text(encoding="utf-8")
+    assert "partes mudadas no commit a1b2c3d: recado entregue" in eventos
+
+
+def test_um_recado_por_mudanca_das_partes_nos_commits_seguidos(ab, tmp_path):
+    raiz = ab()
+    arq = raiz / "bridge.yaml"
+    um, dois = f"{PY} parte.py um", f"{PY} parte.py dois"
+    cfg = tester.Config(ligado=True, partes=[um, dois], partes_juntas=2, preparo=None, timeout_s=60)
+    pasta = tmp_path / "exec"
+    t = tester.Tester(raiz, pasta, cfg, notas="bridge-notes", arquivo_config=arq)
+    sinal: dict = {}
+
+    def partes(*p: str) -> str:
+        return arq.read_text(encoding="utf-8").split("tester: true")[0] + (
+            "tester: true\nexecucao:\n  partes_testes:\n" + "".join(f"    - '{x}'\n" for x in p) + "  partes_juntas: 2\n")
+
+    antes = _git(raiz, "rev-parse", "HEAD")
+    x = _commit(raiz, "bridge.yaml", partes(um, f"{PY} parte.py tres"), "Fase 1 · Lote 1 · item 1/1: x")
+    t.conferir_partes(x, antes)
+    r = executor.recados_do_tester(pasta, sinal)
+    assert len(r) == 1 and f"o commit {x[:7]} mudou as partes" in r[0]
+    anterior = x
+    for k in ("y", "z"):  # Y e Z não tocam no bridge.yaml: nenhum recado a mais
+        c = _commit(raiz, "codigo.txt", f"{k}\n", f"Fase 1 · Lote 1 · item 1/1: {k}")
+        t.conferir_partes(c, anterior)
+        anterior = c
+        assert executor.recados_do_tester(pasta, sinal) == []
+    w = _commit(raiz, "bridge.yaml", partes(um, f"{PY} parte.py quatro"), "Fase 1 · Lote 1 · item 1/1: w")
+    t.conferir_partes(w, anterior)
+    r = executor.recados_do_tester(pasta, sinal)
+    assert len(r) == 1 and f"o commit {w[:7]} mudou as partes" in r[0] and "parte.py quatro" in r[0]
+    assert executor.recados_do_tester(pasta, sinal) == []
+    eventos = (pasta / "eventos.jsonl").read_text(encoding="utf-8")
+    assert eventos.count("partes mudadas no commit") == 2

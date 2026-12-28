@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.2 |
-| Data | 25/12/2026 |
+| Versão | 0.3 |
+| Data | 28/12/2026 |
 | Quem lê | O Claude do chat, depois da etapa 8 do `prompt-de-instalacao.md` |
 | Resultado | A concepção aprovada pelo dono, os cards no quadro e o primeiro bilhete entregue e devolvido |
 
@@ -61,9 +61,10 @@ Escreva o bilhete pelo modelo `auto-bridge\knowledge-bridge\modelos\bilhete.md`,
    no mesmo arquivo, quando a concepção as definir, a `porta_reservada` (a porta do programa) e a `pasta_fora_do_git` (a pasta de dados que
    não vai para o git).
 
-É pequeno de propósito: prova o caminho inteiro antes do trabalho de verdade. Mostre o bilhete e **espere o sim 2**. Depois grave no fim do `ponte.md`,
-entregue pela ponte e diga ao dono como acompanhar: na pasta `auto-bridge`, o `start.ps1` abre a tela **observa**, com o lote ao vivo, o custo, o quadro
-e o botão Parar.
+É pequeno de propósito: prova o caminho inteiro antes do trabalho de verdade. Se o bilhete envia o projeto a um repositório remoto, e ninguém
+perguntou ainda, pergunte se ele é público. Se for, ou se o dono não souber, avise que qualquer pessoa verá a pasta `auto-bridge` inteira. Sem
+resposta clara, não envia. Mostre o bilhete e **espere o sim 2**. Depois grave no fim do `ponte.md`, entregue pela ponte e diga ao dono como
+acompanhar: na pasta `auto-bridge`, o `start.ps1` abre a tela **observa**, com o lote ao vivo, o custo, o quadro e o botão Parar.
 Na mesma resposta da entrega, agende uma volta a esta conversa para daqui a 10 minutos e diga a hora ao dono; sem
 como agendar, diga isso e peça para ele escrever "terminou" quando o observa mostrar o fim.
 

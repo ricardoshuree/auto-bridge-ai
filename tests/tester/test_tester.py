@@ -440,3 +440,141 @@ def test_linha_de_comando_testar_a_mao(tmp_path):
                        cwd=raiz, env=amb, capture_output=True, text=True, encoding="utf-8", timeout=300)  # fmt: skip
     assert r.returncode == 0, r.stdout + r.stderr
     assert "veredicto: passou" in r.stdout and "partes juntas: 2" in r.stdout and _copias(raiz) == []
+
+
+# ── as partes mudadas no meio do lote ───────────────────────────────────────
+
+
+def _yaml_partes(*partes: str, comentario: str = "") -> str:
+    return ("tester: true\nexecucao:\n" + (f"  # {comentario}\n" if comentario else "")
+            + "  partes_testes:\n" + "".join(f"    - '{p}'\n" for p in partes))  # fmt: skip
+
+
+def _com_bridge_yaml(tmp_path, *partes: str) -> tuple[Path, Path]:
+    raiz = _repo(tmp_path)
+    arq = raiz / "bridge.yaml"
+    _commit(raiz, "bridge.yaml", _yaml_partes(*partes), "Fase 1 · Lote 1 · item 1/3: bridge.yaml")
+    return raiz, arq
+
+
+def test_partes_mudadas_no_commit_avisam_sem_mudar_as_do_lote(tmp_path):
+    raiz, arq = _com_bridge_yaml(tmp_path, "pytest tests/a", "pytest tests/b")
+    t = tester.Tester(raiz, tmp_path / "e", _cfg(["pytest tests/a", "pytest tests/b"]), notas="bridge-notes", arquivo_config=arq)
+    c = _commit(raiz, "bridge.yaml", _yaml_partes("pytest tests/a", "pytest tests/c"), "Fase 1 · Lote 1 · item 2/3: partes")
+    t.conferir_partes(c)
+    pm = tester.ler_json(tmp_path / "e" / "tester.json")["partes_mudadas"]
+    assert pm["commit"] == c and pm["entraram"] == ["pytest tests/c"] and pm["sairam"] == ["pytest tests/b"]
+    assert pm["texto"] == (f"o commit {c[:7]} mudou as partes do tester no bridge.yaml (entraram 1: pytest tests/c · "
+                           "saíram 1: pytest tests/b): este lote segue com as 2 partes do começo; as novas valem no próximo lote")  # fmt: skip
+    assert t.cfg.partes == ["pytest tests/a", "pytest tests/b"]
+    volta = _commit(raiz, "bridge.yaml", _yaml_partes("pytest tests/a", "pytest tests/b"), "Fase 1 · Lote 1 · item 2/3: volta")
+    t.conferir_partes(volta)
+    assert tester.ler_json(tmp_path / "e" / "tester.json")["partes_mudadas"] is None
+
+
+def test_bridge_yaml_mudado_so_no_comentario_nao_avisa(tmp_path):
+    raiz, arq = _com_bridge_yaml(tmp_path, "pytest tests/a")
+    t = tester.Tester(raiz, tmp_path / "e", _cfg(["pytest tests/a"]), notas="bridge-notes", arquivo_config=arq)
+    c = _commit(raiz, "bridge.yaml", _yaml_partes("pytest tests/a", comentario="só um comentário"), "Fase 1 · Lote 1 · item 2/3: c")
+    t.conferir_partes(c)
+    assert t.estado["partes_mudadas"] is None
+
+
+def test_commits_depois_do_que_mudou_as_partes_nao_regravam_o_aviso(tmp_path):
+    raiz, arq = _com_bridge_yaml(tmp_path, "pytest tests/a", "pytest tests/b")
+    t = tester.Tester(raiz, tmp_path / "e", _cfg(["pytest tests/a", "pytest tests/b"]), notas="bridge-notes", arquivo_config=arq)
+    antes = _git(raiz, "rev-parse", "HEAD")
+    x = _commit(raiz, "bridge.yaml", _yaml_partes("pytest tests/a", "pytest tests/c"), "Fase 1 · Lote 1 · item 2/3: partes")
+    t.conferir_partes(x, antes)
+    gravado = (tmp_path / "e" / "tester.json").read_bytes()
+    y = _commit(raiz, "codigo.txt", "y\n", "Fase 1 · Lote 1 · item 2/3: y")
+    t.conferir_partes(y, x)
+    z = _commit(raiz, "codigo.txt", "z\n", "Fase 1 · Lote 1 · item 3/3: z")
+    t.conferir_partes(z, y)
+    t.conferir_partes(z)  # sem o último visto (o testar à mão): o mesmo
+    pm = tester.ler_json(tmp_path / "e" / "tester.json")["partes_mudadas"]
+    assert pm["commit"] == x and pm["curto"] == x[:7] and pm["texto"].startswith(f"o commit {x[:7]} mudou as partes")
+    assert (tmp_path / "e" / "tester.json").read_bytes() == gravado  # nem regravado
+
+
+def test_dois_commits_entre_duas_voltas_o_aviso_traz_o_que_mudou(tmp_path):
+    raiz, arq = _com_bridge_yaml(tmp_path, "pytest tests/a", "pytest tests/b")
+    t = tester.Tester(raiz, tmp_path / "e", _cfg(["pytest tests/a", "pytest tests/b"]), notas="bridge-notes", arquivo_config=arq)
+    antes = _git(raiz, "rev-parse", "HEAD")
+    x = _commit(raiz, "bridge.yaml", _yaml_partes("pytest tests/a", "pytest tests/c"), "Fase 1 · Lote 1 · item 2/3: partes")
+    c = _commit(raiz, "bridge.yaml", _yaml_partes("pytest tests/c", "pytest tests/a", comentario="só a ordem e um comentário"),
+                "Fase 1 · Lote 1 · item 2/3: ordem")  # fmt: skip
+    y = _commit(raiz, "codigo.txt", "y\n", "Fase 1 · Lote 1 · item 2/3: y")
+    t.conferir_partes(y, antes)
+    pm = t.estado["partes_mudadas"]
+    assert pm["commit"] == x and c != x and pm["entraram"] == ["pytest tests/c"] and pm["sairam"] == ["pytest tests/b"]
+
+
+def test_outra_mudanca_nas_partes_da_aviso_novo_com_o_commit_dela(tmp_path):
+    raiz, arq = _com_bridge_yaml(tmp_path, "pytest tests/a", "pytest tests/b")
+    t = tester.Tester(raiz, tmp_path / "e", _cfg(["pytest tests/a", "pytest tests/b"]), notas="bridge-notes", arquivo_config=arq)
+    x = _commit(raiz, "bridge.yaml", _yaml_partes("pytest tests/a", "pytest tests/c"), "Fase 1 · Lote 1 · item 2/3: partes")
+    t.conferir_partes(x)
+    y = _commit(raiz, "codigo.txt", "y\n", "Fase 1 · Lote 1 · item 2/3: y")
+    t.conferir_partes(y, x)
+    w = _commit(raiz, "bridge.yaml", _yaml_partes("pytest tests/a", "pytest tests/d"), "Fase 1 · Lote 1 · item 3/3: de novo")
+    t.conferir_partes(w, y)
+    pm = t.estado["partes_mudadas"]
+    assert pm["commit"] == w and pm["entraram"] == ["pytest tests/d"] and pm["texto"].startswith(f"o commit {w[:7]} mudou")
+    volta = _commit(raiz, "bridge.yaml", _yaml_partes("pytest tests/b", "pytest tests/a"), "Fase 1 · Lote 1 · item 3/3: volta")
+    t.conferir_partes(volta, w)  # de volta às do começo, noutra ordem: o aviso sai
+    assert t.estado["partes_mudadas"] is None
+
+
+def test_partes_so_reordenadas_nao_avisam(tmp_path):
+    raiz, arq = _com_bridge_yaml(tmp_path, "pytest tests/a", "pytest tests/b")
+    t = tester.Tester(raiz, tmp_path / "e", _cfg(["pytest tests/a", "pytest tests/b"]), notas="bridge-notes", arquivo_config=arq)
+    antes = _git(raiz, "rev-parse", "HEAD")
+    r = _commit(raiz, "bridge.yaml", _yaml_partes("pytest tests/b", "pytest tests/a"), "Fase 1 · Lote 1 · item 2/3: ordem")
+    t.conferir_partes(r, antes)
+    assert t.estado["partes_mudadas"] is None and not (tmp_path / "e" / "tester.json").exists()
+
+
+def test_comando_testes_mudado_sem_partes_avisa(tmp_path):
+    raiz = _repo(tmp_path)
+    arq = raiz / "bridge.yaml"
+    _commit(raiz, "bridge.yaml", "tester: true\nexecucao:\n  comando_testes: 'pytest'\n", "Fase 1 · Lote 1 · item 1/3: y")
+    t = tester.Tester(raiz, tmp_path / "e", _cfg(["pytest"]), notas="bridge-notes", arquivo_config=arq)
+    c = _commit(raiz, "bridge.yaml", "tester: true\nexecucao:\n  comando_testes: 'pytest -x'\n", "Fase 1 · Lote 1 · item 2/3: y")
+    t.conferir_partes(c)
+    assert t.estado["partes_mudadas"]["entraram"] == ["pytest -x"] and t.estado["partes_mudadas"]["sairam"] == ["pytest"]
+
+
+def test_partes_lidas_do_commit_nunca_do_disco(tmp_path):
+    raiz, arq = _com_bridge_yaml(tmp_path, "pytest tests/a")
+    t = tester.Tester(raiz, tmp_path / "e", _cfg(["pytest tests/a"]), notas="bridge-notes", arquivo_config=arq)
+    arq.write_text(_yaml_partes("pytest tests/a", "pytest tests/z"), encoding="utf-8")  # gravando, sem commit
+    t.conferir_partes(_git(raiz, "rev-parse", "HEAD"))
+    assert t.estado["partes_mudadas"] is None
+    sem_arquivo = tester.Tester(raiz, tmp_path / "e2", _cfg(["pytest tests/a"]), notas="bridge-notes")
+    sem_arquivo.conferir_partes(_git(raiz, "rev-parse", "HEAD"))  # sem o bridge.yaml dito: nada a conferir
+    assert sem_arquivo.estado["partes_mudadas"] is None
+
+
+def test_vigiar_avisa_as_partes_mudadas_no_esperar(tmp_path, base_copias):
+    raiz, arq = _com_bridge_yaml(tmp_path, f"{PY} parte.py um")
+    pasta = tmp_path / "exec"
+    t = tester.Tester(raiz, pasta, _cfg([f"{PY} parte.py um"]), ident="20270101-000000-000002", notas="bridge-notes",
+                      base_copias=base_copias, arquivo_config=arq)  # fmt: skip
+    th = threading.Thread(target=t.rodar, daemon=True)
+    th.start()
+    try:
+        t0 = time.monotonic()
+        while tester.ler_json(pasta / "tester.json").get("situacao") != tester.ESPERANDO_COMMIT:
+            assert time.monotonic() - t0 < 60
+            time.sleep(0.2)
+        c = _commit(raiz, "bridge.yaml", _yaml_partes(f"{PY} parte.py um", f"{PY} parte.py dois"), "Fase 1 · Lote 1 · item 2/3: p")
+        linhas: list[str] = []
+        assert tester.esperar(pasta, raiz, 60, intervalo_s=0.2, saida=linhas.append, notas="bridge-notes") == 0
+        assert linhas[0].startswith("tester: passou") and f"aviso: o commit {c[:7]} mudou as partes" in linhas[0]
+        e = tester.ler_json(pasta / "tester.json")
+        assert len(e["commits"][-1]["partes"]) == 1 and e["partes_mudadas"]["entraram"] == [f"{PY} parte.py dois"]
+    finally:
+        (pasta / tester.ARQUIVO_PARAR).write_text("x")
+        th.join(60)
+    assert _copias(raiz) == []

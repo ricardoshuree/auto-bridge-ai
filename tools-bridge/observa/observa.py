@@ -1647,7 +1647,7 @@ def recusa(hosts: list[str], cliente: str, porta: int, aceitos: set[str]) -> tup
     if len(hosts) != 1:
         return 400, "cabeçalho Host ausente ou repetido: recusado"
     nome, sep, p = hosts[0].strip().lower().rpartition(":")
-    if not sep or not p.isdigit() or int(p) != porta:
+    if not sep or not (p.isascii() and p.isdigit()) or int(p) != porta:  # só de 0 a 9 (o ² também é isdigit)
         return 421, f"Host {hosts[0][:80]!r} sem a porta {porta}: recusado"
     if nome not in aceitos:
         return 421, f"Host {hosts[0][:80]!r} desconhecido: recusado (DNS rebinding)"
@@ -1755,8 +1755,8 @@ class Pedido(BaseHTTPRequestHandler):
         tipo = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         if tipo != "application/json":
             return 415, "tipo do corpo precisa ser application/json"
-        tamanho = self.headers.get("Content-Length")
-        if tamanho is None or not tamanho.strip().isdigit():
+        tamanho = (self.headers.get("Content-Length") or "").strip()
+        if not (tamanho.isascii() and tamanho.isdigit()):  # só de 0 a 9 (o ² também é isdigit)
             return 413, "corpo sem tamanho (Content-Length): recusado"
         if int(tamanho) > ajustes.CORPO_MAXIMO:
             return 413, f"corpo acima de {ajustes.CORPO_MAXIMO // 1024} KB: recusado"
@@ -1766,7 +1766,7 @@ class Pedido(BaseHTTPRequestHandler):
         """Lê e joga fora o corpo recusado de tamanho conhecido (até `limite`): fechar sem ler faz o
         Windows anular a conexão, e o navegador veria erro de rede em vez do motivo."""
         tamanho = (self.headers.get("Content-Length") or "").strip()
-        if not tamanho.isdigit() or int(tamanho) > limite:
+        if not (tamanho.isascii() and tamanho.isdigit()) or int(tamanho) > limite:  # só de 0 a 9
             return
         try:
             self.connection.settimeout(5)
@@ -1901,7 +1901,7 @@ def dono_da_porta(porta: int) -> str | None:
         if len(partes) >= 5 and partes[1].endswith(f":{porta}") and partes[2] in ("0.0.0.0:0", "[::]:0"):  # fmt: skip
             pid = partes[-1]
             break
-    if pid is None or not pid.isdigit():
+    if pid is None or not (pid.isascii() and pid.isdigit()):  # só de 0 a 9 (o ² também é isdigit)
         return None
     try:
         r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,

@@ -1055,7 +1055,7 @@ def test_as_novidades_comecam_pela_versao_do_bridge_yaml_e_vao_da_mais_nova_para
     texto = LEIAME[idioma].read_text(encoding="utf-8")
     secao = texto.split("\n" + titulo, 1)[1].split("\n## ", 1)[0]
     versoes = re.findall(r"(?m)^### (\d+)\.(\d+)\.(\d+)\s*$", secao)
-    assert [".".join(v) for v in versoes] == ["0.5.0", "0.4.0", "0.3.0", "0.2.0"]
+    assert [".".join(v) for v in versoes] == ["0.5.1", "0.5.0", "0.4.0", "0.3.0", "0.2.0"]
     atual = re.search(r"(?m)^versao_metodo:\s*(\S+)", (RAIZ / "bridge.yaml").read_text(encoding="utf-8")).group(1)
     assert ".".join(versoes[0]) == atual
     assert versoes == sorted(versoes, key=lambda v: tuple(map(int, v)), reverse=True)
@@ -1069,6 +1069,16 @@ def test_a_linha_do_tools_bridge_cita_o_tester_e_o_revisor_e_o_ingles_diz_your_y
     assert "the tester" in linha_en and "the reviewer" in linha_en, linha_en
     assert "can count as your yes at delivery" in en and "the chat's review counts as your yes)" in en
     assert "count as it" not in en and "counts as it" not in en
+
+
+def test_o_roteiro_a_pergunta_se_o_repositorio_e_publico_e_o_ingles_diz_reach_observa():
+    roteiro = " ".join((RAIZ / "docs" / "instalacao" / "a-projeto-novo.md").read_text(encoding="utf-8").split())
+    passo5 = roteiro.split("## Passo 5", 1)[1].split("## Passo 6", 1)[0]
+    assert ("Se o bilhete envia o projeto a um repositório remoto, e ninguém perguntou ainda, pergunte se ele é público. "
+            "Se for, ou se o dono não souber, avise que qualquer pessoa verá a pasta `auto-bridge` inteira. "
+            "Sem resposta clara, não envia.") in passo5
+    en = LEIAME["en"].read_text(encoding="utf-8")
+    assert "reach observa and the bridge" in en and "the observa" not in en
 
 
 @pytest.mark.parametrize("idioma", ["pt", "en"])

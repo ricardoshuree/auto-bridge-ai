@@ -9,6 +9,7 @@ import asyncio
 import gzip
 import json
 import os
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -483,3 +484,21 @@ def test_comparar_nunca_devolve_menos_zero(cont, sdk, origem, cont_):
     r = contador.comparar(cont, sdk, origem, cont_)
     assert r["diferenca_usd"] == 0 and math.copysign(1, r["diferenca_usd"]) == 1
     assert json.dumps(r["diferenca_usd"]) == "0.0" and math.copysign(1, r["custo_sdk_proprio_usd"]) == 1
+
+
+# ── O tamanho do corpo só com algarismos de 0 a 9 ────────────────────────────
+
+
+@pytest.mark.parametrize("tamanho", ["²", "1²", "³"])
+def test_tamanho_com_algarismo_de_fora_vira_411_sem_somar(receptor, tamanho):
+    """Content-Length com ² passa no isdigit e o int() recusa: antes, erro interno e a conexão caía sem
+    resposta; agora, a recusa do corpo sem Content-Length, com o aviso."""
+    with socket.create_connection(("127.0.0.1", receptor.porta), timeout=10) as c:
+        c.sendall(
+            f"POST {receptor.caminho} HTTP/1.1\r\nHost: 127.0.0.1:{receptor.porta}\r\n"
+            f"Content-Type: application/json\r\nContent-Length: {tamanho}\r\n\r\n{{}}".encode("latin-1")
+        )
+        resposta = b"".join(iter(lambda: c.recv(4096), b"")).decode("utf-8", "replace")  # até o servidor fechar
+    assert resposta.startswith("HTTP/1.") and " 411 " in resposta.split("\r\n")[0], resposta[:200]
+    r = receptor.fechar(espera_s=0)
+    assert r["chamadas"] == 0 and any("(411)" in a["texto"] for a in r["avisos"])

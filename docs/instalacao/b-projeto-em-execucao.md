@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.4 |
-| Data | 25/12/2026 |
+| Versão | 0.5 |
+| Data | 28/12/2026 |
 | Quem lê | O Claude do chat, depois da etapa 8 do `prompt-de-instalacao.md` |
 | Resultado | O retrato do projeto conferido pelo dono, as regras dele no método, o quadro em dia e a primeira mudança pequena entregue |
 
@@ -35,6 +35,9 @@ projeto e grava um único arquivo novo, `docs\raio-x-do-projeto.md`. O raio-X tr
 - senha ou chave guardada no código: só o caminho do arquivo, nunca o valor.
 
 Rodar os testes pode gravar dados, gastar dinheiro ou chamar sistemas de verdade. Se houver esse risco, pergunte ao dono antes de pôr no bilhete.
+
+O bilhete diz se o branch será enviado ao repositório remoto. Se ele for público, ou se o dono não souber, avise que o raio-X lista as fragilidades
+do código e pergunte: enviar, ou deixar só neste computador. Sem resposta clara, não envia.
 
 Mostre o bilhete e **espere o sim 1**. Depois grave no fim do `ponte.md` e entregue pela ponte (a
 ferramenta que começa com o prefixo do projeto e termina em `entregar`).

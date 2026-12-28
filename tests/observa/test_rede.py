@@ -253,3 +253,25 @@ def test_pagina_vista_de_outro_aparelho_da_rede_nao_conta(notas, maquina, monkey
     ob2.pagina_vista("127.0.0.5")
     assert ob2.saude()["pagina_vista_ha_s"] == 0
 
+
+
+# ── A porta do Host só com algarismos de 0 a 9 ───────────────────────────────
+
+
+@pytest.mark.parametrize("escrita", ["²", "8²", "٨٠", "８０"])
+def test_porta_do_host_so_com_algarismos_de_0_a_9(escrita):
+    """O ² passa no isdigit e o int() recusa (antes: erro interno); o ٨٠ e o ８０ o int() lê como 80 (antes:
+    aceitos). Agora todos recebem a recusa de uma porta errada."""
+    r = observa.recusa([f"127.0.0.1:{escrita}"], "127.0.0.1", 80, observa.hosts_aceitos(False))
+    assert r is not None and r[0] == 421 and "sem a porta 80" in r[1]
+
+
+@pytest.mark.parametrize("modo", ["local", "rede"])
+def test_host_com_porta_em_sobrescrito_recusado_pela_rede(request, modo):
+    """Pelo HTTP, o cabeçalho chega em latin-1: dos algarismos de fora, só o ¹, o ² e o ³ chegam. Antes, o
+    pedido derrubava a conexão sem resposta; agora é 421, com o motivo."""
+    srv = request.getfixturevalue(modo)
+    for host in ("127.0.0.1:²", f"127.0.0.1:{srv.server_port}³"):
+        status, corpo = pedir(srv, "GET", "/api/saude", [host])
+        assert status == 421 and "recusado" in corpo.decode("utf-8"), host
+    assert pedir(srv, "GET", "/api/saude")[0] == 200

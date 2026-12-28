@@ -173,6 +173,19 @@ git -C $projeto status --short
   Project (guia 02, passo 9).
 - **O próximo é** o guia `03-dia-a-dia.md`.
 
+## Da 0.5.0 para a 0.5.1
+
+Os passos 1 a 7, nesta ordem, sem nada a mais:
+
+- **Passo 5:** os modelos das instruções não mudaram na 0.5.1: o passo 5 diz `sem mudança` nos dois arquivos, e as
+  Instruções do Project não precisam ser coladas de novo.
+- **O `bridge.yaml`:** só a linha `versao_metodo` muda (passo 6). A 0.5.1 não pede campo novo.
+- **O que chega à cópia:** o doctor que avisa de arquivo de teste fora das partes do tester, o tester que avisa quando
+  as partes mudam no meio do lote, e o observa e a ponte que recusam números inválidos com um aviso claro.
+- **Passo 7:** a ponte nova só vale depois do reinício do Claude Desktop; até lá, a que está no ar segue com o código
+  da 0.5.0. O observa que já está aberto também segue com o código antigo até o `start.ps1 restart`, na pasta
+  `auto-bridge`.
+
 ## Da 0.4.0 para a 0.5.0
 
 Os passos 1 a 7, nesta ordem; depois, as seções de baixo, para ligar o que é novo:

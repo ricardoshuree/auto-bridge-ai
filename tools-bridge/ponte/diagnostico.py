@@ -57,6 +57,7 @@ import asyncio
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -650,6 +651,142 @@ def _tester():
     return tester
 
 
+PASTAS_FORA_DA_BUSCA = {".git", ".venv", "venv", "node_modules", "__pycache__", "x_backup"}  # nunca são testes do projeto
+
+
+def _testes_em(pasta: Path) -> list[Path]:
+    """Os test_*.py de uma pasta e das de dentro, sem as que não são do projeto (.venv, x_backup, …)."""
+    achados = []
+    for atual, dirs, arquivos in os.walk(pasta):
+        dirs[:] = sorted(d for d in dirs if d not in PASTAS_FORA_DA_BUSCA and not d.startswith("."))
+        achados += [Path(atual) / a for a in sorted(arquivos) if a.startswith("test_") and a.endswith(".py")]
+    return achados
+
+
+PROGRAMAS_DE_TESTE = {"pytest", "py.test"}
+# opções do pytest (e dos plugins comuns) que levam um valor separado (-k nome, -p no:cacheprovider)
+OPCOES_COM_VALOR = {
+    "-k", "-m", "-c", "-p", "-o", "-r", "-W", "-n",
+    "--rootdir", "--confcutdir", "--basetemp", "--ignore", "--ignore-glob", "--deselect", "--junitxml",
+    "--junit-xml", "--junit-prefix", "--tb", "--maxfail", "--durations", "--durations-min", "--capture",
+    "--import-mode", "--override-ini", "--config-file", "--log-level", "--log-format", "--log-date-format",
+    "--log-cli-level", "--log-cli-format", "--log-cli-date-format", "--log-file", "--log-file-level",
+    "--log-file-format", "--log-file-date-format", "--color", "--code-highlight", "--doctest-glob",
+    "--verbosity", "--pythonwarnings", "--cov", "--cov-report", "--cov-config", "--cov-fail-under",
+    "--dist", "--numprocesses", "--timeout", "--reruns", "--reruns-delay", "--html",
+}  # fmt: skip
+# opções sem valor (os curtos também juntos: -qx, -vv)
+OPCOES_SEM_VALOR = {
+    "-q", "-v", "-x", "-s", "-l", "-h", "-V",
+    "--quiet", "--verbose", "--exitfirst", "--showlocals", "--lf", "--last-failed", "--ff", "--failed-first",
+    "--nf", "--new-first", "--sw", "--stepwise", "--sw-skip", "--stepwise-skip", "--cache-clear",
+    "--strict-markers", "--strict-config", "--strict", "--disable-warnings", "--disable-pytest-warnings",
+    "--collect-only", "--co", "--pdb", "--trace", "--runxfail", "--doctest-modules", "--no-header",
+    "--no-summary", "--setup-only", "--setup-show", "--setup-plan", "--fixtures", "--markers", "--version",
+    "--help", "--full-trace", "--pyargs", "--continue-on-collection-errors", "--noconftest",
+    "--keep-duplicates", "--no-cov", "--cov-append", "--cov-branch", "--forked", "--looponfail",
+}  # fmt: skip
+
+
+def _nome_do_programa(token: str) -> str:
+    nome = token.rsplit("/", 1)[-1].lower()
+    return nome[:-4] if nome.endswith(".exe") else nome
+
+
+def _argumentos_do_programa(comando: str) -> list[str] | None:
+    """O que vem depois do programa de testes (pytest, também python -m pytest), sem as opções e os valores
+    delas. None: sem programa de testes (npm test, make test), aspas sem par, ou uma opção que não se conhece
+    e pode levar valor (na dúvida, a parte vale como sem caminho). O que vem antes (uv run --project app) nunca
+    conta: o valor de uma opção do lançador não é pasta de testes."""
+    try:
+        tokens = shlex.split(comando.replace("\\", "/"))
+    except ValueError:
+        return None
+    candidatos = []
+    for i, t in enumerate(tokens):
+        if t == "pytest" and i > 0 and tokens[i - 1] == "-m":
+            candidatos.append((i, True))  # python -m pytest
+        elif _nome_do_programa(t) in PROGRAMAS_DE_TESTE:
+            # logo depois de uma opção do lançador (uv run --with pytest …), pode ser o valor dela
+            anterior = tokens[i - 1] if i > 0 else ""
+            candidatos.append((i, not (anterior.startswith("-") and "=" not in anterior)))
+    if not candidatos:
+        return None
+    inicio = next((i for i, certo in candidatos if certo), candidatos[0][0])
+    args, resto, so_caminhos = [], tokens[inicio + 1:], False
+    k = 0
+    while k < len(resto):
+        t = resto[k]
+        k += 1
+        if so_caminhos or not t.startswith("-") or t == "-":
+            args.append(t)
+        elif t == "--":
+            so_caminhos = True
+        elif t.startswith("--"):
+            if "=" in t or t in OPCOES_SEM_VALOR:
+                continue
+            if t in OPCOES_COM_VALOR:
+                k += 1
+                continue
+            return None
+        elif t in OPCOES_COM_VALOR:
+            k += 1
+        elif t in OPCOES_SEM_VALOR:
+            continue
+        elif f"-{t[1]}" in OPCOES_COM_VALOR:
+            continue  # o valor junto: -ra, -pno:cacheprovider
+        elif all(f"-{c}" in OPCOES_SEM_VALOR for c in t[1:]):
+            continue  # curtos juntos: -qx, -vv
+        else:
+            return None
+    return args
+
+
+def caminhos_de_teste(comando: str, raiz: Path) -> list[Path]:
+    """Os caminhos de teste que um comando cita: o arquivo test_*.py (também com ::nome) ou a pasta com
+    algum test_*.py, dentro do projeto e existentes. Só conta o que vem depois do programa de testes e não é
+    valor de uma opção dele (_argumentos_do_programa); sem programa de testes, ou com uma opção que não se
+    conhece, nenhum caminho. O --ignore (e o --deselect) não tira cobertura: a pasta ignorada conta como
+    coberta pela parte que a cita (deixa de avisar, nunca avisa a mais)."""
+    raiz = raiz.resolve()
+    citados = []
+    for token in _argumentos_do_programa(comando) or []:
+        token = token.split("::", 1)[0]
+        if not token:
+            continue
+        try:
+            alvo = (raiz / token).resolve()
+        except (OSError, ValueError):
+            continue
+        if alvo == raiz or not alvo.is_relative_to(raiz):
+            continue  # a raiz inteira (.) ou fora do projeto: não é uma pasta de testes
+        if alvo.is_file() and alvo.name.startswith("test_") and alvo.suffix == ".py":
+            citados.append(alvo)
+        elif alvo.is_dir() and _testes_em(alvo):
+            citados.append(alvo)
+    return citados
+
+
+def testes_fora_das_partes(partes: list[str], raiz: Path) -> list[Path]:
+    """Os test_*.py que nenhuma parte cobre (a parte cita o arquivo ou uma pasta acima dele), procurados só
+    nas pastas de teste que as partes citam (a raiz comum delas). Uma parte sem caminho de teste (npm test,
+    pytest sozinho) pode rodar qualquer coisa: aí não se avisa nada (aviso falso é pior que não avisar)."""
+    raiz = raiz.resolve()
+    por_parte = [caminhos_de_teste(c, raiz) for c in partes]
+    if not por_parte or any(not c for c in por_parte):
+        return []
+    citados = [c for cs in por_parte for c in cs]
+    comum = Path(os.path.commonpath([c if c.is_dir() else c.parent for c in citados]))
+    # a raiz comum é a do projeto (partes em pastas de cima diferentes): só as pastas de cima citadas
+    bases = sorted({raiz / c.relative_to(raiz).parts[0] for c in citados}) if comum == raiz else [comum]
+    fora = []
+    for base in bases:
+        for arq in ([base] if base.is_file() else _testes_em(base)):
+            if not any(arq == c or c in arq.parents for c in citados):
+                fora.append(arq)
+    return fora
+
+
 def conferir_tester(cfg: configuracao.Configuracao) -> list[Conferencia]:
     """O tester: uma linha com o valor em vigor, os comandos e quantas partes juntas (a regra do tester.py);
     ⚠️ com campo inválido, com o projeto sem comando de testes e com cada cópia que sobrou de outra execução
@@ -685,6 +822,7 @@ def conferir_tester(cfg: configuracao.Configuracao) -> list[Conferencia]:
         saida.append(Conferencia(OK, f"bridge.yaml: tester ligado (true): {len(c.partes)} parte{'s' if len(c.partes) != 1 else ''} "
                                      f"({cmds}), {c.partes_juntas} junta{'s' if c.partes_juntas != 1 else ''}, preparo "
                                      f"{c.preparo or 'nenhum'}, tempo limite de {c.timeout_s} s por parte"))  # fmt: skip
+        saida += _testes_esquecidos(cfg)
     for aviso in c.avisos:
         if aviso != c.invalido:
             saida.append(Conferencia(AVISO, f"bridge.yaml: {aviso}", "corrija no bridge.yaml: vale no lote seguinte"))
@@ -693,6 +831,23 @@ def conferir_tester(cfg: configuracao.Configuracao) -> list[Conferencia]:
                                  f"na raiz do projeto, rode: git worktree remove --force \"{s['caminho']}\" (ou deixe: o "
                                  "tester do próximo lote tira as sobras ao subir)"))  # fmt: skip
     return saida
+
+
+def _testes_esquecidos(cfg: configuracao.Configuracao) -> list[Conferencia]:
+    """⚠️ para cada test_*.py fora das partes (só com execucao.partes_testes preenchidas). Nunca levanta."""
+    try:
+        execucao = configuracao.ler_dados(cfg.arquivo).get("execucao") or {}
+        partes = execucao.get("partes_testes") if isinstance(execucao, dict) else None
+        if not isinstance(partes, list) or not partes or not all(isinstance(x, str) for x in partes):
+            return []
+        fora = testes_fora_das_partes(partes, cfg.raiz_projeto)
+    except Exception:  # noqa: BLE001 (na dúvida, não avisar: o doctor nunca cai por uma conferência)
+        return []
+    raiz = Path(cfg.raiz_projeto).resolve()
+    return [Conferencia(AVISO, f"tester: {arq.relative_to(raiz)} não está em nenhuma parte (execucao.partes_testes): "
+                               "o tester não roda este arquivo de teste",
+                        "acrescente o arquivo (ou a pasta dele) a uma parte de execucao.partes_testes no bridge.yaml, "
+                        "ou uma parte nova com ele: vale no lote seguinte") for arq in fora]  # fmt: skip
 
 
 def _revisor():

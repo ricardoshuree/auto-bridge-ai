@@ -77,6 +77,8 @@ no fim (arquivo tester_parar; Parar também vale para ele). O pedido ganha o TEX
 só do que tocou, nada de suíte inteira, --esperar no fim). Falha de teste: o mesmo gancho da parada
 entrega o recado (RECADO_TESTER_FALHA) uma vez por parte e commit, com a parte, os testes e o arquivo
 da saída; tester que não testou (sem comando, preparo que falhou, erro): RECADO_TESTER_NAO_RODOU, uma vez.
+Commit que muda as partes no bridge.yaml: RECADO_TESTER_PARTES, uma vez por mudança (a chave é o commit que mudou
+de fato, que o tester guarda enquanto as partes forem as mesmas; o lote segue com as do começo).
 Fechar: com o tester ligado, "terminado" só com o último commit de código passando; o executor espera o
 veredicto (tester_fechando no estado.json). Falhou, ou ficou sem veredicto: "esperando resposta", com o
 motivo. O tester não rodou, ou nenhum commit de código: fecha como antes, com isso dito em
@@ -343,6 +345,9 @@ RECADO_TESTER_FALHA = (
     "antes de começar outro item: rode esses testes, corrija e faça o commit; o tester testa o commit novo "
     "sozinho."
 )
+RECADO_TESTER_PARTES = (
+    "Recado da ponte: {texto}. Nada muda neste lote; se a mudança foi de propósito, diga no bilhete de volta."
+)
 RECADO_TESTER_NAO_RODOU = (
     "Recado da ponte: o tester não testou neste lote ({motivo}). Nada foi testado por ele, e isto não quer "
     "dizer que passou. Rode os testes como antes (o comando_testes do bridge.yaml, em primeiro plano) e diga "
@@ -457,6 +462,12 @@ def recados_do_tester(pasta: Path, sinal: dict) -> list[str]:
             avisadas.add("nao_rodou")
             textos.append(RECADO_TESTER_NAO_RODOU.format(motivo=est.get("motivo") or est.get("texto") or sit))
             ponte.registrar_evento(pasta, "recado_tester", "o tester não testou: recado entregue", situacao=sit)
+        pm = est.get("partes_mudadas")
+        if isinstance(pm, dict) and pm.get("texto") and f"partes:{pm.get('commit')}" not in avisadas:
+            avisadas.add(f"partes:{pm.get('commit')}")
+            textos.append(RECADO_TESTER_PARTES.format(texto=pm["texto"]))
+            ponte.registrar_evento(pasta, "recado_tester", f"partes mudadas no commit {pm.get('curto')}: recado entregue",
+                                   commit=pm.get("commit"))  # fmt: skip
         for f in t.falhas_novas(est, avisadas):
             avisadas.add(f["chave"])
             c, p = f["commit"], f["parte"]

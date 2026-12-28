@@ -563,3 +563,22 @@ def test_post_liga_a_parada_e_o_get_mostra(srv):
     assert d["parada"] == 10 and d["aviso"] == 8 and d["sha256"] == json.loads(corpo)["sha256"]
     status, _, corpo = _pedir(srv, "POST", "/api/configuracoes", _corpo(srv, 8, None), _cab(srv))
     assert status == 200 and srv.arq.read_bytes() == MODELO
+
+
+# ── O tamanho do corpo só com algarismos de 0 a 9 ────────────────────────────
+
+
+@pytest.mark.parametrize("rota", ["/api/configuracoes", "/api/parar", "/api/doctor"])
+@pytest.mark.parametrize("tamanho", ["²", "1²", "³"])
+def test_tamanho_com_algarismo_de_fora_e_413(srv, rota, tamanho):
+    """Content-Length com ² passa no isdigit e o int() recusa: antes, erro interno e a conexão caía sem
+    resposta; agora, a recusa do corpo sem tamanho, nas três gravações."""
+    with socket.create_connection((observa.HOST, srv.server_port), timeout=10) as c:
+        c.sendall(
+            f"POST {rota} HTTP/1.1\r\nHost: 127.0.0.1:{srv.server_port}\r\n"
+            f"Origin: http://127.0.0.1:{srv.server_port}\r\nContent-Type: application/json\r\n"
+            f"Content-Length: {tamanho}\r\n\r\n{{}}".encode("latin-1")
+        )
+        resposta = b"".join(iter(lambda: c.recv(4096), b"")).decode("utf-8", "replace")  # até o servidor fechar
+    assert resposta.startswith("HTTP/1.0 413") and "sem tamanho" in resposta, resposta[:200]
+    assert srv.arq.read_bytes() == MODELO

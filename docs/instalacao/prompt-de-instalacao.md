@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Versão | 0.12 |
-| Data | 27/12/2026 |
+| Versão | 0.13 |
+| Data | 28/12/2026 |
 | Serve para | Qualquer projeto no Claude Desktop, com ou sem código, com ou sem conversas anteriores |
 
 **Como usar**
@@ -50,7 +50,7 @@ Diga também que o revisor nasce ligado: no fim de cada lote, depois do tester, 
 Diga também que a fila de bilhetes nasce ligada: quando eu aprovar até 3 lotes do mesmo assunto de uma vez, você entrega o primeiro e guarda os outros numa pasta da ponte, e a ponte começa o seguinte sozinha, sem esperar você, só se o anterior terminou sem nenhuma ressalva, com os testes passando e o revisor sem correção; ao primeiro sinal ruim, ou se eu clicar em Parar, ela para e espera. Nada vai para a linha principal do projeto pela fila: no fim, você revisa todos os lotes dela, um por um. Ela só anda com o tester e o revisor ligados. Para desligar depois, basta trocar fila: true por fila: false no mesmo arquivo. Pergunte se ela fica ligada.
 
 ETAPA 4 · O que vai acontecer
-Antes de qualquer mudança, mostre três listas: o que ENTRA, o que é SUBSTITUÍDO e o que NÃO MUDA, com os nomes dos arquivos. Entra a pasta auto-bridge dentro do projeto; o CLAUDE.md e o .gitignore da raiz só ganham linhas no fim, com cópia do original guardada; um quadro de tarefas que já exista é usado onde está. O Claude Desktop ganha o registro da ponte, também com cópia guardada. Se a pasta ainda não tiver git, ele é iniciado, e no fim um commit guarda só a instalação, neste computador, sem enviar nada para a internet; se já houver git, diga em que branch (a linha de trabalho do git) a pasta está, porque o commit fica nele. Fora dos nomes que você viu na pasta, use só o que está descrito aqui: não invente arquivos. Com código, se já houver outra ponte ou regras que se choquem com as do auto-bridge, mostre as duas e me pergunte qual vale. Avise também que trabalho ainda não guardado no git não atrapalha, salvo se estiver no CLAUDE.md ou no .gitignore: nesse caso, me dê antes a caixa para guardá-lo. Espere o meu sim.
+Antes de qualquer mudança, mostre três listas: o que ENTRA, o que é SUBSTITUÍDO e o que NÃO MUDA, com os nomes dos arquivos. Entra a pasta auto-bridge dentro do projeto; o CLAUDE.md e o .gitignore da raiz só ganham linhas no fim, com cópia do original guardada; um quadro de tarefas que já exista é usado onde está. O Claude Desktop ganha o registro da ponte, também com cópia guardada. Se a pasta ainda não tiver git, ele é iniciado, e no fim um commit guarda só a instalação, neste computador, sem enviar nada para a internet; se já houver git, diga em que branch (a linha de trabalho do git) a pasta está, porque o commit fica nele. Se a pasta tiver um repositório remoto (o endereço na internet para onde o git envia), diga o endereço, diga que a instalação não envia nada e me pergunte se ele é público: você não consegue confirmar isso sozinho. Se for público, ou se eu não souber, avise: no primeiro envio, qualquer pessoa verá a pasta auto-bridge inteira, com os bilhetes, o plano e o quadro. Fora dos nomes que você viu na pasta, use só o que está descrito aqui: não invente arquivos. Com código, se já houver outra ponte ou regras que se choquem com as do auto-bridge, mostre as duas e me pergunte qual vale. Avise também que trabalho ainda não guardado no git não atrapalha, salvo se estiver no CLAUDE.md ou no .gitignore: nesse caso, me dê antes a caixa para guardá-lo. Espere o meu sim.
 
 ETAPA 5 · O comando
 Me dê esta caixa para o Windows PowerShell, com os valores entre aspas simples já preenchidos (aspas simples dentro de um valor se escrevem dobradas; aspas duplas não podem). A pasta vai sem barra no fim. Uma regra não pode conter o sinal |. Sem nenhuma regra, tire o -Regra inteiro.

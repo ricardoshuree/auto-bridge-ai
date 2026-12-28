@@ -1388,3 +1388,25 @@ def test_origem_gravada_no_placar_tambem_vale(notas):
     arq.write_text(json.dumps(dados), encoding="utf-8")
     t = _trilha(notas, agora=datetime.fromisoformat("2027-03-10T20:00:00-03:00"))
     assert t["medidas"]["n"] == 5
+
+
+# ── O pid do dono da porta só com algarismos de 0 a 9 ────────────────────────
+
+
+@pytest.mark.parametrize(("pid", "esperado"), [("4321", "python.exe (pid 4321)"), ("²", None), ("4²", None)])
+def test_dono_da_porta_so_com_pid_de_algarismos_de_0_a_9(monkeypatch, pid, esperado):
+    """O pid vem da saída do netstat. Com ² (isdigit, mas não é número), antes o tasklist era chamado e o
+    aviso dizia "pid ²"; agora é como um pid que não se leu: sem dono."""
+    chamados = []
+
+    def falso(cmd, **_kw):
+        chamados.append(cmd[0])
+        if cmd[0] == "netstat":
+            saida = f"  TCP    127.0.0.1:8799     0.0.0.0:0      LISTENING       {pid}\n"
+        else:
+            saida = '"python.exe","4321","Console","1","10.000 K"\n'
+        return subprocess.CompletedProcess(cmd, 0, stdout=saida, stderr="")
+
+    monkeypatch.setattr(observa.subprocess, "run", falso)
+    assert observa.dono_da_porta(8799) == esperado
+    assert chamados == (["netstat", "tasklist"] if esperado else ["netstat"])

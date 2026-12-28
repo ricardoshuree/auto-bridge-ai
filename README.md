@@ -117,6 +117,14 @@ O que foi adotado e recusado de cada um, com a versão consultada, está em [ori
 Da mais nova para a mais antiga. Para trazer uma versão nova a um projeto que já usa o método, veja o
 [guia 04](docs/04-atualizar-o-metodo.md).
 
+### 0.5.1
+
+- A instalação pergunta se o repositório do projeto é público e avisa, antes do primeiro envio, o que todos poderão ver.
+- O doctor avisa de um arquivo de teste fora das partes do tester, e o tester avisa quando as partes mudam no meio do lote.
+- O desenho do ciclo e o guia ilustrado contam a autonomia: no Portão 3, a revisão do chat pode valer como o seu sim.
+- Números inválidos que chegam ao observa e à ponte (porta, tamanho, pid) são recusados com um aviso claro, nunca com
+  erro interno.
+
 ### 0.5.0
 
 - A autonomia do chat: a revisão dele que passa nos critérios do método vale como o seu sim na entrega.

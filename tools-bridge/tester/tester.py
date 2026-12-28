@@ -10,7 +10,13 @@ inválido vale desligado, com aviso; nunca derruba o lote):
   - execucao.partes_juntas: quantas partes rodam ao mesmo tempo (1 de fábrica; inválido vale 1, com aviso);
   - execucao.preparo_testes: null, ou um comando rodado uma vez em cada cópia antes dos testes;
   - execucao.timeout_testes_s: o tempo limite de cada parte (e o do --esperar).
-Os limites valem do começo da execução: o tester lê o bridge.yaml uma vez, ao subir.
+Os limites valem do começo da execução: o tester lê o bridge.yaml uma vez, ao subir. Um commit do lote
+que muda as partes (execucao.partes_testes, ou o comando_testes quando não há partes) não muda o lote: o
+tester segue com as partes do começo e avisa (partes_mudadas no tester.json, no --esperar e no recado ao
+desenvolvedor) quais entraram e quais saíram, que valem no próximo lote. O aviso traz o commit que mudou de
+fato e fica como está enquanto as partes forem as mesmas (os commits seguintes não o regravam); outra
+mudança, aviso novo; de volta às do começo, o aviso sai. O bridge.yaml é lido do commit (git show), nunca
+do disco, que o desenvolvedor pode estar gravando.
 
 A cópia: `git worktree add --detach` do commit pedido, numa pasta temporária fora do projeto
 (<temp>\ab-tester-<execução>-<n>), com o ambiente sem as variáveis da ponte (PONTE_*, OTEL_* do contador
@@ -63,6 +69,7 @@ if str(PASTA_PONTE) not in sys.path:
     sys.path.insert(0, str(PASTA_PONTE))
 
 import configuracao  # noqa: E402
+import yaml  # noqa: E402
 
 CAMPO = "tester"
 ARQUIVO_ESTADO = "tester.json"
@@ -229,6 +236,26 @@ def ler_config(arquivo: Path | None = None, forcar: bool = False) -> Config:
         cfg.avisos.append(cfg.invalido)
         return cfg
     return config_do_projeto(dados, forcar)
+
+
+def partes_no_commit(raiz: Path, commit: str, rel: str) -> list[str] | None:
+    """As partes que o bridge.yaml daquele commit daria, lido do commit (git show), nunca do disco. None:
+    o arquivo não está no commit, não se lê ou tem campo inválido (o doctor avisa disso). Nunca levanta."""
+    try:
+        r = _git(raiz, "show", f"{commit}:{rel}", timeout=30)
+        if r.returncode != 0:
+            return None
+        c = config_do_projeto(yaml.safe_load(r.stdout), forcar=True)
+    except Exception:  # noqa: BLE001 (o aviso das partes nunca derruba o tester)
+        return None
+    return None if c.invalido else c.partes
+
+
+def texto_partes_mudadas(curto: str, entraram: list[str], sairam: list[str], n_inicio: int) -> str:
+    lados = ([f"entraram {len(entraram)}: " + "; ".join(entraram)] if entraram else []) + (
+        [f"saíram {len(sairam)}: " + "; ".join(sairam)] if sairam else [])
+    return (f"o commit {curto} mudou as partes do tester no bridge.yaml ({' · '.join(lados)}): este lote segue com "
+            f"as {n_inicio} parte{'s' if n_inicio != 1 else ''} do começo; as novas valem no próximo lote")  # fmt: skip
 
 
 # ── git ─────────────────────────────────────────────────────────────────────
@@ -437,7 +464,7 @@ class Tester:
     testa um commit só e volta com o veredicto."""
 
     def __init__(self, raiz: Path, pasta: Path, cfg: Config, *, ident: str = "manual", pid_pai: int | None = None,
-                 notas: str | None = None, base_copias: Path | None = None) -> None:  # fmt: skip
+                 notas: str | None = None, base_copias: Path | None = None, arquivo_config: Path | None = None) -> None:  # fmt: skip
         self.raiz = Path(raiz)
         self.pasta = Path(pasta)
         self.cfg = cfg
@@ -445,6 +472,7 @@ class Tester:
         self.pid_pai = pid_pai
         self.notas = notas if notas is not None else pasta_das_notas(self.raiz)
         self.base_copias = Path(base_copias or tempfile.gettempdir())
+        self.arquivo_config = Path(arquivo_config) if arquivo_config else None  # o bridge.yaml (o aviso das partes); None: sem aviso
         self.copias: list[dict] = []  # {"caminho", "commit", "rodando", "preparo": None|"rodando"|"ok"|"falhou", "proc"}
         self.processos: list[tuple[subprocess.Popen, dict, dict]] = []  # (proc, parte, commit)
         self.alvo: dict | None = None
@@ -456,6 +484,7 @@ class Tester:
             "config": cfg.como_dict(), "situacao": DESLIGADO, "texto": "", "motivo": None,
             "commits": [], "ultimo_commit_codigo": None, "veredicto": None,
             "copias": [], "copias_que_ficaram": [], "processos_que_ficaram": [], "arquivos_fora_do_git": None,
+            "partes_mudadas": None,
         }  # fmt: skip
 
     # o estado
@@ -596,6 +625,63 @@ class Tester:
         self.estado["ultimo_commit_codigo"] = commit
         self.estado["veredicto"] = None
         self.situacao(TESTANDO, self._texto_testando())
+
+    def _diferenca(self, partes: list[str]) -> tuple[list[str], list[str]]:
+        """As que entraram e as que saíram, em relação às partes do começo (a ordem não conta)."""
+        return [x for x in partes if x not in self.cfg.partes], [x for x in self.cfg.partes if x not in partes]
+
+    def _commit_que_mudou(self, commit: str, desde: str | None, rel: str, entraram: list[str], sairam: list[str]) -> str:
+        """O commit que deixou as partes como estão em `commit`: entre `desde` (o último visto) e ele, o mais
+        antigo da sequência final de commits que tocam no bridge.yaml com as mesmas partes. Sem `desde`, ou sem
+        nada a ler no git, o próprio commit."""
+        if not desde:
+            return commit
+        try:
+            r = _git(self.raiz, "log", "--format=%H", f"{desde}..{commit}", "--", rel, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return commit
+        if r.returncode != 0:
+            return commit
+        origem = commit
+        alvo = (set(entraram), set(sairam))
+        for c in r.stdout.split():  # do mais novo ao mais antigo
+            p = partes_no_commit(self.raiz, c, rel)
+            if p is None:
+                break
+            e, s = self._diferenca(p)
+            if (set(e), set(s)) != alvo:
+                break
+            origem = c
+        return origem
+
+    def conferir_partes(self, commit: str, desde: str | None = None) -> None:
+        """O commit mudou as partes no bridge.yaml? Grava partes_mudadas (as que entraram e as que saíram),
+        sem mudar as deste lote; voltou às do começo: tira o aviso. As mesmas que entraram e saíram no aviso já
+        gravado: o aviso fica como está, com o commit que mudou de fato (um recado por mudança). `desde`: o
+        último commit visto; com dois ou mais commits entre duas voltas, o aviso traz o que mudou as partes, não
+        o último. Nunca levanta."""
+        if self.arquivo_config is None or not self.cfg.partes:
+            return
+        try:
+            rel = self.arquivo_config.resolve().relative_to(self.raiz.resolve()).as_posix()
+        except (OSError, ValueError):
+            return  # o bridge.yaml fora do repositório: nada a ler do commit
+        novas = partes_no_commit(self.raiz, commit, rel)
+        if novas is None:
+            return
+        entraram, sairam = self._diferenca(novas)
+        if not entraram and not sairam:
+            if self.estado.get("partes_mudadas"):
+                self.estado["partes_mudadas"] = None
+                self.gravar()
+            return
+        atual = self.estado.get("partes_mudadas")
+        if isinstance(atual, dict) and (set(atual.get("entraram") or []), set(atual.get("sairam") or [])) == (set(entraram), set(sairam)):
+            return  # as mesmas partes: o aviso segue com o commit que as mudou
+        origem = self._commit_que_mudou(commit, desde, rel, entraram, sairam)
+        self.estado["partes_mudadas"] = {"commit": origem, "curto": origem[:7], "entraram": entraram, "sairam": sairam,
+                                         "texto": texto_partes_mudadas(origem[:7], entraram, sairam, len(self.cfg.partes))}  # fmt: skip
+        self.gravar()
 
     def _texto_testando(self) -> str:
         a = self.alvo
@@ -821,6 +907,8 @@ class Tester:
         else:
             self.base_codigo = inicio
             self.situacao(ESPERANDO_COMMIT, "Começa sozinho no primeiro commit com código")
+        if agora_ and agora_ != inicio:
+            self.conferir_partes(agora_, inicio)  # depois da primeira gravação: o executor conta com o tester.json logo ao subir
         motivo = None
         try:
             while True:
@@ -829,7 +917,8 @@ class Tester:
                     break
                 h = head(self.raiz)
                 if h and h != visto:
-                    visto = h
+                    anterior, visto = visto, h
+                    self.conferir_partes(h, anterior)
                     if not so_notas(self.raiz, self.base_codigo, h, self.notas):
                         self.novo_alvo(h)
                     else:
@@ -971,6 +1060,9 @@ def esperar(pasta: Path, raiz: Path, limite_s: float, intervalo_s: float = 2.0, 
                      "isto não quer dizer que passou")  # fmt: skip
             break
         time.sleep(intervalo_s)
+    pm = est.get("partes_mudadas") if isinstance(est, dict) else None
+    if isinstance(pm, dict) and pm.get("texto"):
+        texto += f" · aviso: {pm['texto']}"
     espera = round(time.monotonic() - t0, 1)
     try:
         with (pasta / ARQUIVO_ESPERAS).open("a", encoding="utf-8") as f:
@@ -1088,7 +1180,8 @@ def main(argv: list[str] | None = None) -> int:
     if a.modo == "vigiar":
         pasta = Path(a.pasta).resolve()
         raiz = _raiz_do_projeto()
-        estado = Tester(raiz, pasta, ler_config(), ident=pasta.name, pid_pai=a.pid_pai).rodar(a.continuacao, a.desde)
+        estado = Tester(raiz, pasta, ler_config(), ident=pasta.name, pid_pai=a.pid_pai,
+                        arquivo_config=configuracao.arquivo_padrao()).rodar(a.continuacao, a.desde)  # fmt: skip
         return 0 if estado.get("situacao") != ERRO else 1
     ap.print_help()
     return 2

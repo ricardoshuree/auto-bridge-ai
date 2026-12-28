@@ -445,7 +445,7 @@ def criar_servidor(contador: Contador, porta: int = 0) -> ThreadingHTTPServer:
             """Lê e joga fora o corpo recusado de até `limite` bytes: fechar sem ler faz o Windows anular
             a conexão (o mesmo cuidado do observa). Nada do que é lido aqui é olhado."""
             tamanho = (self.headers.get("Content-Length") or "").strip()
-            if not tamanho.isdigit() or int(tamanho) > limite:
+            if not (tamanho.isascii() and tamanho.isdigit()) or int(tamanho) > limite:  # só de 0 a 9
                 return
             try:
                 self.connection.settimeout(5)
@@ -458,7 +458,7 @@ def criar_servidor(contador: Contador, porta: int = 0) -> ThreadingHTTPServer:
                 self._recusar(404, "caminho sem o segredo")
                 return
             tamanho = (self.headers.get("Content-Length") or "").strip()
-            if not tamanho.isdigit():
+            if not (tamanho.isascii() and tamanho.isdigit()):  # só de 0 a 9 (o ² também é isdigit)
                 self._recusar(411, "corpo sem Content-Length")
                 return
             if int(tamanho) > CORPO_MAXIMO:

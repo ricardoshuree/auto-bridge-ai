@@ -128,3 +128,120 @@ def test_doctor_acusa_a_copia_que_sobrou_e_nao_tira(ab, tmp_path):
     assert any("git worktree remove --force" in x and sobra.name in x for x in l)
     assert sobra.exists()  # o doctor só lê
     _git(ab.raiz, "worktree", "remove", "--force", str(sobra))
+
+
+# ── doctor: os testes que nenhuma parte cobre ───────────────────────────────
+
+
+def _testes(raiz: Path, *rels: str) -> None:
+    for rel in rels:
+        (raiz / rel).parent.mkdir(parents=True, exist_ok=True)
+        (raiz / rel).write_text("def test_x():\n    pass\n", encoding="utf-8")
+
+
+def _partes(*cmds: str) -> str:
+    return "tester: true\nexecucao:\n  partes_testes:\n" + "".join(f"    - '{c}'\n" for c in cmds)
+
+
+def _esquecidos(linhas: list[str]) -> list[str]:
+    return [x for x in linhas if "não está em nenhuma parte" in x]
+
+
+def test_doctor_avisa_o_arquivo_novo_fora_das_partes(ab):
+    _testes(ab.raiz, "tests/a/test_um.py", "tests/b/test_novo.py", "tests/c/test_tres.py", "tests/c/test_quatro.py")
+    l = _linhas(diagnostico.conferir_tester(ab(_partes("pytest tests/a -q", "pytest tests\\c\\test_tres.py -k x"))))
+    assert l[0].startswith("✅ bridge.yaml: tester ligado")
+    assert _esquecidos(l) == [
+        "⚠️ tester: tests\\b\\test_novo.py não está em nenhuma parte (execucao.partes_testes): o tester não roda este arquivo de teste",
+        "⚠️ tester: tests\\c\\test_quatro.py não está em nenhuma parte (execucao.partes_testes): o tester não roda este arquivo de teste",
+    ]  # fmt: skip
+    i = l.index(_esquecidos(l)[0])
+    assert l[i + 1] == ("   → acrescente o arquivo (ou a pasta dele) a uma parte de execucao.partes_testes no bridge.yaml, "
+                        "ou uma parte nova com ele: vale no lote seguinte")  # fmt: skip
+
+
+def test_doctor_pasta_inteira_coberta_nao_avisa(ab):
+    _testes(ab.raiz, "tests/a/test_um.py", "tests/a/sub/fundo/test_fundo.py", "tests/b/test_dois.py")
+    assert _esquecidos(_linhas(diagnostico.conferir_tester(ab(_partes("pytest tests/a", "pytest tests/b/test_dois.py::test_x"))))) == []
+
+
+def test_doctor_sem_partes_nao_avisa(ab):
+    _testes(ab.raiz, "tests/a/test_um.py", "tests/b/test_dois.py")
+    assert _esquecidos(_linhas(diagnostico.conferir_tester(ab("tester: true\nexecucao:\n  comando_testes: 'pytest tests/a'\n")))) == []
+    assert _esquecidos(_linhas(diagnostico.conferir_tester(ab("tester: false\nexecucao:\n  partes_testes: ['pytest tests/a', 'pytest tests/c']\n")))) == []
+
+
+def test_doctor_parte_sem_caminho_de_teste_nao_avisa(ab):
+    """npm test ou pytest sozinho podem rodar qualquer arquivo: na dúvida, não avisar."""
+    _testes(ab.raiz, "tests/a/test_um.py", "tests/b/test_dois.py", "tests/c/test_tres.py")
+    for partes in (["npm test"], ["npm test", "pytest tests/a"], ["pytest", "pytest tests/a", "pytest tests/c"]):
+        assert _esquecidos(_linhas(diagnostico.conferir_tester(ab(_partes(*partes))))) == [], partes
+
+
+def test_doctor_so_olha_as_pastas_citadas_e_nunca_as_copias(ab):
+    """Partes em pastas de cima diferentes: só essas pastas; x_backup, .venv e o que está fora nunca contam."""
+    _testes(ab.raiz, "tests/test_raiz.py", "app/test_app.py", "app/test_esquecido.py", "x_backup/tests/test_velho.py",
+            ".venv/lib/test_pacote.py", "outra/test_fora.py")  # fmt: skip
+    l = _esquecidos(_linhas(diagnostico.conferir_tester(ab(_partes("pytest tests --ignore=outra", "pytest app/test_app.py")))))
+    assert len(l) == 1 and "app\\test_esquecido.py" in l[0]
+
+
+# ── doctor: o valor de uma opção não é pasta de testes ──────────────────────
+
+
+def _rel(raiz: Path, caminhos: list[Path]) -> list[str]:
+    return [c.relative_to(raiz.resolve()).as_posix() for c in caminhos]
+
+
+def test_doctor_valor_de_opcao_do_lancador_nao_e_pasta_de_testes(ab):
+    """uv run --project app pytest é pytest sozinho: pode rodar qualquer arquivo, então nada é avisado."""
+    _testes(ab.raiz, "app/test_app.py", "tests/a/test_um.py", "tests/b/test_dois.py")
+    assert diagnostico.caminhos_de_teste("uv run --project app pytest", ab.raiz) == []
+    assert _rel(ab.raiz, diagnostico.caminhos_de_teste("uv run --project app pytest tests/a -q", ab.raiz)) == ["tests/a"]
+    l = _linhas(diagnostico.conferir_tester(ab(_partes("uv run --project app pytest", "pytest tests/a"))))
+    assert _esquecidos(l) == []
+
+
+def test_doctor_valor_de_opcao_do_pytest_nao_e_pasta_de_testes(ab):
+    _testes(ab.raiz, "tests/a/test_um.py", "nome/test_nome.py", "conf/test_conf.py", "lento/test_lento.py", "tests/b/test_dois.py")
+    assert _rel(ab.raiz, diagnostico.caminhos_de_teste('pytest tests/a -k "nome"', ab.raiz)) == ["tests/a"]
+    assert _rel(ab.raiz, diagnostico.caminhos_de_teste("pytest -c conf tests/a", ab.raiz)) == ["tests/a"]
+    assert _rel(ab.raiz, diagnostico.caminhos_de_teste("pytest -p no:cacheprovider -kconf -qx tests/a -ra", ab.raiz)) == ["tests/a"]
+    assert _rel(ab.raiz, diagnostico.caminhos_de_teste("python -m pytest tests/a", ab.raiz)) == ["tests/a"]
+    assert _rel(ab.raiz, diagnostico.caminhos_de_teste("uv run --with pytest python -m pytest tests/a", ab.raiz)) == ["tests/a"]
+    assert _rel(ab.raiz, diagnostico.caminhos_de_teste(".venv\\Scripts\\pytest.exe tests\\a --tb=short", ab.raiz)) == ["tests/a"]
+    assert diagnostico.caminhos_de_teste("npm test", ab.raiz) == []
+    assert diagnostico.caminhos_de_teste("node --test tests/a", ab.raiz) == []  # sem pytest: sem caminho
+    # pytest -k lento sem caminho roda tudo: nada é avisado (antes, lento contava como pasta e tests/b era avisado)
+    assert _esquecidos(_linhas(diagnostico.conferir_tester(ab(_partes('pytest -k "lento"', "pytest tests/a"))))) == []
+
+
+def test_doctor_opcao_que_nao_se_conhece_vale_como_sem_caminho(ab):
+    """Uma opção desconhecida pode levar valor: na dúvida, a parte vale como sem caminho, e nada é avisado."""
+    _testes(ab.raiz, "tests/a/test_um.py", "tests/b/test_dois.py")
+    assert diagnostico.caminhos_de_teste("pytest --opcao-nova tests/a", ab.raiz) == []
+    assert diagnostico.caminhos_de_teste("pytest -Z tests/a", ab.raiz) == []
+    assert diagnostico.caminhos_de_teste('pytest tests/a -k "sem par', ab.raiz) == []  # aspas sem par
+    assert _rel(ab.raiz, diagnostico.caminhos_de_teste("pytest --opcao-nova=1 tests/a", ab.raiz)) == ["tests/a"]
+    assert _esquecidos(_linhas(diagnostico.conferir_tester(ab(_partes("pytest --opcao-nova tests/a"))))) == []
+
+
+def test_doctor_arquivo_de_fato_esquecido_ainda_e_avisado(ab):
+    _testes(ab.raiz, "tests/a/test_um.py", "tests/b/test_novo.py", "tests/c/test_tres.py")
+    l = _esquecidos(_linhas(diagnostico.conferir_tester(ab(_partes(
+        "uv run --project tools-bridge pytest tests/a -q -p no:cacheprovider",
+        'uv run --project tools-bridge pytest tests/c -k "not (lento or rede)" -q -p no:cacheprovider')))))
+    assert l == ["⚠️ tester: tests\\b\\test_novo.py não está em nenhuma parte (execucao.partes_testes): o tester não roda este arquivo de teste"]
+
+
+def test_doctor_as_partes_desta_oficina_tem_caminho_e_nenhum_aviso():
+    import yaml
+
+    partes = yaml.safe_load((RAIZ / "bridge.yaml").read_text(encoding="utf-8"))["execucao"]["partes_testes"]
+    assert len(partes) >= 28
+    na_vitrine = not (RAIZ / "tools-bridge" / "publicar").exists()  # a vitrine não leva o publicar nem os testes dele
+    for p in partes:
+        if na_vitrine and "tests/publicar" in p:
+            continue
+        assert diagnostico.caminhos_de_teste(p, RAIZ), p
+    assert diagnostico.testes_fora_das_partes(partes, RAIZ) == []
