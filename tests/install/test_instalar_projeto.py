@@ -1076,8 +1076,11 @@ def test_a_tela_da_aba_terminal_logo_depois_da_tabela_das_abas_com_o_clique_no_e
         assert "Terminal" in alt and "bondinho" in alt and "ponte" in alt, alt
         assert "exemplo" in frase and "clique" in frase and "rolar" in frase, frase
     else:
-        assert "Terminal" in alt and "cable car" in alt and "bridge" in alt, alt
+        assert "Terminal" in alt and "tram" in alt and "bridge" in alt, alt
         assert "example" in frase and "click" in frase and "scroll" in frase and "Portuguese" in frase, frase
+        assert "cable car" not in texto.lower()  # o bondinho, em inglês, é "tram": no texto alternativo e nas Novidades
+        novidade = texto.split("\n### 0.6.1", 1)[1].split("\n### ", 1)[0]
+        assert any("Terminal tab" in x and "moving tram" in x for x in novidade.splitlines()), novidade
 
 
 def test_a_tela_de_exemplo_existe_e_vai_para_a_vitrine():
