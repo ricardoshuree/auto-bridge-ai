@@ -78,6 +78,10 @@ portrait of the project before the first change.
 | Backlog | The project board, with the cost and tests of each card |
 | Configurações (settings) | The cost warning, the optional automatic stop and the installation check |
 
+[![The observa Terminal tab: Claude Code's conversation scrolls behind a blurred strip, where an orange cable car crosses a bridge from left to right](docs/telas/terminal.svg)](https://ricardoshuree.github.io/auto-bridge-ai/docs/telas/terminal.html)
+
+The image is an example of the Terminal tab, whose screen is in Portuguese; a click opens the page, so you can scroll the conversation.
+
 ## Principles
 
 - **Owner gates.** The size of the work changes the ceremony, never the approval.
@@ -117,6 +121,12 @@ What was adopted and rejected from each one, with the version consulted, is in [
 
 Newest first. To bring a new version into a project that already uses the method, see
 [guide 04](docs/04-atualizar-o-metodo.md).
+
+### 0.6.1
+
+- In observa's Terminal tab, a bridge with a moving cable car stays fixed at the top, and the conversation scrolls behind it.
+- On a narrow screen, observa's tab menu wraps onto more lines, with no sideways scrolling.
+- The README shows an example screen of the Terminal tab; a click opens the page, so you can scroll the conversation.
 
 ### 0.6.0
 

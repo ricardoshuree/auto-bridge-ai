@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>A aba Terminal do observa · auto-bridge</title>
+<style>
+body{margin:0;background:#14171d;color:#e6e8ee;font:14px/1.5 "Segoe UI",system-ui,sans-serif}main{max-width:1180px;margin:0 auto;padding:18px 16px}.leg{color:#9aa1b1;margin:0 0 12px}
+/* o estilo da aba Terminal, do observa.html */
+#aba-terminal .tm{--f:#0c0c0c;--t:#e8e6e1;--m:#a3a09a;--l:#2b2a28;--q:#d98a6a;--v:#6cc58b;--e:#f08a80;--a:#e5c07b;color-scheme:dark;background:var(--f);color:var(--t);border:1px solid var(--l);border-radius:10px;overflow:hidden;font:13px/1.6 "Cascadia Mono",Consolas,monospace}
+#aba-terminal .tm-br,#aba-terminal .tm-pe{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--l)}#aba-terminal .tm-pe{border:0;border-top:1px solid var(--l);color:var(--m);justify-content:space-between}
+#aba-terminal .tm-br b{color:var(--q)}#aba-terminal .tm-ag{display:flex;gap:8px}#aba-terminal .tm-br button{font:inherit;color:var(--m);background:transparent;border:1px solid var(--l);border-radius:6px;padding:4px 10px;cursor:pointer}#aba-terminal .tm-br button[aria-pressed=true]{color:var(--t);border-color:var(--q)}
+#aba-terminal .tm-br button:focus-visible,#aba-terminal .tm-br input:focus-visible,#aba-terminal .tm-li:focus-visible{outline:2px solid var(--q);outline-offset:2px}#aba-terminal .tm-li:focus-visible{outline-offset:-2px}
+#aba-terminal .tm-br label{margin-left:auto;color:var(--m);display:flex;gap:6px;align-items:center;cursor:pointer}#aba-terminal .tm-br input{accent-color:var(--q);margin:0}
+#aba-terminal .tm-li{padding:14px;height:min(70vh,640px);min-height:260px;overflow:auto;overscroll-behavior:contain}
+#aba-terminal .g{display:grid;grid-template-columns:18px minmax(0,1fr);gap:4px;margin-bottom:12px;overflow-wrap:anywhere}#aba-terminal .g>i{font-style:normal}#aba-terminal .g .tx>span{white-space:pre-wrap}#aba-terminal .g small{display:block;font-size:inherit;color:var(--m);white-space:pre-wrap}
+#aba-terminal .g.t-pedido{background:#1d1c1b;border-radius:6px;padding:8px 10px}#aba-terminal .g.t-pedido>i{color:var(--q)}#aba-terminal .g.k-ok>i{color:var(--v)}#aba-terminal .g.k-pd>i{color:var(--m)}#aba-terminal .g.k-er>i,#aba-terminal .g.k-er small{color:var(--e)}
+#aba-terminal .g.t-aviso>i,#aba-terminal .g.t-aviso .tx{color:var(--a)}#aba-terminal .g.t-aviso.k-er>i,#aba-terminal .g.t-aviso.k-er .tx{color:var(--e)}#aba-terminal .g.t-fim>i{color:var(--q)}#aba-terminal .g.t-resultado>i{color:var(--m)}
+#aba-terminal .g.k-sa{margin-left:18px}#aba-terminal .g.k-sa .tx::before{content:"subagente · ";color:var(--m)}#aba-terminal .tm-vz{color:var(--m)}
+#aba-terminal .so-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media(max-width:640px){#aba-terminal .tm-br,#aba-terminal .tm-pe{padding:8px 10px}#aba-terminal .tm-li{padding:10px;height:60vh}#aba-terminal .tm{font-size:12px}}
+/* a faixa da ponte */
+#aba-terminal .tm-cx{position:relative;--fx:134px}
+#aba-terminal .tm-cx .tm-li{padding-top:calc(var(--fx) + 14px);scroll-padding-top:var(--fx)}
+#aba-terminal .fx{position:absolute;z-index:1;top:0;left:0;right:var(--barra,0px);height:var(--fx);overflow:hidden;pointer-events:none;user-select:none;background:rgba(12,12,12,.22);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);border-bottom:1px solid var(--l)}
+#aba-terminal .fx pre{position:absolute;left:0;top:8px;margin:0;font:12px/13px "Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;white-space:pre}
+#aba-terminal .fx .pt{color:#aaa69e}#aba-terminal .fx .cb{color:#5f5b55}#aba-terminal .fx .ag{color:#4d8496}
+#aba-terminal .fx .bd{color:#d97757;top:41px;will-change:transform;animation:bonde var(--dur,24s) linear infinite}
+#aba-terminal .fx .bd i{background:#ffdf9e}
+@keyframes bonde{from{transform:translateX(-100%)}to{transform:translateX(var(--fim,1200px))}}
+@media(max-width:640px){#aba-terminal .tm-cx .tm-li{padding-top:calc(var(--fx) + 10px)}}
+</style></head><body><main>
+<p class="leg">A aba Terminal do observa, com um log de exemplo que anda sozinho. Role para cima e para baixo: o texto passa por trás da ponte.</p>
+<section id="aba-terminal"><section class="tm"><div class="tm-br"><b>Claude Code</b><div class="tm-ag"><button type="button" aria-pressed="true">Desenvolvedor</button><button type="button" aria-pressed="false">Revisor</button></div><label><input type="checkbox" id="seguir" checked>Seguir o fim</label></div>
+<div class="tm-cx"><div class="fx" id="fx" aria-hidden="true"><pre class="cb"></pre><pre class="pt"></pre><pre class="ag"></pre><pre class="bd"></pre></div>
+<div class="tm-li" id="li" tabindex="0"></div></div>
+<div class="tm-pe"><span>Trabalhando há 12 min 40 s</span><span>exemplo · só leitura</span></div></section></section>
+</main><script>
+const fx=document.getElementById("fx"),li=document.getElementById("li"),seguir=document.getElementById("seguir");
+// ── a ponte: desenhada na largura da tela; uma torre a cada VAO colunas
+const VAO=46,PISO=6,LINHAS=9;
+const BONDE=["         ▄▄▄▄","▄██████████████████████▄","█<i>    </i>█<i>    </i>█<i>    </i>█<i>    </i>█<i>  </i>█","▀▀▀●▀●▀▀▀▀▀▀▀▀▀▀▀▀●▀●▀▀▀"];
+function ponte(){
+ const barra=li.offsetWidth-li.clientWidth;fx.style.setProperty("--barra",barra+"px");
+ const [cb,pt,ag,bd]=fx.querySelectorAll("pre");
+ pt.textContent="0".repeat(100);const w=pt.getBoundingClientRect().width/100,n=Math.ceil(fx.clientWidth/w)+1;
+ const g=()=>Array.from({length:LINHAS},()=>Array(n).fill(" ")),A=g(),B=g(),C=g(),ini=Math.floor((n%VAO)/2)-(n%VAO>VAO/2?0:0);
+ const pos=c=>((c-ini)%VAO+VAO)%VAO;
+ for(let c=0;c<n;c++){
+  const p=pos(c),x=p/VAO,y=.4+4.6*4*x*(1-x),r=Math.floor(y),q=y-r;
+  B[PISO][c]="═";
+  if(p>1&&p<VAO-1){B[r][c]=q<.34?"'":q<.67?"-":".";if(p%4===0)for(let k=r+1;k<PISO;k++)A[k][c]="│"}
+  C[7][c]="~ ~~  ~~~ "[c%10];C[8][c]=" ~~~ ~  ~~"[c%10]}
+ for(let c=-2;c<n+2;c++)if(pos(c)===0)for(let k=0;k<LINHAS-1;k++){
+  const t=k===0?"╔═╗":k===3?"╠═╣":k===PISO?"╬═╬":"║ ║";
+  for(let j=-1;j<2;j++)if(c+j>=0&&c+j<n){B[k][c+j]=t[j+1];A[k][c+j]=" ";C[k][c+j]=" "}}
+ const txt=m=>m.map(l=>l.join("")).join("\n");cb.textContent=txt(A);pt.textContent=txt(B);ag.textContent=txt(C);
+ if(!bd.firstChild)bd.innerHTML=BONDE.join("\n");
+ fx.style.setProperty("--fim",fx.clientWidth+"px");fx.style.setProperty("--dur",((fx.clientWidth+bd.offsetWidth)/55).toFixed(1)+"s")}
+new ResizeObserver(ponte).observe(fx.parentElement);document.fonts.ready.then(ponte);
+// ── o log de exemplo
+const EX=[["pedido","›","Leia o último bilhete no fim de bridge-notes/ponte.md e execute o lote."],["fala","●","Recebi o bilhete inteiro. Começo pelo item 1: leio o arquivo antes de mudar."],["acao k-ok","●","Ler(tools-bridge/observa/observa.html)","└ 961 linhas"],["acao k-ok","●","Comando(python -m pytest tests/observa -q)","└ todos os testes passaram"],["fala","●","O teste novo falha no código de antes e passa no novo. Gravo o commit do item."],["acao k-ok","●","Comando(git commit -m \"item 1: a faixa da ponte\")","└ 1 arquivo mudado"],["acao k-er","●","Comando(ruff check .)","└ 1 aviso: linha longa demais"],["fala","●","Corrijo a linha e rodo de novo. Depois sigo para o item 2, que confere a tela em 390 px e em 1280 px de largura."]];
+let k=0;function mais(){const [t,i,x,r]=EX[k++%EX.length],g=document.createElement("div");g.className="g t-"+t;const a=document.createElement("i");a.textContent=i;const d=document.createElement("div");d.className="tx";const s=document.createElement("span");s.textContent=x;d.append(s);if(r){const m=document.createElement("small");m.textContent=r;d.append(m)}g.append(a,d);li.append(g);while(li.children.length>120)li.firstChild.remove();if(seguir.checked)li.scrollTop=li.scrollHeight}
+for(let j=0;j<24;j++)mais();setInterval(mais,1500);
+li.addEventListener("scroll",()=>{seguir.checked=li.scrollHeight-li.scrollTop-li.clientHeight<=8});seguir.addEventListener("change",()=>{if(seguir.checked)li.scrollTop=li.scrollHeight});
+</script></body></html>

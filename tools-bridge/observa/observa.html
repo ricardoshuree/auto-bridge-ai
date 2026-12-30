@@ -11,6 +11,7 @@
 header{display:flex;align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--ln);background:var(--card)}
 header h1{font-size:16px;margin:0}header .proj{color:var(--mut)}
 nav a{padding:6px 12px;border-radius:6px;color:var(--mut);text-decoration:none}nav a.on{background:var(--bg);color:var(--tx);font-weight:600}
+@media(max-width:640px){header{flex-wrap:wrap;gap:8px 16px}nav{display:flex;flex-wrap:wrap;gap:4px 0}}
 main{max-width:1180px;margin:0 auto;padding:16px 20px 40px}
 .filalinha{font-size:13px;margin:2px 0 8px;color:var(--mut)}.filalinha.amb{color:var(--warn);font-weight:600}
 .aviso{border:1px dashed var(--warn);color:var(--warn);padding:8px 12px;border-radius:8px;margin-bottom:12px;font-size:13px}
@@ -199,6 +200,17 @@ tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
 #aba-terminal .g.k-sa{margin-left:18px}#aba-terminal .g.k-sa .tx::before{content:"subagente · ";color:var(--m)}#aba-terminal .tm-vz{color:var(--m)}
 #aba-terminal .so-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media(max-width:640px){#aba-terminal .tm-br,#aba-terminal .tm-pe{padding:8px 10px}#aba-terminal .tm-li{padding:10px;height:60vh}#aba-terminal .tm{font-size:12px}}
+/* a faixa da ponte (docs\planejamento\ponte_rascunho.html): fixa entre a barra e o log, por cima dele, que passa desfocado por trás; o mouse e a roda passam por ela */
+#aba-terminal .tm-cx{position:relative;--fx:134px}
+#aba-terminal .tm-cx .tm-li{padding-top:calc(var(--fx) + 14px);scroll-padding-top:var(--fx)}
+#aba-terminal .fx{position:absolute;z-index:1;top:0;left:0;right:var(--barra,0px);height:var(--fx);overflow:hidden;pointer-events:none;user-select:none;background:rgba(12,12,12,.22);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);border-bottom:1px solid var(--l)}
+#aba-terminal .fx pre{position:absolute;left:0;top:8px;margin:0;font:12px/13px "Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;white-space:pre}
+#aba-terminal .fx .pt{color:#aaa69e}#aba-terminal .fx .cb{color:#5f5b55}#aba-terminal .fx .ag{color:#4d8496}
+/* o bondinho anda sempre, também com o Windows pedindo menos animações (a regra do olho); com a aba fechada, nada roda */
+#aba-terminal .fx .bd{color:#d97757;top:41px;will-change:transform;animation:bonde var(--dur,24s) linear infinite}
+#aba-terminal .fx .bd i{background:#ffdf9e}
+@keyframes bonde{from{transform:translateX(-100%)}to{transform:translateX(var(--fim,1200px))}}
+@media(max-width:640px){#aba-terminal .tm-cx .tm-li{padding-top:calc(var(--fx) + 10px)}}
 </style></head><body>
 <header><h1>observa</h1><span class="proj" id="proj">__PROJETO__</span>
 <nav><a href="#ao-vivo" data-aba="ao-vivo">Ao vivo</a><a href="#ciclo" data-aba="ciclo">Ciclo</a><a href="#terminal" data-aba="terminal">Terminal</a><a href="#trilha" data-aba="trilha">Trilha</a><a href="#placar" data-aba="placar">Placar</a><a href="#backlog" data-aba="backlog">Backlog</a><a href="#config" data-aba="config">Configurações</a></nav></header>
@@ -227,7 +239,8 @@ tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
 <section class="aba" id="aba-terminal" hidden>
 <div class="aviso" id="tm-erro" hidden></div>
 <section class="tm" aria-labelledby="tm-nome"><div class="tm-br"><b id="tm-nome">Claude Code</b><div class="tm-ag" role="group" aria-label="Agente"><button type="button" data-ag="desenvolvedor" aria-pressed="true">Desenvolvedor</button><button type="button" data-ag="revisor" aria-pressed="false">Revisor</button></div><label><input type="checkbox" id="tm-seguir" checked>Seguir o fim</label></div>
-<div class="tm-li" id="tm-li" role="log" aria-live="off" aria-label="Conversa do Claude Code, só leitura" tabindex="0"><div class="tm-vz">Carregando…</div></div>
+<div class="tm-cx"><div class="fx" id="tm-fx" aria-hidden="true" inert><pre class="cb"></pre><pre class="pt"></pre><pre class="ag"></pre><pre class="bd"></pre></div>
+<div class="tm-li" id="tm-li" role="log" aria-live="off" aria-label="Conversa do Claude Code, só leitura" tabindex="0"><div class="tm-vz">Carregando…</div></div></div>
 <div class="tm-pe"><span id="tm-sit">—</span><span id="tm-lote">só leitura</span></div></section>
 <div class="so-leitor" id="tm-anuncio" aria-live="polite"></div>
 <div class="nota">Só leitura: esta aba não manda nada ao Claude Code. Mostra o pedido, as falas inteiras e o resumo de cada comando e do resultado dele, da execução mais recente (estado.json e eventos.jsonl, pela rota /api/terminal, pedida a cada 2 s só com esta aba aberta, e só o que ainda não veio). Conteúdo de arquivo não aparece: de uma leitura, só o nome; de uma edição, o nome e as linhas mudadas. Execução de antes desta aba mostra as falas cortadas, como foram gravadas.</div>
@@ -892,6 +905,29 @@ const hm=iso=>typeof iso==="string"&&iso.length>=16?iso.slice(11,16):"?";
 const dur=ms=>{if(!(ms>=0))return"—";const s=Math.floor(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=s%60;return h?`${h} h ${m} min`:m?`${m} min ${r} s`:`${r} s`};
 function anuncia(t){anuncio.textContent="";setTimeout(()=>{anuncio.textContent=t},50)}
 function fimDaLista(){if(seguir.checked)li.scrollTop=li.scrollHeight}
+// a faixa da ponte: desenhada na largura da faixa, uma torre a cada VAO colunas; o bondinho é uma animação CSS que só roda com a
+// aba aberta. Redesenha quando a largura muda, quando a aba abre e quando a barra de rolagem do log aparece ou some (a faixa não a cobre).
+const fx=T("tm-fx"),VAO=46,PISO=6,LINHAS=9;
+const BONDE=["         ▄▄▄▄","▄██████████████████████▄","█<i>    </i>█<i>    </i>█<i>    </i>█<i>    </i>█<i>  </i>█","▀▀▀●▀●▀▀▀▀▀▀▀▀▀▀▀▀●▀●▀▀▀"];
+function ponte(){
+ if(!fx.clientWidth)return;
+ const barra=li.offsetWidth-li.clientWidth;if(fx.style.getPropertyValue("--barra")!==barra+"px")fx.style.setProperty("--barra",barra+"px");
+ const [cb,pt,ag,bd]=fx.querySelectorAll("pre");
+ pt.textContent="0".repeat(100);const w=pt.getBoundingClientRect().width/100,n=Math.ceil(fx.clientWidth/w)+1;
+ const g=()=>Array.from({length:LINHAS},()=>Array(n).fill(" ")),A=g(),B=g(),C=g(),ini=Math.floor((n%VAO)/2);
+ const pos=c=>((c-ini)%VAO+VAO)%VAO;
+ for(let c=0;c<n;c++){
+  const p=pos(c),x=p/VAO,y=.4+4.6*4*x*(1-x),r=Math.floor(y),q=y-r;
+  B[PISO][c]="═";
+  if(p>1&&p<VAO-1){B[r][c]=q<.34?"'":q<.67?"-":".";if(p%4===0)for(let k=r+1;k<PISO;k++)A[k][c]="│"}
+  C[7][c]="~ ~~  ~~~ "[c%10];C[8][c]=" ~~~ ~  ~~"[c%10]}
+ for(let c=-2;c<n+2;c++)if(pos(c)===0)for(let k=0;k<LINHAS-1;k++){
+  const t=k===0?"╔═╗":k===3?"╠═╣":k===PISO?"╬═╬":"║ ║";
+  for(let j=-1;j<2;j++)if(c+j>=0&&c+j<n){B[k][c+j]=t[j+1];A[k][c+j]=" ";C[k][c+j]=" "}}
+ const txt=m=>m.map(l=>l.join("")).join("\n");cb.textContent=txt(A);pt.textContent=txt(B);ag.textContent=txt(C);
+ if(!bd.firstChild)bd.innerHTML=BONDE.join("\n");
+ fx.style.setProperty("--fim",fx.clientWidth+"px");fx.style.setProperty("--dur",((fx.clientWidth+bd.offsetWidth)/55).toFixed(1)+"s")}
+const RO_PONTE=new ResizeObserver(()=>ponte());RO_PONTE.observe(fx.parentElement);RO_PONTE.observe(li);document.fonts.ready.then(ponte);
 function limpa(msg){li.textContent="";li.appendChild(el("div","tm-vz",msg));S.vazio=true;S.porCmd.clear();S.pend=[]}
 function comResultado(g,texto,erro){let s=g.querySelector("small");if(!s){s=el("small");g.querySelector(".tx").appendChild(s)}s.textContent="└ "+texto;g.classList.remove("k-pd","k-ok","k-er");g.classList.add(erro?"k-er":"k-ok")}
 function linha(l){
@@ -955,7 +991,7 @@ document.querySelector("#aba-terminal .tm-ag").addEventListener("click",e=>{cons
 li.addEventListener("scroll",()=>{const fim=li.scrollHeight-li.scrollTop-li.clientHeight<=8;if(seguir.checked!==fim)seguir.checked=fim});
 seguir.addEventListener("change",fimDaLista);
 window.tmAbre=ativa=>{S.aberta=ativa;clearInterval(RELOGIO_TM);clearInterval(TIQUE_TM);RELOGIO_TM=TIQUE_TM=null;
- if(ativa){puxa();RELOGIO_TM=setInterval(puxa,2000);TIQUE_TM=setInterval(situacao,1000);requestAnimationFrame(fimDaLista)}};
+ if(ativa){puxa();RELOGIO_TM=setInterval(puxa,2000);TIQUE_TM=setInterval(situacao,1000);requestAnimationFrame(()=>{ponte();fimDaLista()})}};
 }
 if((location.hash||"").slice(1)==="terminal")window.tmAbre(true);
 </script></body></html>

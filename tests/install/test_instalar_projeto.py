@@ -1046,8 +1046,67 @@ def test_os_dois_readme_tem_as_mesmas_secoes_na_mesma_ordem_e_o_link_um_para_o_o
     assert spt[0] == sen[0] == "# auto-bridge"
     assert "[English](README.en.md)" in pt.splitlines()[2] and "[Português](README.md)" in en.splitlines()[2]
     for texto in (pt, en):  # as mesmas tabelas e os mesmos desenhos, na mesma ordem
-        assert texto.count("![") == 3
+        assert texto.count("![") == 4  # os três desenhos e a tela de exemplo da aba Terminal
     assert re.findall(r"!\[[^\]]*\]\(docs/imagens/(\w+)\.svg\)", pt) == re.findall(r"!\[[^\]]*\]\(docs/imagens/(\w+)\.en\.svg\)", en)
+
+
+
+TELA_SVG = "docs/telas/terminal.svg"
+TELA_HTML = "docs/telas/terminal.html"
+TELA_ENDERECO = "https://ricardoshuree.github.io/auto-bridge-ai/docs/telas/terminal.html"
+_RX_TELA = re.compile(r"\[!\[([^\]]+)\]\(([^)\s]+)\)\]\(([^)\s]+)\)")
+
+
+@pytest.mark.parametrize(("idioma", "fim_da_tabela", "seguinte"),
+                         [("pt", "| Configurações |", "## Os princípios"), ("en", "| Configurações (settings) |", "## Principles")])  # fmt: skip
+def test_a_tela_da_aba_terminal_logo_depois_da_tabela_das_abas_com_o_clique_no_exemplo(idioma, fim_da_tabela, seguinte):
+    """A mesma imagem (sem ".en") e o mesmo endereço nos dois; o texto alternativo diz o que ela mostra; a frase de baixo."""
+    texto = LEIAME[idioma].read_text(encoding="utf-8")
+    linhas = texto.splitlines()
+    fim = max(i for i, x in enumerate(linhas) if x.startswith(fim_da_tabela))
+    resto = [x for x in linhas[fim + 1:linhas.index(seguinte)] if x.strip()]
+    assert len(resto) == 2, resto  # a imagem com o clique e a frase, nada mais entre a tabela e a seção seguinte
+    achado = _RX_TELA.fullmatch(resto[0])
+    assert achado, resto[0]
+    alt, imagem, endereco = achado.groups()
+    assert (imagem, endereco) == (TELA_SVG, TELA_ENDERECO)
+    assert len(_RX_TELA.findall(texto)) == 1 and texto.count("docs/telas/") == 2
+    frase = resto[1]
+    if idioma == "pt":
+        assert "Terminal" in alt and "bondinho" in alt and "ponte" in alt, alt
+        assert "exemplo" in frase and "clique" in frase and "rolar" in frase, frase
+    else:
+        assert "Terminal" in alt and "cable car" in alt and "bridge" in alt, alt
+        assert "example" in frase and "click" in frase and "scroll" in frase and "Portuguese" in frase, frase
+
+
+def test_a_tela_de_exemplo_existe_e_vai_para_a_vitrine():
+    for rel in (TELA_SVG, TELA_HTML):
+        assert (RAIZ / rel).is_file(), rel
+        assert _vai_para_a_vitrine(rel), rel
+
+
+def test_a_imagem_da_tela_e_um_svg_valido_sem_script_e_sem_endereco_de_fora():
+    """O GitHub mostra o SVG como imagem: XML válido, nenhum script nem evento, e nenhum endereço além dos do formato."""
+    import xml.etree.ElementTree as ET
+
+    bruto = (RAIZ / TELA_SVG).read_text(encoding="utf-8")
+    raiz = ET.fromstring(bruto)
+    assert raiz.tag == "{http://www.w3.org/2000/svg}svg"
+    nomes = {el.tag.rsplit("}", 1)[-1].lower() for el in raiz.iter()}
+    assert not nomes & {"script", "foreignobject", "iframe", "image", "a"}, nomes
+    for el in raiz.iter():
+        for chave, valor in el.attrib.items():
+            local = chave.rsplit("}", 1)[-1].lower()
+            assert not local.startswith("on"), (el.tag, chave)
+            if local == "href":
+                assert valor.startswith("#"), (el.tag, chave, valor)  # só referência dentro do próprio arquivo
+    assert "javascript:" not in bruto.lower() and "@import" not in bruto
+    formato = set(re.findall(r'\sxmlns(?::\w+)?="([^"]+)"', bruto))  # os endereços que são nomes do formato
+    assert formato <= {"http://www.w3.org/2000/svg", "http://www.w3.org/1999/xlink", "http://c2pa.org/manifest"}, formato
+    enderecos = set(re.findall(r"(?i)(?:https?:)?//[\w.-]+\.[a-z]{2,}[^\s\"'<>)]*", bruto))
+    assert enderecos <= formato, enderecos - formato
+    assert all("url(#" in u for u in re.findall(r"url\([^)]*\)", bruto))
 
 
 @pytest.mark.parametrize(("idioma", "titulo"), [("pt", "## Novidades"), ("en", "## What's new")])
@@ -1055,7 +1114,7 @@ def test_as_novidades_comecam_pela_versao_do_bridge_yaml_e_vao_da_mais_nova_para
     texto = LEIAME[idioma].read_text(encoding="utf-8")
     secao = texto.split("\n" + titulo, 1)[1].split("\n## ", 1)[0]
     versoes = re.findall(r"(?m)^### (\d+)\.(\d+)\.(\d+)\s*$", secao)
-    assert [".".join(v) for v in versoes] == ["0.6.0", "0.5.1", "0.5.0", "0.4.0", "0.3.0", "0.2.0"]
+    assert [".".join(v) for v in versoes] == ["0.6.1", "0.6.0", "0.5.1", "0.5.0", "0.4.0", "0.3.0", "0.2.0"]
     atual = re.search(r"(?m)^versao_metodo:\s*(\S+)", (RAIZ / "bridge.yaml").read_text(encoding="utf-8")).group(1)
     assert ".".join(versoes[0]) == atual
     assert versoes == sorted(versoes, key=lambda v: tuple(map(int, v)), reverse=True)

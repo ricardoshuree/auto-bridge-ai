@@ -78,6 +78,10 @@ O **observa** é uma página local que mostra o trabalho sem gastar modelo. Abre
 | Backlog | O quadro do projeto, com o custo e os testes de cada card |
 | Configurações | O aviso de custo, a parada automática opcional e a conferência da instalação |
 
+[![A aba Terminal do observa: a conversa do Claude Code rola por trás de uma faixa desfocada, onde um bondinho laranja atravessa uma ponte da esquerda para a direita](docs/telas/terminal.svg)](https://ricardoshuree.github.io/auto-bridge-ai/docs/telas/terminal.html)
+
+A imagem é um exemplo da aba Terminal; o clique abre a página, para rolar a conversa.
+
 ## Os princípios
 
 - **Portões do dono.** O tamanho do trabalho muda a cerimônia, nunca a aprovação.
@@ -116,6 +120,12 @@ O que foi adotado e recusado de cada um, com a versão consultada, está em [ori
 
 Da mais nova para a mais antiga. Para trazer uma versão nova a um projeto que já usa o método, veja o
 [guia 04](docs/04-atualizar-o-metodo.md).
+
+### 0.6.1
+
+- Na aba Terminal do observa, uma ponte com um bondinho andando fica fixa no alto, e a conversa passa por trás dela.
+- Em tela estreita, o menu de abas do observa quebra em linhas, sem rolar a página para o lado.
+- O README mostra uma tela de exemplo da aba Terminal; o clique abre a página, para rolar a conversa.
 
 ### 0.6.0
 

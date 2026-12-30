@@ -213,6 +213,21 @@ git -C $projeto status --short
   Project (guia 02, passo 9).
 - **O próximo é** o guia `03-dia-a-dia.md`.
 
+## Da 0.6.0 para a 0.6.1
+
+O `update.ps1` (o caminho curto, acima) faz tudo; os passos 1 a 7 também servem, sem nada a mais:
+
+- **As instruções:** os modelos das instruções não mudaram na 0.6.1: o passo 5 diz `sem mudança` nos dois arquivos, e
+  as Instruções do Project não precisam ser coladas de novo.
+- **O `bridge.yaml`:** só a linha `versao_metodo` muda. A 0.6.1 não pede campo novo.
+- **O que chega à cópia:** o observa com a ponte e o bondinho na aba Terminal e com o menu de abas que quebra em linhas
+  em tela estreita, e a tela de exemplo da aba Terminal (`docs\telas`), que os README mostram.
+- **O que não muda:** o código da ponte, do tester, do revisor, do doctor e do `update.ps1` é o da 0.6.0; os bilhetes,
+  o quadro, o andamento e os placares da cópia ficam como estão.
+- **O reinício:** o reinício do Claude Desktop pela bandeja, que o `update.ps1` pede em toda atualização, segue
+  valendo. O observa que já está aberto segue com a tela antiga até o `start.ps1 restart`, na pasta `auto-bridge`, e
+  um Ctrl+F5 na página.
+
 ## Da 0.5.1 para a 0.6.0
 
 O `update.ps1` (o caminho curto, acima) faz tudo; os passos 1 a 7 também servem, sem nada a mais:

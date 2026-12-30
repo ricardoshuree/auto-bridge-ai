@@ -306,3 +306,200 @@ def test_milhares_de_linhas_nao_travam_a_pagina(tela, capsys):
     with capsys.disabled():
         print(f"\n[medida] {n} eventos, {n * 3 // 4} linhas na tela em {segundos:.1f} s; a página respondeu em {resposta * 1000:.0f} ms")
     assert pos is True and segundos < 30 and resposta < 2
+
+
+# ── a faixa da ponte (docs\planejamento\ponte_rascunho.html): fixa entre a barra e o log, por cima dele, com o bondinho
+FX = 'document.getElementById("tm-fx")'
+CAIXAS = ('(()=>{const r=e=>e.getBoundingClientRect(),f=document.getElementById("tm-fx"),l=document.getElementById("tm-li"),'
+          'b=document.querySelector("#aba-terminal .tm-br"),g=l.querySelector(".g");'
+          'return{fx:[r(f).top,r(f).bottom,r(f).left,r(f).right],li:[r(l).top,r(l).left,r(l).left+l.clientLeft+l.clientWidth],'
+          'br:r(b).bottom,barra:l.offsetWidth-l.clientWidth,g:g?r(g).top:null,topo:l.scrollTop}})()')
+X_BONDE = 'new DOMMatrix(getComputedStyle(document.querySelector("#tm-fx .bd")).transform).m41'
+
+
+def test_a_faixa_da_ponte_no_lugar_e_fora_do_caminho(tela):
+    p = tela
+    esperar(p, f'{FX}.querySelector(".pt").textContent.includes("╔═╗")')
+    c = js(p, CAIXAS)
+    assert abs(c["fx"][0] - c["br"]) <= 1 and abs(c["fx"][0] - c["li"][0]) <= 1, c  # logo abaixo da barra, no alto do log
+    assert round(c["fx"][1] - c["fx"][0]) == 134 and abs(c["fx"][2] - c["li"][1]) <= 1, c  # a mesma altura do rascunho
+    estilo = js(p, f'(()=>{{const f={FX},s=getComputedStyle(f),pt=getComputedStyle(f.querySelector(".pt")),bd=getComputedStyle(f.querySelector(".bd"));'
+                   'return[s.position,s.zIndex,s.pointerEvents,s.userSelect,s.backdropFilter,s.backgroundColor,f.getAttribute("aria-hidden"),f.inert,'
+                   'f.querySelectorAll("a,button,input,[tabindex]").length,pt.fontSize,pt.lineHeight,pt.color,bd.color,bd.animationName,'
+                   f'bd.animationIterationCount,bd.animationTimingFunction,f.querySelector(".bd").innerText.split("\\n")[1]]}})()')  # fmt: skip
+    assert estilo == ["absolute", "1", "none", "none", "blur(4px)", "rgba(12, 12, 12, 0.22)", "true", True, 0, "12px", "13px",
+                      "rgb(170, 166, 158)", "rgb(217, 119, 87)", "bonde", "infinite", "linear", "▄██████████████████████▄"]  # fmt: skip
+    # a mesma velocidade: (largura da faixa + largura do bonde) / 55 px por segundo
+    dur = js(p, f'(()=>{{const f={FX};return[parseFloat(f.style.getPropertyValue("--dur")),(f.clientWidth+f.querySelector(".bd").offsetWidth)/55,'
+                'parseFloat(f.style.getPropertyValue("--fim")),f.clientWidth]})()')
+    assert abs(dur[0] - dur[1]) <= 0.06 and dur[2] == dur[3], dur
+    # fora da seleção: selecionar a página inteira não leva nenhum caractere da ponte nem do bonde
+    sel = js(p, '(()=>{const s=getSelection();s.removeAllRanges();s.selectAllChildren(document.body);const t=s.toString();s.removeAllRanges();return t})()')
+    assert "Comando(git log --merges -3)" in sel and not any(ch in sel for ch in "═╔║▄█~")
+    # com o log no topo, a primeira linha fica inteira abaixo da faixa
+    js(p, 'document.getElementById("tm-li").scrollTop=0')
+    c = js(p, CAIXAS)
+    assert c["topo"] == 0 and c["g"] >= c["fx"][1], c
+
+
+def _bonde_anda(p, movimento: str) -> dict:
+    """Numa conexão só (a emulação vale enquanto ela está aberta): o x do bonde agora e 600 ms depois; e a volta ao começo."""
+    conta = (f'new Promise(ok=>{{const a=document.querySelector("#tm-fx .bd").getAnimations()[0],x0={X_BONDE};'
+             f'setTimeout(()=>{{const x1={X_BONDE},d=a.effect.getComputedTiming().duration;a.currentTime=d-50;const fim={X_BONDE};'
+             f'a.currentTime=d+50;const volta={X_BONDE};ok({{reduz:matchMedia("(prefers-reduced-motion: reduce)").matches,estado:a.playState,'
+             f'sempre:a.effect.getComputedTiming().iterations===Infinity,x0,x1,fim,volta,largura:{FX}.clientWidth,bonde:document.querySelector("#tm-fx .bd").offsetWidth}})}},600)}})')  # fmt: skip
+    r = cdp(p, [["Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": movimento}]}], _avaliar(conta)])
+    return r[-1]["result"]["value"]
+
+
+@pytest.mark.parametrize("movimento", ["no-preference", "reduce"])
+def test_o_bondinho_anda_da_esquerda_para_a_direita_e_volta_ao_comeco(tela, movimento):
+    """Sem lote rodando também (a execução do teste só fala), e com o Windows pedindo menos animações: a regra do olho."""
+    p = tela
+    esperar(p, f'{FX}.querySelector(".bd").getAnimations().length===1')
+    r = _bonde_anda(p, movimento)
+    assert r["reduz"] is (movimento == "reduce") and r["estado"] == "running" and r["sempre"] is True, r
+    assert r["x1"] > r["x0"], r  # anda para a direita
+    assert r["largura"] - 5 <= r["fim"] <= r["largura"], r  # no fim da volta, sai pela direita
+    assert -r["bonde"] <= r["volta"] < -r["bonde"] + 5, r  # e recomeça fora, à esquerda
+
+
+def test_a_roda_em_cima_da_faixa_rola_o_log(tela):
+    p = tela
+    _mais(p["pasta"], [_ev("texto", f"fala número {i}") for i in range(120)])
+    esperar(p, f"{N_LINHAS}===123")
+    esperar(p, 'document.getElementById("tm-seguir").checked')
+    meio = js(p, f'(()=>{{const b={FX}.getBoundingClientRect(),x=b.x+b.width/2,y=b.y+b.height/2;'
+                 'return[x,y,document.getElementById("tm-li").contains(document.elementFromPoint(x,y))]})()')
+    assert meio[2] is True  # o mouse passa pela faixa e chega ao log
+    antes = js(p, 'document.getElementById("tm-li").scrollTop')
+    cdp(p, [["Input.dispatchMouseEvent", {"type": "mouseWheel", "x": meio[0], "y": meio[1], "deltaX": 0, "deltaY": -1500}]])
+    esperar(p, '!document.getElementById("tm-seguir").checked')
+    assert js(p, 'document.getElementById("tm-li").scrollTop') < antes
+
+
+def test_a_faixa_nao_cobre_a_barra_de_rolagem_que_aparece_depois(tela):
+    p = tela
+    c = js(p, CAIXAS)
+    assert c["barra"] == 0 and abs(c["fx"][3] - c["li"][2]) <= 1, c  # sem barra ainda: a faixa vai até a borda
+    _mais(p["pasta"], [_ev("texto", f"fala número {i}") for i in range(120)])
+    esperar(p, f"{N_LINHAS}===123")
+    esperar(p, 'document.getElementById("tm-li").offsetWidth-document.getElementById("tm-li").clientWidth>0')
+    esperar(p, f'(()=>{{const c={CAIXAS};return Math.abs(c.fx[3]-c.li[2])<=1}})()')
+    c = js(p, CAIXAS)
+    assert c["barra"] > 0 and c["fx"][3] <= c["li"][2] + 0.5, c
+    # e a primeira linha, com o log no topo, ainda inteira abaixo da faixa
+    js(p, 'document.getElementById("tm-li").scrollTop=0')
+    c = js(p, CAIXAS)
+    assert c["g"] >= c["fx"][1], c
+
+
+LARGURA = (f'new Promise(ok=>setTimeout(()=>{{const f={FX},pt=f.querySelector(".pt"),l1=pt.textContent.split("\\n")[0],'
+           'w=pt.getBoundingClientRect().width/l1.length;ok({doc:document.documentElement.scrollWidth<=innerWidth,dir:f.getBoundingClientRect().right<=innerWidth,'
+           'fx:f.clientWidth,linha:l1.length*w,w,fim:parseFloat(f.style.getPropertyValue("--fim")),torres:(l1.match(/╔═╗/g)||[]).length})},400))')
+
+
+@pytest.mark.parametrize("largura", [1280, 600, 390])
+def test_a_ponte_se_redesenha_na_largura_sem_rolagem_para_o_lado(tela, largura):
+    p = tela
+    r = cdp(p, [["Emulation.setDeviceMetricsOverride", {"width": largura, "height": 800, "deviceScaleFactor": 1, "mobile": False}],
+                _avaliar(LARGURA)])[-1]["result"]["value"]  # fmt: skip
+    assert r["doc"] and r["dir"], r
+    assert r["fim"] == r["fx"] and r["fx"] <= r["linha"] <= r["fx"] + 2 * r["w"] + 0.5, r  # a ponte ocupa a faixa inteira
+    assert r["torres"] >= 1, r
+
+
+def test_a_ponte_aparece_quando_a_aba_abre_depois(tela):
+    p = tela
+    js(p, 'location.hash="#ciclo"')
+    js(p, "location.reload()")
+    esperar(p, 'document.readyState==="complete"&&!document.getElementById("aba-ciclo").hidden', 20000)
+    js(p, "new Promise(ok=>setTimeout(ok,500))")
+    assert js(p, f'[{FX}.clientWidth,{FX}.querySelector(".pt").textContent]') == [0, ""]  # fechada: nada desenhado
+    js(p, 'location.hash="#terminal"')
+    esperar(p, f'{FX}.querySelector(".pt").textContent.includes("╔═╗")')
+    r = js(p, LARGURA)
+    assert r["fim"] == r["fx"] > 0 and r["fx"] <= r["linha"] <= r["fx"] + 2 * r["w"] + 0.5, r
+
+
+# ── A tela de exemplo do README (docs\telas\terminal.html), aberta do arquivo, sem servidor ──
+
+TELA_EXEMPLO = RAIZ / "docs" / "telas" / "terminal.html"
+
+# Numa conexão só: liga os avisos, recarrega a página (os erros do carregamento chegam como eventos), espera o fim do
+# carregamento e mais 2 s, e mede o bondinho e o log de exemplo. Devolve a medida e os erros vistos.
+ABRIR_EXEMPLO = r"""
+const {ws}=JSON.parse(require("fs").readFileSync(0,"utf8"));
+const s=new WebSocket(ws);let id=0;const espera={},erros=[];
+const prazo=setTimeout(()=>{console.error("sem resposta do navegador");process.exit(3)},45000);
+const manda=(m,p)=>new Promise(ok=>{id++;espera[id]=ok;s.send(JSON.stringify({id,method:m,params:p||{}}))});
+let carregou;const carregada=new Promise(ok=>carregou=ok);
+s.onmessage=e=>{const d=JSON.parse(e.data);
+ if(d.id&&espera[d.id]){espera[d.id](d.result??d);delete espera[d.id];return}
+ if(d.method==="Page.loadEventFired")carregou();
+ if(d.method==="Runtime.exceptionThrown")erros.push("exceção: "+(d.params.exceptionDetails.exception?.description||d.params.exceptionDetails.text));
+ if(d.method==="Runtime.consoleAPICalled"&&["error","assert"].includes(d.params.type))erros.push("console: "+d.params.args.map(a=>a.value??a.description).join(" "));
+ if(d.method==="Log.entryAdded"&&d.params.entry.level==="error")erros.push("log: "+d.params.entry.text)};
+s.onerror=e=>{console.error(String(e.message||e));process.exit(2)};
+s.onopen=async()=>{
+ await manda("Page.enable");await manda("Runtime.enable");await manda("Log.enable");
+ await manda("Page.reload",{ignoreCache:true});await carregada;
+ await new Promise(ok=>setTimeout(ok,2000));
+ const r=await manda("Runtime.evaluate",{awaitPromise:true,returnByValue:true,expression:`new Promise(ok=>{
+  const b=document.querySelector("#fx .bd"),x=()=>new DOMMatrix(getComputedStyle(b).transform).m41,a=b.getAnimations(),x0=x(),n0=document.querySelectorAll("#li .g").length;
+  setTimeout(()=>ok({protocolo:location.protocol,animacoes:a.length,estado:a[0]&&a[0].playState,nome:getComputedStyle(b).animationName,
+   x0,x1:x(),n0,n1:document.querySelectorAll("#li .g").length,torres:(document.querySelector("#fx .pt").textContent.match(/╔═╗/g)||[]).length,
+   bonde:b.innerText.split("\\n")[1],lado:document.documentElement.scrollWidth<=innerWidth}),1700)})`});
+ clearTimeout(prazo);process.stdout.write(JSON.stringify({medida:r.result&&r.result.value,resposta:r,erros}));s.close();process.exit(0)};
+"""
+
+
+@pytest.fixture()
+def exemplo(tmp_path):
+    perfil = tmp_path / "edge"
+    edge = subprocess.Popen([str(EDGE), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
+                             "--no-first-run", "--disable-extensions", "--window-size=1280,900", TELA_EXEMPLO.as_uri()],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
+    try:
+        porta = None
+        for _ in range(150):
+            try:
+                texto = (perfil / "DevToolsActivePort").read_text() if (perfil / "DevToolsActivePort").is_file() else ""
+            except OSError:
+                texto = ""
+            if texto.strip():
+                porta = int(texto.split()[0])
+                break
+            time.sleep(0.1)
+        assert porta, "o Edge não abriu a porta de depuração"
+        ws = None
+        for _ in range(100):
+            with urllib.request.urlopen(f"http://127.0.0.1:{porta}/json/list", timeout=5) as r:
+                abas = [x for x in json.load(r) if x.get("type") == "page" and x.get("url", "").startswith("file:")]
+            if abas:
+                ws = abas[0]["webSocketDebuggerUrl"]
+                break
+            time.sleep(0.1)
+        assert ws, "a aba da tela de exemplo não apareceu no Edge"
+        yield ws
+    finally:
+        edge.kill()
+        try:
+            edge.wait(timeout=40)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def test_a_tela_de_exemplo_do_readme_abre_sem_erro_com_o_bondinho_andando(exemplo):
+    """O arquivo local (o endereço público só responde depois do envio): sem erro, o bonde anda e o log de exemplo cresce."""
+    r = subprocess.run([NODE, "-e", ABRIR_EXEMPLO], input=json.dumps({"ws": exemplo}), capture_output=True, text=True,
+                       encoding="utf-8", timeout=60, check=False)  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    saida = json.loads(r.stdout)
+    assert saida["erros"] == [], saida["erros"]
+    m = saida["medida"]
+    assert m, saida["resposta"]
+    assert m["protocolo"] == "file:" and m["animacoes"] == 1 and m["estado"] == "running" and m["nome"] == "bonde", m
+    assert m["x1"] > m["x0"], m  # o bondinho anda para a direita
+    assert m["bonde"] == "▄██████████████████████▄" and m["torres"] >= 1 and m["lado"], m
+    assert m["n0"] >= 24 and m["n1"] > m["n0"], m  # o log de exemplo anda sozinho
