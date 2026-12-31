@@ -17,6 +17,10 @@ bloco** com os valores do projeto.
 
 - **Quem faz:** pessoa ou Claude Code; ou o chat, pelo prompt de instalação (`docs\instalacao\prompt-de-instalacao.md`):
   numa pasta que já tem o auto-bridge, ele segue pela atualização e monta a caixa com `-Sim`. **Onde:** PowerShell.
+- **O comando pronto, no observa:** na aba Configurações do observa do projeto, o bloco **Atualizar o auto-bridge
+  deste projeto** mostra a versão de hoje e o comando já com a pasta do projeto, com o **Copiar**: copie, cole no
+  PowerShell e responda S. Ele roda o `update.ps1` da cópia, que chama o do modelo para este projeto (como o comando
+  abaixo). No observa do modelo, o bloco não aparece.
 
 🟢 **Terminal (PowerShell) · copie e cole:**
 ```powershell
@@ -40,7 +44,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\update.ps1 -Projeto $proje
   Desktop, com a versão de cada um, e você escolhe pelo número. Dentro da cópia (`<projeto>\auto-bridge`), o
   `update.ps1` dela chama o do modelo para o próprio projeto.
 - **Se der errado:** `NADA A ATUALIZAR` → o projeto já está na versão mais nova (nada mudou). `❌ recusado: …` e
-  `FALTA RESOLVER: N` → lote rodando, pasta fora do git ou de um branch, merge pela metade, mudança por guardar na
+  `FALTA RESOLVER: N` → Sprint rodando, pasta fora do git ou de um branch, merge pela metade, mudança por guardar na
   base da cópia (inclusive no `bridge.yaml`, no `soul.md` ou no `CLAUDE.md` dela) ou branch novo que já existe: a
   linha de baixo diz o que fazer; nada foi mudado. `NÃO ATUALIZEI: o passo "…" falhou (…)` → o projeto voltou ao
   branch e aos arquivos de antes; resolva o que a linha diz e rode de novo. Com o `python.exe` da cópia preso pela
@@ -53,7 +57,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\update.ps1 -Projeto $proje
 | Troca-se (a base, vinda do modelo) | Nunca se sobrescreve (é do projeto) |
 |---|---|
 | `knowledge-bridge\`, `tools-bridge\` (sem o `.venv`), `templates\`, `docs\` (sem `docs\planejamento\`, que só existe no modelo) | `bridge.yaml` (só a linha `versao_metodo` muda, no passo 6) |
-| `install.ps1`, `doctor.ps1`, `start.ps1`, `ajuda.py`, `README.md`, `NOTICE.md`, `.gitattributes` | `bridge-notes\` inteiro: bilhetes, andamento, placares, quadro e execuções |
+| `install.ps1`, `doctor.ps1`, `start.ps1`, `ajuda.py`, `README.md`, `NOTICE.md`, `.gitattributes` | `bridge-notes\` inteiro: bilhetes, andamento, Métricas, quadro e execuções |
 | A **base** do `bridge-notes\soul.md` e do `bridge-notes\CLAUDE.md`: o trecho entre `<!-- auto-bridge:base:inicio -->` e `<!-- auto-bridge:base:fim -->` | O **bloco do projeto** do `soul.md` e do `CLAUDE.md`: o trecho entre `<!-- auto-bridge:projeto:inicio -->` e `<!-- auto-bridge:projeto:fim -->` |
 | | `x_backup\` e `z_quarentena\` da cópia; o `CLAUDE.md` e o `.gitignore` da raiz do projeto |
 
@@ -87,7 +91,7 @@ Select-String -Path (Join-Path $modelo 'bridge.yaml'), (Join-Path $projeto 'auto
 
 - **Quem faz:** pessoa ou Claude Code. **Onde:** PowerShell.
 
-A atualização troca arquivos que o Claude Code usa: nenhum lote pode estar rodando neste projeto, e o git do projeto
+A atualização troca arquivos que o Claude Code usa: nenhuma Sprint pode estar rodando neste projeto, e o git do projeto
 precisa estar limpo (o commit anterior é o ponto de volta).
 
 🟢 **Terminal (PowerShell) · copie e cole:**
@@ -99,8 +103,8 @@ if ($rodando.Count -eq 0) { 'Ponte deste projeto livre.' } else { $rodando | For
 ```
 
 - **O que esperar:** nenhuma linha do `git status` e `Ponte deste projeto livre.`
-- **Se der errado:** há arquivos alterados → faça o commit deles (ou peça ao chat) antes; `RODANDO: …` → espere o
-  lote terminar.
+- **Se der errado:** há arquivos alterados → faça o commit deles (ou peça ao chat) antes; `RODANDO: …` → espere a
+  Sprint terminar.
 - **O próximo é** o passo 3.
 
 ## Passo 3 · Backup das instruções e do bridge.yaml
@@ -213,6 +217,66 @@ git -C $projeto status --short
   Project (guia 02, passo 9).
 - **O próximo é** o guia `03-dia-a-dia.md`.
 
+## Nomes que mudaram
+
+O método, as telas e as mensagens passaram a usar os nomes do Scrum. Só o texto mudou: os campos do `bridge.yaml`
+(como `teto_lote_usd`), as colunas do quadro (`kanban.etapas`, com "Especificar" e as outras), os nomes de arquivo e
+de pasta, as ferramentas da ponte e os dados gravados seguem como eram. O bilhete com a linha antiga
+(`Fase: F · Lote: L`) e a seção REGRAS DO LOTE seguem valendo.
+
+| Antes | Agora |
+|---|---|
+| Portão | Gate |
+| Lote | Sprint |
+| Item do lote | Tarefa |
+| Card | Item do Backlog |
+| Onda | Release |
+| Entrada · Especificar · Desenhar o lote | Backlog · Refinamento · Sprint Planning |
+| Executar · Bilhete de volta · Revisar · Fechar a onda | Sprint · Incremento · Sprint Review · Retrospectiva |
+| Placar (e a aba Placar) | Métricas (e a aba Métricas) |
+| Dono | Product Owner |
+
+Ficam: Fase (só a etapa grande do plano), DET, Bilhete, Ponte, Tester e Revisor. Os passos do ciclo são etapas, e a
+nossa Sprint é diferente da do Scrum: dura horas e fecha por escopo, não por calendário.
+
+## Da 0.6.1 para a 0.7.0
+
+O `update.ps1` (o caminho curto, acima) faz a troca; os passos 1 a 7 também servem. O que você faz, nesta ordem:
+
+1. **Nenhuma Sprint rodando**, neste projeto e nos outros desta máquina. Neste, o `update.ps1` recusa; noutro, ele
+   avisa para não reiniciar o Claude Desktop até a Sprint de lá terminar.
+2. **A mudança do `bridge.yaml` guardada.** O que você mudou na aba Configurações (ou à mão) fica no `bridge.yaml` da
+   cópia, por guardar no git, e o `update.ps1` recusa enquanto houver mudança por guardar. Guarde num commit:
+
+   🟢 **Terminal (PowerShell) · copie e cole:**
+   ```powershell
+   git -C $projeto add auto-bridge\bridge.yaml
+   git -C $projeto commit -m "auto-bridge: bridge.yaml guardado antes de atualizar"
+   #pronto
+   ```
+
+   Sem mudança, o `git commit` diz `nothing to commit`: siga.
+3. **O `update.ps1`**, com o comando pronto da aba Configurações ou o do caminho curto, e o S.
+4. **O reinício do Claude Desktop** pela bandeja (Sair, e abra de novo) e **o do observa** da cópia
+   (`start.ps1 restart`, na pasta `auto-bridge`, e Ctrl+F5 na página).
+5. **O `soul.md` colado de novo** nas Instruções do Project (guia 02, passo 9): a base dele mudou, porque os nomes
+   mudaram nele. O `update.ps1` lembra disso em "O que é seu".
+
+- **As instruções:** a base do `soul.md` e a do `CLAUDE.md` mudaram (os nomes do Scrum, na seção acima). O bloco do
+  projeto de cada um fica como está.
+- **O `bridge.yaml`:** a linha `versao_metodo` muda. O campo novo é `execucao.rede_observa` (o acesso pela rede, mais
+  abaixo): o `update.ps1` o lista entre os campos novos e não o acrescenta; sem ele, vale desligado. Os outros campos,
+  e o nome de cada um, seguem como eram.
+- **O que chega à cópia:** os nomes do Scrum nas telas, nas mensagens e nos guias; na aba Configurações, Tester,
+  Revisor, Fila e Autonomia por caixa de marcar, o comando de atualização com o Copiar e o acesso pela rede (desligado
+  de fábrica e sem senha: quem estiver no mesmo Wi-Fi vê a tela); o `start.ps1` mais rápido; e a Sprint que nasce fora
+  do grupo de processos do Claude Desktop.
+- **Depois do reinício do Claude Desktop**, a ponte nova inicia cada Sprint fora do grupo de processos dele: fechar o
+  Claude Desktop não a para. O doctor diz se é assim nesta máquina; se não der, a resposta da entrega avisa.
+- **O que não muda:** os campos do `bridge.yaml`, as colunas do quadro, os nomes de arquivo e de pasta, as ferramentas
+  da ponte e os dados gravados; os bilhetes, o quadro, o andamento e as Métricas da cópia ficam como estão, e os
+  pedidos e bilhetes com os nomes antigos seguem valendo.
+
 ## Da 0.6.0 para a 0.6.1
 
 O `update.ps1` (o caminho curto, acima) faz tudo; os passos 1 a 7 também servem, sem nada a mais:
@@ -288,39 +352,39 @@ Os passos 1 a 7, nesta ordem, sem nada a mais:
 
 ## Uma cópia antiga com `custo.freio_lote_usd`
 
-O freio automático de custo saiu do método (interrompia o lote sem conclusão): o lote não para sozinho por custo,
-a não ser pela parada automática, opcional e no fim do item, que você liga na aba Configurações; quem para é o
+O freio automático de custo saiu do método (interrompia a Sprint sem conclusão): a Sprint não para sozinho por custo,
+a não ser pela parada automática, opcional e no fim da tarefa, que você liga na aba Configurações; quem para é o
 operador, no botão **Parar** da aba Ao vivo (guia 03, passo 3). Uma cópia de antes disso pode ter a linha
 `freio_lote_usd` na seção `custo:` do `bridge.yaml`, que a atualização não muda (o `bridge.yaml` nunca é sobrescrito).
 
 - **O que acontece com ela:** nada para. Com um número (ou outro valor) na linha, o doctor mostra
-  `⚠️ bridge.yaml: custo.freio_lote_usd: … não tem efeito: o campo foi aposentado …`, e cada lote registra um evento
+  `⚠️ bridge.yaml: custo.freio_lote_usd: … não tem efeito: o campo foi aposentado …`, e cada Sprint registra um evento
   "aviso" com o mesmo texto. Com `null`, ou sem a linha, nada aparece. A aba Configurações não mostra nem grava o campo.
 - **O que fazer (pessoa ou Claude Code):** tirar a linha `freio_lote_usd` (e os comentários dela) do `bridge.yaml` da
-  cópia, com backup antes, e conferir no doctor que o ⚠️ sumiu. O commit vai com o lote seguinte.
+  cópia, com backup antes, e conferir no doctor que o ⚠️ sumiu. O commit vai com a Sprint seguinte.
 - **A linha `parada_lote_usd`:** uma cópia de antes da parada automática não a tem. Sem ela, a parada automática fica
   desligada; a aba Configurações insere a linha ao salvar, e o doctor não reclama da falta.
 - **As execuções antigas** paradas pelo freio seguem com o texto delas ("freio de custo de US$ N atingido") na aba
-  Ao vivo e no placar.
+  Ao vivo e nas Métricas.
 
 ## A autonomia do chat numa cópia já instalada
 
 O campo `autonomia` do `bridge.yaml` (no primeiro nível, logo depois do bloco `projeto:`) decide se a revisão do
-chat vale como o seu "Entregue" e se ele entrega o próximo lote da fila que você aprovou (guia 03, passo 1). Uma
+chat vale como o seu "Entregue" e se ele entrega a próxima Sprint da fila que você aprovou (guia 03, passo 1). Uma
 instalação nova já nasce com `autonomia: true`. A atualização nunca sobrescreve o `bridge.yaml` da cópia, e o
 `iniciar.py --regerar` (passo 5) também não acrescenta o campo.
 
 - **Sem o campo, vale desligada:** o chat só confere e conta, como antes. O doctor mostra
   `✅ bridge.yaml: autonomia do chat desligada (campo autonomia ausente …)`, com o modo de ligar.
-- **Para ligar (pessoa ou Claude Code, sem lote rodando):** com backup do `bridge.yaml`, acrescente logo depois do
+- **Para ligar (pessoa ou Claude Code, sem Sprint rodando):** com backup do `bridge.yaml`, acrescente logo depois do
   bloco `projeto:` as duas linhas do modelo (`templates\bridge.yaml`), a do valor e a do comentário:
 
   ```yaml
-  autonomia: true                     # true: a revisão do chat vale como o "Entregue" do dono, e o chat entrega o próximo lote da fila que o dono aprovou
-                                      # false: o chat só confere e conta; "Entregue", junção e próximo lote esperam o dono
+  autonomia: true                     # true: a revisão do chat vale como o "Entregue" do Product Owner, e o chat entrega a próxima Sprint da fila que o Product Owner aprovou
+                                      # false: o chat só confere e conta; "Entregue", junção e próxima Sprint esperam o Product Owner
   ```
 
-  O doctor passa a mostrar `✅ bridge.yaml: autonomia do chat ligada (true) …`. O commit vai com o lote seguinte.
+  O doctor passa a mostrar `✅ bridge.yaml: autonomia do chat ligada (true) …`. O commit vai com a Sprint seguinte.
 - **Quando vale:** a ponte lê o campo a cada chamada, sem reiniciar o Claude Desktop. Só na primeira vez, depois de
   atualizar, é preciso o reinício do passo 7: a ponte que estava no ar ainda é a de antes, que não conhece o campo.
   As instruções novas do Project (a base do `soul.md`, passo 5) explicam os dois valores ao chat.
@@ -328,18 +392,18 @@ instalação nova já nasce com `autonomia: true`. A atualização nunca sobresc
 ## O tester numa cópia já instalada
 
 O campo `tester` do `bridge.yaml` (no primeiro nível, logo depois de `autonomia`) liga o tester: um programa, que não
-gasta modelo, roda os testes numa cópia do projeto a cada commit, e o lote só fecha com o último commit de código
+gasta modelo, roda os testes numa cópia do projeto a cada commit, e a Sprint só fecha com o último commit de código
 passando (guia 03, passo 1). Uma instalação nova já nasce com `tester: true`. A atualização nunca sobrescreve o
 `bridge.yaml` da cópia, e o `iniciar.py --regerar` também não acrescenta o campo.
 
 - **Sem o campo, vale desligado:** o desenvolvedor roda os testes, como antes. O doctor mostra
   `✅ bridge.yaml: tester desligado (campo tester ausente …)`, com o modo de ligar.
-- **Para ligar (pessoa ou Claude Code, sem lote rodando):** com backup do `bridge.yaml`, acrescente logo depois das
+- **Para ligar (pessoa ou Claude Code, sem Sprint rodando):** com backup do `bridge.yaml`, acrescente logo depois das
   linhas do `autonomia` as duas linhas do modelo (`templates\bridge.yaml`), a do valor e a do comentário, e, no
   bloco `execucao:`, as linhas `partes_testes`, `partes_juntas` e `preparo_testes`:
 
   ```yaml
-  tester: true                        # true: um programa roda os testes numa cópia do projeto, a cada commit, enquanto o desenvolvedor segue, e o lote só fecha com o último commit passando
+  tester: true                        # true: um programa roda os testes numa cópia do projeto, a cada commit, enquanto o desenvolvedor segue, e a Sprint só fecha com o último commit passando
                                       # false: o desenvolvedor roda os testes, como antes
   ```
 
@@ -349,48 +413,64 @@ passando (guia 03, passo 1). Uma instalação nova já nasce com `tester: true`.
     preparo_testes: null              # null, ou o comando que o tester roda uma vez na cópia antes dos testes (ex.: uv sync)
   ```
 
-  O doctor passa a mostrar `✅ bridge.yaml: tester ligado (true) …`, com os comandos. Vale no lote seguinte, depois
+  O doctor passa a mostrar `✅ bridge.yaml: tester ligado (true) …`, com os comandos. Vale na Sprint seguinte, depois
   do reinício do passo 7 (a ponte que estava no ar ainda é a de antes, sem o tester).
 
 ## O revisor numa cópia já instalada
 
-O campo `revisor` do `bridge.yaml` (no primeiro nível, logo depois de `tester`) liga o revisor: no fim do lote, outro
+O campo `revisor` do `bridge.yaml` (no primeiro nível, logo depois de `tester`) liga o revisor: no fim da Sprint, outro
 Claude, numa sessão nova e só de leitura, revisa a entrega e grava um parecer, que é apoio (guia 03, passo 1). Uma
 instalação nova já nasce com `revisor: true`. A atualização nunca sobrescreve o `bridge.yaml` da cópia, e o
 `iniciar.py --regerar` também não acrescenta o campo.
 
-- **Sem o campo, vale desligado:** o lote fecha como antes, sem parecer. O doctor mostra
+- **Sem o campo, vale desligado:** a Sprint fecha como antes, sem parecer. O doctor mostra
   `✅ bridge.yaml: revisor desligado (campo revisor ausente …)`, com o modo de ligar.
-- **Para ligar (pessoa ou Claude Code, sem lote rodando):** com backup do `bridge.yaml`, acrescente logo depois das
+- **Para ligar (pessoa ou Claude Code, sem Sprint rodando):** com backup do `bridge.yaml`, acrescente logo depois das
   linhas do `tester` as duas linhas do modelo (`templates\bridge.yaml`), a do valor e a do comentário:
 
   ```yaml
-  revisor: true                       # true: no fim do lote, depois do tester, outro Claude, numa sessão nova e só de leitura, revisa a entrega e grava um parecer, que é apoio: não muda o lote nem aprova nada
+  revisor: true                       # true: no fim da Sprint, depois do tester, outro Claude, numa sessão nova e só de leitura, revisa a entrega e grava um parecer, que é apoio: não muda a Sprint nem aprova nada
                                       # false: sem revisor; a revisão do chat segue como antes
   ```
 
-  O doctor passa a mostrar `✅ bridge.yaml: revisor ligado (true) …`. Vale no lote seguinte, depois do reinício do
+  O doctor passa a mostrar `✅ bridge.yaml: revisor ligado (true) …`. Vale na Sprint seguinte, depois do reinício do
   passo 7 (a ponte que estava no ar ainda é a de antes, sem o revisor).
 
 ## A fila de bilhetes numa cópia já instalada
 
-O campo `fila` do `bridge.yaml` (no primeiro nível, logo depois de `revisor`) liga a fila: até 3 lotes aprovados, do
-mesmo card e do mesmo branch, rodam um depois do outro e param sozinhos ao primeiro sinal ruim (guia 03, passo 1).
+O campo `fila` do `bridge.yaml` (no primeiro nível, logo depois de `revisor`) liga a fila: até 3 Sprints aprovadas, do
+mesmo Item do Backlog e do mesmo branch, rodam um depois do outro e param sozinhos ao primeiro sinal ruim (guia 03, passo 1).
 Uma instalação nova já nasce com `fila: true`. A atualização nunca sobrescreve o `bridge.yaml` da cópia, e o
 `iniciar.py --regerar` também não acrescenta o campo. A fila só anda com o tester e o revisor ligados.
 
-- **Sem o campo, vale desligado:** cada lote espera o chat entregar, como antes. O doctor mostra
+- **Sem o campo, vale desligado:** cada Sprint espera o chat entregar, como antes. O doctor mostra
   `✅ bridge.yaml: fila de bilhetes desligada (campo fila ausente …)`, com o modo de ligar.
-- **Para ligar (pessoa ou Claude Code, sem lote rodando):** com backup do `bridge.yaml`, acrescente logo depois das
+- **Para ligar (pessoa ou Claude Code, sem Sprint rodando):** com backup do `bridge.yaml`, acrescente logo depois das
   linhas do `revisor` as duas linhas do modelo (`templates\bridge.yaml`), a do valor e a do comentário:
 
   ```yaml
-  fila: true                          # true: até 3 lotes aprovados, do mesmo card e do mesmo branch, rodam um depois do outro (os que esperam ficam em bridge-notes\fila\); a fila para sozinha ao primeiro sinal ruim
-                                      # false: cada lote espera o chat entregar, como antes
+  fila: true                          # true: até 3 Sprints aprovadas, do mesmo Item do Backlog e do mesmo branch, rodam uma depois da outra (as que esperam ficam em bridge-notes\fila\); a fila para sozinha ao primeiro sinal ruim
+                                      # false: cada Sprint espera o chat entregar, como antes
   ```
 
   O doctor passa a mostrar `✅ bridge.yaml: fila de bilhetes ligada (true) …`, com quantos bilhetes esperam. Vale no
-  fim do lote seguinte, depois do reinício do passo 7 (o executor que estava no ar ainda é o de antes, sem a fila).
+  fim da Sprint seguinte, depois do reinício do passo 7 (o executor que estava no ar ainda é o de antes, sem a fila).
+
+## O acesso pela rede numa cópia já instalada
+
+O campo `execucao.rede_observa` do `bridge.yaml` (logo depois de `porta_observa`) guarda se o observa abre também
+pela rede local, para o celular ou outro computador do mesmo Wi-Fi (guia 03, passo 3). Sem o campo, vale desligado:
+a página só abre neste computador, como antes. O `update.ps1` lista o campo entre os campos novos e não o acrescenta.
+
+- **Para ligar:** na aba Configurações, bloco **Acesso pela rede**, marque **Permitir abrir pela rede** e clique em
+  **Salvar** (a linha entra no `bridge.yaml`, com backup); depois, reinicie o observa com o comando que a aba mostra.
+  À mão, a linha do modelo (`templates\bridge.yaml`):
+
+  ```yaml
+    rede_observa: false               # true: o observa abre também pela rede local (celular no mesmo Wi-Fi, só olhar), ao reiniciar; muda na aba Configurações
+  ```
+
+  com `true` no lugar de `false`. Vale quando o observa reinicia (`start.ps1 restart`, que lê o campo).
 
 ## Não verificado
 
@@ -400,7 +480,7 @@ Uma instalação nova já nasce com `fila: true`. A atualização nunca sobrescr
   versão) e o `bridge-notes\ponte.md` ficaram iguais. Ainda não houve uma versão nova de verdade do método para
   atualizar um projeto real.
 - O passo 5 passou a usar o `iniciar.py --regerar`: numa cópia "envelhecida" à mão (uma linha a mais na base e uma
-  nota do dono no bloco do projeto), o resultado foi o mesmo do trecho de Python que o passo usava antes, byte a byte.
+  nota do Product Owner no bloco do projeto), o resultado foi o mesmo do trecho de Python que o passo usava antes, byte a byte.
 - Da 0.3.0 para a 0.4.0: numa pasta temporária, um projeto instalado com a 0.3.0 publicada passou pelos blocos dos
   passos 1 a 7 deste guia, tirados do próprio texto (sem o `git pull` e sem o reinício), com um modelo 0.4.0 montado
   com os arquivos que vão para o GitHub público e o Claude Desktop de mentira: o passo 5 disse `sem mudança`, a

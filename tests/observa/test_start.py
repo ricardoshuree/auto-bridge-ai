@@ -15,6 +15,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -237,3 +238,180 @@ def test_observa_de_outra_pasta_nao_e_encerrado(raizes):
     assert linha_b.startswith(f"⚠️ porta_observa {porta} ocupada por python (pid {pid})"), linha_b
     codigo, saida = a.rodar("stop")
     assert codigo == 0 and saude(porta) is None
+
+
+# ── A rede guardada no bridge.yaml (execucao.rede_observa) ───────────────────
+
+
+@pytest.mark.parametrize(("linha", "mostrado", "aviso"), [
+    (None, "desligada", False), ("  rede_observa: false", "desligada", False), ("  rede_observa: true", "ligada", False),
+    ("  rede_observa: null", "desligada", False), ("  rede_observa: sim", "desligada", True),
+])  # fmt: skip
+def test_status_mostra_a_rede_guardada(raizes, linha, mostrado, aviso):
+    """Só o status (lê; nada sobe)."""
+    porta = porta_livre()
+    r = raizes("teste-rede-status", None, linha_porta=f"  porta_observa: {porta}" + (f"\n{linha}" if linha else ""))
+    codigo, saida = r.rodar("status")
+    assert codigo == 0 and f"rede guardada no bridge.yaml (execucao.rede_observa): {mostrado}" in saida, saida
+    assert ("AVISO  execucao.rede_observa do bridge.yaml é 'sim'" in saida) is aviso
+
+
+def test_rede_ligada_no_arquivo_com_o_observa_no_ar_sem_rede_avisa_e_segue(raizes):
+    """O campo é lido no start: com o observa já no ar sem a rede (salvou e não reiniciou), nada muda, a saída avisa
+    que falta reiniciar e segue como "já está no ar", com 0 e a página. Com --rede no comando, recusa com 1.
+    Nenhuma subida com a rede: nada abre 0.0.0.0."""
+    r = raizes("teste-rede-campo", porta_livre())
+    codigo, saida = r.rodar("start", "--sem-navegador")
+    assert codigo == 0 and saude(r.porta)["rede"] is False, saida
+    arq = r.pasta / "bridge.yaml"
+    arq.write_text(arq.read_text(encoding="utf-8") + "  rede_observa: true\n", encoding="utf-8")
+    codigo, saida = r.rodar("start", "--sem-navegador")
+    assert codigo == 0, saida
+    assert "AVISO  a rede está ligada no bridge.yaml (execucao.rede_observa), mas o observa está no ar sem ela" in saida
+    assert "falta reiniciar. Vale ao reiniciar: .\\start.ps1 restart" in saida and "já está no ar" in saida
+    assert f"neste computador: http://127.0.0.1:{r.porta}/" in saida and "navegador: não abri (--sem-navegador)" in saida
+    assert "restart --rede" not in saida and saude(r.porta)["rede"] is False
+    codigo, saida = r.rodar("start", "--rede", "--sem-navegador")  # o --rede segue valendo, só para aquela subida
+    assert codigo == 1 and "restart --rede" in saida
+
+
+def test_rede_salva_sem_reiniciar_a_entrega_devolve_a_pagina(raizes):
+    """O efeito na ponte: ela roda o start.ps1 desta raiz em toda entrega (abrir_pagina, sem --sem-navegador). Com a
+    rede salva e o observa no ar sem ela, a entrega devolve o endereço da página, com o aviso, e não "não abriu".
+    A página é marcada como vista antes (o /api/ao-vivo desta máquina): o start não abre o navegador."""
+    sys.path.insert(0, str(RAIZ / "tools-bridge" / "ponte"))
+    import ponte
+
+    r = raizes("teste-rede-ponte", porta_livre())
+    codigo, saida = r.rodar("start", "--sem-navegador")
+    assert codigo == 0, saida
+    arq = r.pasta / "bridge.yaml"
+    arq.write_text(arq.read_text(encoding="utf-8") + "  rede_observa: true\n", encoding="utf-8")
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{r.porta}/api/ao-vivo", timeout=10) as resp:
+        resp.read()
+    pagina = ponte.abrir_pagina(r.pasta / "start.ps1", espera_s=60)
+    assert pagina.startswith(f"http://127.0.0.1:{r.porta}/ · navegador: não abri"), pagina
+    assert "AVISO  a rede está ligada no bridge.yaml" in pagina and "não abriu" not in pagina
+
+
+def test_pela_ponte_o_observa_nasce_fora_do_grupo_pelo_caminho_novo(raizes, monkeypatch):
+    """Com AUTO_BRIDGE_FORA_DO_GRUPO=1 (só no start que a entrega roda), o observa nasce pelo Win32_Process.Create:
+    a árvore dele vem do WmiPrvSE.exe, não de quem rodou o start, e ele não está no grupo do Claude Desktop."""
+    sys.path.insert(0, str(RAIZ / "tools-bridge" / "ponte"))
+    import grupo
+    import psutil
+
+    monkeypatch.setenv("AUTO_BRIDGE_FORA_DO_GRUPO", "1")
+    r = raizes("teste-fora-do-grupo", porta_livre())
+    codigo, saida = r.rodar("start", "--sem-navegador")
+    assert codigo == 0 and "Subiu o observa" in saida and "jeito antigo" not in saida, saida
+    pid = saude(r.porta)["pid"]
+    acima = [p.name().lower() for p in psutil.Process(pid).parents()]
+    assert "wmiprvse.exe" in acima and psutil.Process().pid not in [p.pid for p in psutil.Process(pid).parents()], acima
+    assert grupo.conferir(pid)[0] in (grupo.FORA, grupo.SEM_GRUPO)
+
+
+def test_pela_ponte_com_o_cim_que_nao_responde_o_observa_sobe_do_jeito_antigo_com_o_aviso(raizes, monkeypatch):
+    """A reserva do start.ps1: o Invoke-CimMethod trocado por uma função (ela ganha do cmdlet na busca do PowerShell)
+    que confere o limite de tempo próprio e falha como o WMI que não responde. O observa sobe como antes, com o aviso."""
+    monkeypatch.setenv("AUTO_BRIDGE_FORA_DO_GRUPO", "1")
+    r = raizes("teste-cim-reserva", porta_livre())
+    falso = ("function Invoke-CimMethod { param([Parameter(ValueFromRemainingArguments = $true)]$Resto, [int]$OperationTimeoutSec,"
+             " [string]$ClassName, [string]$MethodName, $Arguments) "
+             "throw \"o WMI nao respondeu (limite $OperationTimeoutSec s, teste)\" }; "
+             f"& '{r.pasta / 'start.ps1'}' start --sem-navegador; exit $LASTEXITCODE")  # fmt: skip
+    p = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", falso], capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", timeout=90, check=False)  # fmt: skip
+    saida = p.stdout + p.stderr
+    assert p.returncode == 0 and "Subiu o observa" in saida, saida
+    assert "AVISO  o observa sobe do jeito antigo" in saida and "limite 10 s, teste" in saida, saida
+    assert saude(r.porta)["pid"]
+
+
+@pytest.mark.parametrize("bridge", [
+    'projeto:\n  nome: "t"\n  pasta: "."\n  rede_observa: true\nexecucao:\n  porta_observa: {porta}\n',
+    'rede_observa: true\nprojeto:\n  nome: "t"\n  pasta: "."\nexecucao:\n  porta_observa: {porta}\n',
+    'projeto:\n  nome: "t"\n  pasta: "."\nexecucao:\n  porta_observa: {porta}\noutra:\n  rede_observa: true\n',
+])  # fmt: skip
+def test_rede_observa_so_vale_dentro_de_execucao(raizes, bridge):
+    """Como o ajustes.py (cfg["execucao"]["rede_observa"]): a chave em outra seção ou no primeiro nível não conta."""
+    porta = porta_livre()
+    r = raizes("teste-rede-secao", None)
+    (r.pasta / "bridge.yaml").write_text(bridge.format(porta=porta), encoding="utf-8")
+    codigo, saida = r.rodar("status")
+    assert codigo == 0 and "rede guardada no bridge.yaml (execucao.rede_observa): desligada" in saida, saida
+
+
+def test_rede_observa_dentro_de_execucao_depois_de_outras_secoes(raizes):
+    porta = porta_livre()
+    r = raizes("teste-rede-secao-ok", None)
+    (r.pasta / "bridge.yaml").write_text(
+        f'projeto:\n  nome: "t"\n  pasta: "."\n# comentário\nexecucao:\n  porta_observa: {porta}\n  # rede\n  rede_observa: true\n',
+        encoding="utf-8")  # fmt: skip
+    codigo, saida = r.rodar("status")
+    assert codigo == 0 and "rede guardada no bridge.yaml (execucao.rede_observa): ligada" in saida, saida
+
+
+# ── O firewall (Write-Firewall): só leitura, pelo objeto COM, como o observa ──
+# O firewall de verdade nunca é lido: o New-Object é trocado por uma função que devolve regras de mentira.
+
+
+def _write_firewall(regras_ps: str, porta: int = 8799) -> str:
+    texto = (RAIZ / "start.ps1").read_text(encoding="utf-8-sig")
+    inicio = texto.index("function Write-Firewall")
+    funcao = texto[inicio:texto.index("\n}", inicio) + 2]
+    script = (
+        "$ErrorActionPreference='Stop'\n[Console]::OutputEncoding=[Text.Encoding]::UTF8\n"
+        "function Write-Linha([string]$Texto) { [Console]::Out.WriteLine($Texto) }\n"
+        "$meu = (Get-Process -Id $PID).Path\n"
+        f"function New-Object {{ param([string]$ComObject) if ($ComObject -ne 'HNetCfg.FwPolicy2') {{ throw 'outro' }}; {regras_ps} }}\n"
+        f"{funcao}\nWrite-Firewall {porta} ([pscustomobject]@{{ pid = $PID }})\n"
+    )  # fmt: skip
+    with tempfile.TemporaryDirectory() as pasta:
+        arq = Path(pasta) / "fw.ps1"
+        arq.write_text(script, encoding="utf-8-sig")
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(arq)],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False)  # fmt: skip
+    return r.stdout + r.stderr
+
+
+def _regra(**kw) -> str:
+    base = {"Direction": "1", "Enabled": "$true", "Action": "1", "Protocol": "6", "LocalPorts": "''", "ApplicationName": "$null"}
+    base.update(kw)
+    return "[pscustomobject]@{" + "; ".join(f"{k} = {v}" for k, v in base.items()) + "}"
+
+
+def test_firewall_pelo_objeto_com_com_o_criterio_do_observa():
+    texto = (RAIZ / "start.ps1").read_text(encoding="utf-8-sig")
+    funcao = texto[texto.index("function Write-Firewall"):]
+    funcao = funcao[:funcao.index("\n}") + 2]
+    codigo = "\n".join(x for x in funcao.splitlines() if not x.strip().startswith("#"))
+    assert "HNetCfg.FwPolicy2" in codigo and "Get-NetFirewall" not in codigo
+    for trecho in ("$_.Direction -eq 1 -and $_.Enabled -and $_.Action -eq 1", "$_.Protocol -eq 6",
+                   "-split ','", "$_.ApplicationName", "-ieq $exe"):  # fmt: skip
+        assert trecho in funcao, trecho
+    fonte_observa = (RAIZ / "tools-bridge" / "observa" / "observa.py").read_text(encoding="utf-8")
+    for trecho in ("HNetCfg.FwPolicy2", "$_.Direction -eq 1 -and $_.Enabled -and $_.Action -eq 1", "$_.Protocol -eq 6",
+                   "-split ','", "$_.ApplicationName"):  # fmt: skip  (o mesmo critério do bloco "Acesso pela rede")
+        assert trecho in fonte_observa, trecho
+
+
+@pytest.mark.parametrize(("regras", "esperado"), [
+    ("@({r1}, {r2})".format(r1=_regra(LocalPorts="'80,8799'"), r2=_regra()), "há regra de entrada para a porta TCP 8799"),
+    ("@({r})".format(r=_regra(Protocol="17", LocalPorts="'8799'")), "nenhuma regra de entrada libera a porta TCP 8799"),
+    ("@({r})".format(r=_regra(LocalPorts="'87990'")), "nenhuma regra de entrada libera a porta TCP 8799"),
+    ("@({r})".format(r=_regra(Direction="2", LocalPorts="'8799'")), "nenhuma regra de entrada libera"),
+    ("@({r})".format(r=_regra(Enabled="$false", LocalPorts="'8799'")), "nenhuma regra de entrada libera"),
+    ("@({r})".format(r=_regra(Action="0", LocalPorts="'8799'")), "nenhuma regra de entrada libera"),
+    ("@({r})".format(r=_regra(ApplicationName="$meu.ToUpper()")), "há regra de entrada para o programa"),
+])  # fmt: skip
+def test_firewall_le_as_regras_de_mentira(regras, esperado):
+    saida = _write_firewall(f"[pscustomobject]@{{ Rules = {regras} }}")
+    assert esperado in saida, saida
+    if "nenhuma" in esperado:
+        assert "New-NetFirewallRule -DisplayName 'observa auto-bridge 8799'" in saida and "nunca altera o firewall" in saida
+
+
+def test_firewall_que_nao_le_diz_o_motivo():
+    saida = _write_firewall("throw 'acesso negado'")
+    assert "firewall: não consegui ler as regras (acesso negado)" in saida, saida

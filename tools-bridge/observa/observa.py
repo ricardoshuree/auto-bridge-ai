@@ -1,6 +1,6 @@
 r"""
 tools-bridge/observa/observa.py — o observa: web local. Só lê, salvo em dois
-pontos, só de quem abre a página neste computador: a aba Configurações grava o aviso de custo do
+pontos, só de quem abre a página neste computador: a aba Configurações grava o custo, os ajudantes e a rede no
 bridge.yaml; o pedido de parada (POST /api/parar) grava o pedido na pasta da execução que está rodando.
 
 Servidor da biblioteca padrão (http.server) que ouve só em 127.0.0.1, na execucao.porta_observa do
@@ -66,9 +66,14 @@ rota → 405):
                        e a parada automática do bridge.yaml, os campos só de consulta, o sha256 do
                        arquivo, pode_salvar (cliente deste computador), o lote rodando (com os limites
                        do começo dele) e o custo de cada lote medido. bridge.yaml inválido → 500 com o motivo.
+                       Também os ajudantes (tester, revisor, fila e autonomia: o valor de cada um, o erro do
+                       bloco, o motivo de o tester não ligar e o comando dele) e o acesso pela rede guardado
+                       (execucao.rede_observa), em ajustes.py.
                        POST: corpo exatamente {"sha256", "aviso", "parada"}; grava só as duas linhas no
                        bridge.yaml, inserindo a que faltar na seção custo (backup em x_backup\observa\; a
-                       do freio aposentado, se houver, fica). Depois da
+                       do freio aposentado, se houver, fica). Ou {"sha256", "tester", "revisor", "fila",
+                       "autonomia"} (os quatro true ou false), ou {"sha256", "rede"}: grava só as linhas que
+                       mudam, pelo mesmo caminho (ajustes.py); nada muda → nada gravado. Depois da
                        guarda de Host e cliente, recusa sem gravar: cliente que não é deste computador → 403;
                        Origin ausente ou diferente de http://<Host pedido> → 403 (um site aberto no navegador
                        não grava); tipo que não é application/json → 415; corpo sem Content-Length ou acima
@@ -184,12 +189,13 @@ import ajustes  # noqa: E402  (a aba Configurações: leitura e gravação do br
 import ao_vivo  # noqa: E402  (o cálculo da aba Ao vivo)
 import configuracao  # noqa: E402
 import cruzada  # noqa: E402  (leitor de bilhetes das checagens)
+import linha_fixa  # noqa: E402  (a regra única das duas palavras: Release vira Onda na etapa)
 import molde  # noqa: E402
 import quadro  # noqa: E402  (a aba Backlog: o quadro do Backlog.md, só leitura)
 import terminal  # noqa: E402  (o cálculo da aba Terminal)
 import yaml  # noqa: E402
 import ponte  # noqa: E402  (o pedido de parada: pedir_parada_no_item e pedir_parada_agora)
-from ponte import processo_vivo  # noqa: E402  (o mesmo teste de processo vivo da ponte, só leitura)
+from ponte import pid_do_estado, processo_vivo  # noqa: E402  (o mesmo teste de processo vivo da ponte, só leitura)
 
 HOST = "127.0.0.1"
 HOST_REDE = "0.0.0.0"  # noqa: S104 (só com --rede, decisão do dono)
@@ -201,14 +207,14 @@ TIMEOUT_PROCESSO_S = 10
 
 _RX_ID = re.compile(r"^[0-9A-Za-z][0-9A-Za-z_-]{0,99}$")
 
-ETAPAS = (
-    "Entrada",
-    "Especificar",
-    "Desenhar o lote",
-    "Executar",
-    "Bilhete de volta",
-    "Revisar",
-    "Fechar a onda",
+ETAPAS = (  # os nomes do Scrum; a ordem e o número de cada etapa não mudam
+    "Backlog",
+    "Refinamento",
+    "Sprint Planning",
+    "Sprint",
+    "Incremento",
+    "Sprint Review",
+    "Retrospectiva",
 )
 
 
@@ -289,9 +295,9 @@ class Fontes:
         try:
             dados = json.loads(self.ler(self.placares / f"{id_}.json"))
         except (UnicodeDecodeError, json.JSONDecodeError) as e:
-            raise ValueError(f"placar {id_} ilegível: {type(e).__name__}") from e
+            raise ValueError(f"Métricas {id_} ilegíveis: {type(e).__name__}") from e
         if not isinstance(dados, dict):
-            raise ValueError(f"placar {id_} não é um objeto JSON")
+            raise ValueError(f"Métricas {id_}: não é um objeto JSON")
         return dados
 
     def ponte(self) -> str | None:
@@ -581,8 +587,8 @@ def resumo_do_bilhete(ponte: str | None, chat, lote: tuple | None) -> dict:
         return {**vazio, "motivo": "ponte.md não encontrado"}
     if chat is None:
         if lote is None:
-            return {**vazio, "motivo": "o ponte.md não tem bilhete do chat com a linha Fase/Onda · Lote"}
-        return {**vazio, "motivo": f"o ponte.md não tem o bilhete do chat de {lote[0]} · Lote {lote[1]}"}
+            return {**vazio, "motivo": "o ponte.md não tem bilhete do chat com a linha Fase · Sprint"}
+        return {**vazio, "motivo": f"o ponte.md não tem o bilhete do chat de {linha_fixa.nome_na_tela(lote[0], lote[1])}"}
     texto, completo = bilhete_inteiro(ponte, chat)
     b = molde.Bilhete(tuple(texto.split("\n")), chat.inicio)
     el = b.etapa_lote()
@@ -625,12 +631,12 @@ def _ponto_executar(ex: dict, lote: dict) -> dict:
     estado = ex.get("estado")
     if estado == "terminado":
         if lote.get("acima_do_teto") is True:
-            return _ponto(3, "warn", "execução terminada acima do teto de custo (placar)")
-        return _ponto(3, "ok", "execução terminada (placar)")
+            return _ponto(3, "warn", "execução terminada acima do teto de custo (Métricas)")
+        return _ponto(3, "ok", "execução terminada (Métricas)")
     cores = {"rodando": "run", "esperando resposta": "warn", "erro": "err", "parado": "err"}
     if estado in cores:
-        return _ponto(3, cores[estado], f"execução {estado} (placar)")
-    return _ponto(3, "none", "placar sem o estado da execução")
+        return _ponto(3, cores[estado], f"execução {estado} (Métricas)")
+    return _ponto(3, "none", "Métricas sem o estado da execução")
 
 
 def pontos(p: dict, ponte: str | None, rev: dict | None = None) -> list[dict]:
@@ -645,32 +651,32 @@ def pontos(p: dict, ponte: str | None, rev: dict | None = None) -> list[dict]:
     if ponte is None:
         sem_chat = "ponte.md não encontrado"
     else:
-        sem_chat = f"o ponte.md não tem o bilhete do chat de {etapa} · Lote {n_lote}"
+        sem_chat = f"o ponte.md não tem o bilhete do chat de {linha_fixa.nome_na_tela(etapa, n_lote)}"
     lista = [
-        _ponto(k, "ok", f"bilhete do chat do lote no ponte.md (linha {chat.inicio})")
+        _ponto(k, "ok", f"bilhete do chat da Sprint no ponte.md (linha {chat.inicio})")
         if chat else _ponto(k, "none", sem_chat)
         for k in range(3)
     ]  # fmt: skip
     lista.append(_ponto_executar(ex, lote))
     if volta is None:
-        lista.append(_ponto(4, "none", "o ponte.md não tem o bilhete de volta deste lote" if chat else sem_chat))  # fmt: skip
+        lista.append(_ponto(4, "none", "o ponte.md não tem o bilhete de volta desta Sprint" if chat else sem_chat))  # fmt: skip
     else:
         m = len(molde.itens(chat))
         status = _status_da_volta(volta)
         pendentes = [f"{k}/{m} {status.get(k, 'sem status')}" for k in range(1, m + 1) if status.get(k) != "DONE"]  # fmt: skip
         if pendentes:
-            lista.append(_ponto(4, "warn", f"bilhete de volta (linha {volta.inicio}) com item fora de DONE: {', '.join(pendentes)}"))  # fmt: skip
+            lista.append(_ponto(4, "warn", f"bilhete de volta (linha {volta.inicio}) com tarefa fora de DONE: {', '.join(pendentes)}"))  # fmt: skip
         else:
-            lista.append(_ponto(4, "ok", f"bilhete de volta do lote (linha {volta.inicio}), {m} itens DONE"))  # fmt: skip
+            lista.append(_ponto(4, "ok", f"bilhete de volta da Sprint (linha {volta.inicio}), {m} tarefas DONE"))  # fmt: skip
     if rev is None:
-        lista.append(_ponto(5, "none", "sem fonte gravada do veredicto da revisão do lote"))
+        lista.append(_ponto(5, "none", "sem fonte gravada do veredicto da revisão da Sprint"))
     elif rev.get("valida"):
         cor = "ok" if rev["correcoes_obrigatorias"] == 0 else "warn"
         nota = f"; nota: {rev['nota']}" if rev.get("nota") else ""
         lista.append(_ponto(5, cor, f"revisão do chat: {resultado_da_revisao(rev)} (revisoes\\{rev['id']}.json){nota}"))
     else:
         lista.append(_ponto(5, "none", rev.get("motivo") or "revisão ainda não gravada"))
-    lista.append(_ponto(6, "none", "sem fonte gravada do fechamento da onda"))
+    lista.append(_ponto(6, "none", "sem fonte gravada da Retrospectiva"))
     return lista
 
 
@@ -699,7 +705,7 @@ def historico(id_: str, resumos: list[dict], encadeadas: set[str] = frozenset())
         "anteriores": len(anteriores),
         "duracao_s": None,
         "custo_usd": None,
-        "fonte": "placares gravados antes deste (ordem do id); duração = fim − início da execução (relógio da ponte)",  # fmt: skip
+        "fonte": "Métricas gravadas antes destas (ordem do id); duração = fim − início da execução (relógio da ponte)",  # fmt: skip
     }
     if len(anteriores) >= 2:
         duracoes = [d for r in anteriores if (d := _segundos(r["inicio"], r["fim"])) is not None]
@@ -744,7 +750,7 @@ def execucoes(fontes: Fontes, vivo=processo_vivo) -> list[dict]:
     for id_, est in estados:
         if not isinstance(est, dict) or (id_ in por_id and est.get("estado") != "rodando"):
             continue
-        parou = est.get("estado") == "rodando" and not vivo(est.get("pid"))
+        parou = est.get("estado") == "rodando" and not vivo(*pid_do_estado(est))
         por_id[id_] = {
             "id": id_, "etapa": est.get("etapa"), "lote": est.get("lote"), "inicio": est.get("inicio"),
             "fim": est.get("fim"), "estado": est.get("estado"), "custo": est.get("custo_usd"),
@@ -793,7 +799,7 @@ def custo_proprio(x: dict, por_id: dict[str, dict]) -> tuple[float | None, str |
         return custo, None
     anterior = por_id.get(origem)
     if anterior is None:
-        return None, f"continuação de {origem}, que não está nos placares nem nas execuções"
+        return None, f"continuação de {origem}, que não está nas Métricas gravadas nem nas execuções"
     if not _numero(anterior.get("custo")):
         return None, f"continuação de {origem}, que não tem custo gravado"
     proprio = custo - anterior["custo"]
@@ -803,7 +809,7 @@ def custo_proprio(x: dict, por_id: dict[str, dict]) -> tuple[float | None, str |
 
 
 def _chave_etapa(etapa: str) -> tuple:
-    m = re.match(r"^(Fase|Onda) (\d+)$", etapa or "")
+    m = re.match(r"^(Fase|Onda) (\d+)$", linha_fixa.etapa_gravada(etapa) or "")
     return (0 if m.group(1) == "Fase" else 1, int(m.group(2)), "") if m else (2, 0, str(etapa))
 
 
@@ -822,12 +828,12 @@ ONDE = ("Kanban", "Chat · DET", "Chat · bilhete", "Claude Code · ponte", "Pon
         "Chat · handoff")  # fmt: skip
 PORTOES = ((1, "DET", 1), (2, "bilhete", 2), (3, "aprovado", 5))  # (n, nome, depois da fase n)
 STATUS = ("DONE", "DONE_WITH_CONCERNS", "NEEDS_CONTEXT", "BLOCKED")
-_RX_COLADO = re.compile(r"^\|\s*((?:Fase|Onda) \S+)\s*\|\s*([^|\s]+)\s*\|.*\(colado\)")
+_RX_COLADO = re.compile(r"^\|\s*((?:Fase|Onda|Release) \S+)\s*\|\s*([^|\s]+)\s*\|.*\(colado\)")
 
 
 def colados(andamento: str | None) -> set[tuple[str, str]]:
-    """Os lotes marcados "(colado)" na tabela de bilhetes do andamento.md."""
-    return {(m.group(1), m.group(2)) for li in (andamento or "").splitlines() if (m := _RX_COLADO.match(li.strip()))}  # fmt: skip
+    """Os lotes marcados "(colado)" na tabela de bilhetes do andamento.md (Release vira Onda, linha_fixa.py)."""
+    return {(linha_fixa.etapa_gravada(m.group(1)), m.group(2)) for li in (andamento or "").splitlines() if (m := _RX_COLADO.match(li.strip()))}  # fmt: skip
 
 
 _RX_DET_CABECALHO = re.compile(r"^\s*DET:\s*(.*?)\s*$")
@@ -838,7 +844,7 @@ def det_do_lote(chat) -> dict:
     """A versão do plano do lote (O1): a da linha "DET:" do cabeçalho do bilhete do chat daquele lote (ex.: "v0.69"),
     antes da primeira seção. Sem bilhete, sem a linha DET ou sem versão nela: versao None e o motivo."""
     if chat is None:
-        return {"versao": None, "linha": None, "motivo": "sem o bilhete do chat do lote no ponte.md"}
+        return {"versao": None, "linha": None, "motivo": "sem o bilhete do chat da Sprint no ponte.md"}
     primeira = (molde.secoes(chat) or [("", len(chat.linhas))])[0][1]
     for i in range(1, primeira):
         m = _RX_DET_CABECALHO.match(chat.linhas[i])
@@ -878,9 +884,9 @@ def defeito_da_revisao(dados, etapa, lote) -> str | None:
             tipo = "negativo" if _numero(v) and v < 0 else f"não é um número inteiro ({json.dumps(v, ensure_ascii=False)[:40]})"
             return f"{campo} {tipo}"
     if not isinstance(dados["etapa"], str) or not isinstance(dados["lote"], str | int) or isinstance(dados["lote"], bool):
-        return "etapa ou lote ilegível"
-    if (dados["etapa"], str(dados["lote"])) != (str(etapa), str(lote)):
-        return f"a revisão é de {dados['etapa']} · Lote {dados['lote']}, não de {etapa} · Lote {lote}: não vale"
+        return "etapa ou Sprint ilegível"
+    if (linha_fixa.etapa_gravada(dados["etapa"]), str(dados["lote"])) != (linha_fixa.etapa_gravada(str(etapa)), str(lote)):
+        return f"a revisão é de {linha_fixa.nome_na_tela(dados['etapa'], dados['lote'])}, não de {linha_fixa.nome_na_tela(etapa, lote)}: não vale"
     if not isinstance(dados["hora"], str) or _data(dados["hora"]) is None:
         return "hora ilegível (data e hora com fuso, no formato ISO)"
     if dados.get("nota") is not None and not isinstance(dados["nota"], str):
@@ -898,7 +904,7 @@ def revisao(ex: dict | None, execs: list[dict], ler_revisao) -> dict:
     vazio = {"id": ex and ex.get("id"), "estado": "sem execução", "valida": False, "motivo": None,
              "correcoes_obrigatorias": None, "sugestoes": None, "hora": None, "nota": None, "momento": None}  # fmt: skip
     if ex is None:
-        return {**vazio, "motivo": "sem execução da ponte para este lote: nada a revisar"}
+        return {**vazio, "motivo": "sem execução da ponte para esta Sprint: nada a revisar"}
     if ler_revisao is None:
         return {**vazio, "estado": "ausente", "motivo": "este observa não lê o resultado da revisão"}
     dados = ler_revisao(ex["id"])
@@ -907,7 +913,7 @@ def revisao(ex: dict | None, execs: list[dict], ler_revisao) -> dict:
         lote = _lote_de(ex)
         antigas = [x["id"] for x in execs if x["id"] != ex["id"] and lote and _lote_de(x) == lote and ler_revisao(x["id"]) is not None]
         if antigas:
-            motivo += f"; a de {antigas[-1]} é de uma execução anterior do lote e não vale"
+            motivo += f"; a de {antigas[-1]} é de uma execução anterior da Sprint e não vale"
         return {**vazio, "estado": "ausente", "motivo": motivo}
     defeito = defeito_da_revisao(dados, ex.get("etapa"), ex.get("lote"))
     if defeito:
@@ -937,21 +943,21 @@ def momento_da_revisao(rev: dict) -> str:
 def _linha_o(n: int, placares: int, cartoes: int | None, det: dict | None = None, rev: dict | None = None) -> dict:
     """A linha O da fase n: tipo (medido, parcial ou "—") e de onde vem o número. O1: a versão da linha DET do
     bilhete do chat (`det`); O5: o resultado da revisão gravado pelo chat (`rev`)."""
-    sem = ("—", "sem placar gravado")
+    sem = ("—", "sem Métricas gravadas")
     o1 = (("medido", f"linha DET do bilhete do chat ({det['versao']})") if det and det.get("versao")
           else ("—", (det or {}).get("motivo") or "sem a linha DET do bilhete do chat"))  # fmt: skip
     o5 = (("medido", f"revisão gravada pelo chat ({resultado_da_revisao(rev)})") if rev and rev.get("valida")
           else ("—", (rev or {}).get("motivo") or "revisão ainda não gravada"))  # fmt: skip
     tipo, texto = {
-        0: ("parcial", f"Backlog.md ({cartoes} cartões), placares") if cartoes is not None and placares
-        else ("parcial", "placares (Backlog.md não encontrado)") if placares
+        0: ("parcial", f"Backlog.md ({_plural(cartoes, 'item', 'itens')}), Métricas") if cartoes is not None and placares
+        else ("parcial", "Métricas (Backlog.md não encontrado)") if placares
         else ("parcial", f"Backlog.md ({cartoes} cartões)") if cartoes is not None else sem,
         1: o1,
-        2: ("medido", "teto + histórico dos placares") if placares else sem,
+        2: ("medido", "teto + histórico das Métricas") if placares else sem,
         3: ("medido", "SDK, git, eventos") if placares else sem,
-        4: ("medido", "placar + STATUS POR ITEM") if placares else sem,
+        4: ("medido", "Métricas + STATUS POR ITEM") if placares else sem,
         5: o5,
-        6: ("parcial", "soma dos placares") if placares else sem,
+        6: ("parcial", "soma das Métricas") if placares else sem,
     }[n]  # fmt: skip
     return {"codigo": f"O{n}", "tipo": tipo, "texto": texto}
 
@@ -972,7 +978,7 @@ def aprovado(chat, ler_cards, entregue: str | None) -> dict:
     cab = molde.cards_do_cabecalho(chat) if chat is not None else None
     ids = cab[0] if cab else []
     if chat is None:
-        return {"ok": False, "razao": "sem bilhete do chat do lote no ponte.md", "cards": []}
+        return {"ok": False, "razao": "sem bilhete do chat da Sprint no ponte.md", "cards": []}
     if not ids:
         return {"ok": False, "razao": f"o bilhete do chat (linha {chat.inicio} do ponte.md) não tem a linha Card", "cards": []}
     cards = [{"id": i, "titulo": None, "coluna": None} for i in ids]
@@ -988,13 +994,13 @@ def aprovado(chat, ler_cards, entregue: str | None) -> dict:
     for c in cards:
         card = lidos.get(c["id"])
         if card is None:
-            faltas.append(f"o card {c['id']} não foi achado no quadro")
+            faltas.append(f"o item {c['id']} não foi achado no quadro")
         elif card.get("erro"):
-            faltas.append(f"o card {c['id']} está ilegível ({card['erro']})")
+            faltas.append(f"o item {c['id']} está ilegível ({card['erro']})")
         else:
             c.update(titulo=card.get("titulo"), coluna=card.get("coluna"))
             if c["coluna"] != entregue:
-                faltas.append(f"o card {c['id']} está em \"{c['coluna']}\", não em \"{entregue}\"")
+                faltas.append(f"o item {c['id']} está em \"{c['coluna']}\", não em \"{entregue}\"")
     if faltas:
         return {"ok": False, "razao": "; ".join(faltas), "cards": cards}
     nomes = ", ".join(c["id"] for c in cards)
@@ -1024,24 +1030,24 @@ def ciclo(ponte: str | None, andamento: str | None, execs: list[dict], cartoes: 
              "lote": {"acima_do_teto": ex and ex["acima_do_teto"]}}  # fmt: skip
         fases = pontos(p, ponte, rev)
         if ex is None:
-            fases[3] = _ponto(3, "none", "sem execução da ponte para este lote")
+            fases[3] = _ponto(3, "none", "sem execução da ponte para esta Sprint")
         elif ex["parou"]:
             fases[3] = _ponto(3, "err", "PAROU: estado.json \"rodando\" e o processo não existe mais")
         elif ex["fonte"] == "estado.json":
-            fases[3]["razao"] = fases[3]["razao"].replace("(placar)", "(estado.json da execução)")
+            fases[3]["razao"] = fases[3]["razao"].replace("(Métricas)", "(estado.json da execução)")
     det = det_do_lote(chat) if lote else None
     for f in fases:
         f["onde"] = ONDE[f["n"]]
         f["o"] = _linha_o(f["n"], sum(1 for x in execs if x["fonte"] == "placar"), cartoes, det, rev)
 
-    nome = f"{lote[0]} · Lote {lote[1]}" if lote else ""
+    nome = linha_fixa.nome_na_tela(lote[0], lote[1]) if lote else ""
     estado = ex and ex["estado"]
     if lote is None:
         agora = {"n": None, "razao": "nenhum bilhete no ponte.md nem execução"}
     elif ex and ex["parou"]:
         agora = {"n": None, "razao": f"a execução {ex['id']} parou (PAROU: processo morto com o estado rodando)"}
     elif estado == "rodando":
-        agora = {"n": 3, "razao": f"a execução {ex['id']} de {nome} está rodando desde {_hora(ex['inicio'])} ({ex['fonte']})"}  # fmt: skip
+        agora = {"n": 3, "razao": f"a execução {ex['id']} de {nome} está rodando desde {_hora(ex['inicio'])} ({'Métricas' if ex['fonte'] == 'placar' else ex['fonte']})"}  # fmt: skip
     elif estado == "esperando resposta" and ex.get("vazia"):
         agora = {"n": 4, "razao": f"a execução {ex['id']} de {nome} voltou vazia: nada foi feito (zero turnos, sem bilhete novo)"}  # fmt: skip
     elif estado == "esperando resposta":
@@ -1052,7 +1058,7 @@ def ciclo(ponte: str | None, andamento: str | None, execs: list[dict], cartoes: 
         agora = {"n": 5, "razao": f"o bilhete de volta de {nome} existe (ponte.md, linha {volta.inicio}) e o ponte.md não tem bilhete do chat mais novo"}  # fmt: skip
         rev["momento"] = momento_da_revisao(rev)
         agora["razao"] += {
-            "revisado": f"; revisado ({resultado_da_revisao(rev)}, revisoes\\{rev['id']}.json): falta o aprovado do dono",
+            "revisado": f"; revisado ({resultado_da_revisao(rev)}, revisoes\\{rev['id']}.json): falta o aprovado do Product Owner",
             "correção": f"; a revisão achou {_plural(rev['correcoes_obrigatorias'] or 0, 'correção obrigatória', 'correções obrigatórias')} (revisoes\\{rev['id']}.json)",
             "em revisão": f"; em revisão: {rev['motivo']}",
         }[rev["momento"]]
@@ -1064,7 +1070,7 @@ def ciclo(ponte: str | None, andamento: str | None, execs: list[dict], cartoes: 
     portoes = [
         {"n": n, "nome": nm, "depois": dep,
          "cor": "ok" if chat else "none",
-         "razao": f"bilhete do chat de {nome} no ponte.md (linha {chat.inicio})" if chat else "sem bilhete do chat do lote no ponte.md"}  # fmt: skip
+         "razao": f"bilhete do chat de {nome} no ponte.md (linha {chat.inicio})" if chat else "sem bilhete do chat da Sprint no ponte.md"}  # fmt: skip
         for n, nm, dep in PORTOES[:2]
     ]  # fmt: skip
     momento = rev.get("momento")
@@ -1073,21 +1079,21 @@ def ciclo(ponte: str | None, andamento: str | None, execs: list[dict], cartoes: 
         portoes.append({"n": 3, "nome": "aprovado", "depois": 5, "cor": "ok", "razao": f"aprovado: {ap['razao']}"})
         fases[5] = {**fases[5], "cor": "ok", "razao": f"aprovado: {ap['razao']}"}
     else:
-        # Portão 3: cinza até a revisão sem correção obrigatória; âmbar aí (a vez é do dono); verde com o aprovado
+        # Gate 3: cinza até a revisão sem correção obrigatória; âmbar aí (a vez é do Product Owner); verde com o aprovado
         falta = ap["razao"] if not ap["ok"] else (
-            f"{ap['razao']}, mas o lote ainda não tem o bilhete de volta com nada rodando nem esperando")  # fmt: skip
+            f"{ap['razao']}, mas a Sprint ainda não tem o bilhete de volta com nada rodando nem esperando")  # fmt: skip
         if momento == "revisado":
             portoes.append({"n": 3, "nome": "aprovado", "depois": 5, "cor": "warn",
-                            "razao": f"espera o aprovado do dono: revisado, {resultado_da_revisao(rev)}; {falta}"})  # fmt: skip
+                            "razao": f"espera o aprovado do Product Owner: revisado, {resultado_da_revisao(rev)}; {falta}"})  # fmt: skip
         else:
             porque = {
                 "correção": f"a revisão achou {_plural(rev['correcoes_obrigatorias'] or 0, 'correção obrigatória', 'correções obrigatórias')}",
                 "em revisão": f"em revisão, {rev['motivo']}",
-            }.get(momento, "o lote ainda não chegou à revisão")
+            }.get(momento, "a Sprint ainda não chegou à revisão")
             portoes.append({"n": 3, "nome": "aprovado", "depois": 5, "cor": "none",
                             "razao": f"cinza até a revisão do chat sem correção obrigatória: {porque}; {falta}"})  # fmt: skip
         if momento == "revisado":
-            fases[5] = {**fases[5], "cor": "warn", "razao": f"revisado, {resultado_da_revisao(rev)}: falta o aprovado do dono{nota}"}
+            fases[5] = {**fases[5], "cor": "warn", "razao": f"revisado, {resultado_da_revisao(rev)}: falta o aprovado do Product Owner{nota}"}
         elif momento == "correção":
             fases[5] = {**fases[5], "cor": "err", "razao": f"revisão com correção: {resultado_da_revisao(rev)}{nota}"}
         elif momento == "em revisão":
@@ -1118,7 +1124,7 @@ def ciclo(ponte: str | None, andamento: str | None, execs: list[dict], cartoes: 
         "lotes_por_etapa": lotes_por_etapa,
         "status_por_lote": _status_por_lote(todos),
         "bilhete": resumo_do_bilhete(ponte, chat, lote),
-        "fonte": "ponte.md (bilhetes), andamento.md (colados), placares e estado.json das execuções; o bilhete inteiro do passo 2, pela rota /api/bilhete",
+        "fonte": "ponte.md (bilhetes), andamento.md (colados), Métricas gravadas e estado.json das execuções; o bilhete inteiro do passo 2, pela rota /api/bilhete",
     }
 
 
@@ -1172,7 +1178,7 @@ def _hh_mm(d: datetime, base: datetime) -> str:
 
 
 def _nome_lote(x: dict) -> str:
-    return f"{x.get('etapa') or '?'} · {x.get('lote') if x.get('lote') is not None else '?'}"
+    return linha_fixa.nome_na_tela(x.get("etapa"), x.get("lote"))
 
 
 def trilha(execs: list[dict], ponte: str | None, agora: datetime) -> dict:
@@ -1227,7 +1233,7 @@ def trilha(execs: list[dict], ponte: str | None, agora: datetime) -> dict:
         proximo = {"etapa": ultimo[0], "lote": ultimo[1], "situacao": "bilhete no ponte.md, ainda sem execução"}
     else:
         depois = f" (último: {_nome_lote(linhas[-1])})" if linhas else ""
-        proximo = {"etapa": None, "lote": None, "situacao": f"ainda sem bilhete do próximo lote{depois}"}
+        proximo = {"etapa": None, "lote": None, "situacao": f"ainda sem bilhete da próxima Sprint{depois}"}
 
     intervalos = []
     for a, b in zip(linhas, linhas[1:]):
@@ -1245,7 +1251,7 @@ def trilha(execs: list[dict], ponte: str | None, agora: datetime) -> dict:
         "intervalos": intervalos,
         "escala_s": max(300, math.ceil(maior * 1.2 / 300) * 300),
         "agora": agora.isoformat(timespec="seconds"),
-        "fonte": "placares e estado.json das execuções; duração = fim − início (relógio da ponte)",
+        "fonte": "Métricas gravadas e estado.json das execuções; duração = fim − início (relógio da ponte)",
     }
 
 
@@ -1325,6 +1331,50 @@ def _encerrar_arvore(proc: subprocess.Popen) -> None:
         pass
 
 
+# ── O firewall do Windows (bloco "Acesso pela rede"): só leitura ─────────────
+
+LIMITE_FIREWALL_S = 60  # a leitura das regras é lenta (vários segundos)
+VALIDADE_FIREWALL_S = 60  # um resultado vale um minuto; com a aba aberta, a leitura seguinte vem sozinha
+
+
+def comando_liberar_firewall(porta: int) -> str:
+    """O comando de administrador que o start.ps1 mostra quando nenhuma regra libera a porta (o mesmo texto)."""
+    return (f"New-NetFirewallRule -DisplayName 'observa auto-bridge {porta}' -Direction Inbound -Protocol TCP "
+            f"-LocalPort {porta} -Action Allow -Profile Private")  # fmt: skip
+
+
+def ler_firewall(porta: int, pid: int) -> dict:
+    """Só lê, pelo critério do start.ps1 (Write-Firewall): regra de entrada ligada que permite a porta TCP, ou o
+    programa do processo pid. {"situacao": "liberado", "por": "porta" ou "programa"}; {"situacao": "bloqueado",
+    "comando": o de administrador}; {"situacao": "nao_li", "motivo": …}. Nunca altera o firewall."""
+    # o objeto COM do firewall (HNetCfg.FwPolicy2) lê as regras em menos de um segundo e sem administrador; o
+    # Get-NetFirewallRule com os filtros por regra leva perto de um minuto. O critério é o mesmo do start.ps1.
+    script = (
+        "$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+        "$r=@((New-Object -ComObject HNetCfg.FwPolicy2).Rules|Where-Object{$_.Direction -eq 1 -and $_.Enabled -and $_.Action -eq 1});"
+        f"if(@($r|Where-Object{{$_.Protocol -eq 6 -and ((\"$($_.LocalPorts)\" -split ',') -contains '{int(porta)}')}}).Count -gt 0){{'porta';exit}};"
+        f"$exe='';try{{$exe=\"$((Get-Process -Id {int(pid)} -ErrorAction Stop).Path)\"}}catch{{}};"
+        "if($exe -and @($r|Where-Object{\"$($_.ApplicationName)\" -ieq $exe}).Count -gt 0){'programa';exit};'nenhuma'"
+    )
+    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    try:
+        r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=LIMITE_FIREWALL_S, check=False,
+                           creationflags=flags)  # fmt: skip
+    except subprocess.TimeoutExpired:
+        return {"situacao": "nao_li", "motivo": f"a leitura das regras passou de {LIMITE_FIREWALL_S} s"}
+    except OSError as e:
+        return {"situacao": "nao_li", "motivo": f"o PowerShell não abriu ({type(e).__name__}: {e})"}
+    linhas = [x.strip() for x in (r.stdout or "").splitlines() if x.strip()]
+    ultima = linhas[-1] if linhas else ""
+    if ultima in ("porta", "programa"):
+        return {"situacao": "liberado", "por": ultima}
+    if ultima == "nenhuma":
+        return {"situacao": "bloqueado", "comando": comando_liberar_firewall(porta)}
+    erro = next((x.strip() for x in (r.stderr or "").splitlines() if x.strip()), "") or f"resposta inesperada ({ultima[:80] or 'vazia'})"
+    return {"situacao": "nao_li", "motivo": erro[:300]}
+
+
 def rodar_doctor(comando: list[str], pasta: Path, limite_s: float) -> dict:
     """Roda o doctor sem janela e devolve a resposta da rota (hora, duracao_s, contagem e linhas)."""
     inicio = time.monotonic()
@@ -1371,6 +1421,10 @@ class Observa:
         self._doctor_em_curso = threading.Lock()  # uma conferência por vez
         self.limite_doctor_s = LIMITE_DOCTOR_S  # os testes trocam
         self.comando_doctor: list[str] | None = None  # None = o doctor.ps1 da pasta do bridge.yaml (os testes trocam)
+        self._firewall: dict | None = None  # o último resultado da leitura do firewall (só em memória)
+        self._firewall_em = 0.0
+        self._firewall_lendo = False
+        self._firewall_trava = threading.Lock()
 
     def pagina_vista(self, cliente: str) -> None:
         """Anota (só em memória) que a página pediu /api/ao-vivo, se o pedido veio desta máquina."""
@@ -1387,9 +1441,41 @@ class Observa:
             raise ErroRota(e.status, e.motivo) from e
         execs = execucoes(self.fontes, self.vivo)
         dados["pode_salvar"] = cliente_deste_computador(cliente)
+        dados["rede_agora"] = self.rede_agora()
+        dados["firewall"] = self.firewall() if dados["pode_salvar"] else None
         dados["lote_rodando"] = lote_rodando(execs, self.fontes)
         dados["lotes"] = custos_dos_lotes(execs)
         return dados
+
+    def rede_agora(self) -> dict:
+        """A situação de agora: o observa aceita a rede (subiu com --rede ou com execucao.rede_observa)? Os
+        endereços, pelo nome e pelo IP de agora, só com a rede ligada de verdade."""
+        ligada = bool(self.rede)
+        nome = nome_da_maquina() if ligada else None
+        ip = ip_da_rota_padrao() if ligada else None
+        return {"ligada": ligada, "porta": self.porta, "pelo_nome": f"http://{nome}:{self.porta}/" if nome else None,
+                "pelo_ip": f"http://{ip}:{self.porta}/" if ip else None}  # fmt: skip
+
+    def firewall(self) -> dict:
+        """O firewall deste computador, só leitura. A leitura é lenta: roda em outra thread, pedida só com a aba
+        aberta (esta função é chamada pela rota /api/configuracoes), e a rota responde na hora com o último
+        resultado, ou {"situacao": "lendo"}. Um resultado vale VALIDADE_FIREWALL_S."""
+        if not self.porta:
+            return {"situacao": "nao_li", "motivo": "a porta deste observa não é conhecida"}
+        with self._firewall_trava:
+            velho = self._firewall is None or time.monotonic() - self._firewall_em > VALIDADE_FIREWALL_S
+            if velho and not self._firewall_lendo:
+                self._firewall_lendo = True
+                threading.Thread(target=self._ler_firewall, daemon=True).start()
+            return dict(self._firewall) if self._firewall is not None else {"situacao": "lendo"}
+
+    def _ler_firewall(self) -> None:
+        try:
+            r = ler_firewall(int(self.porta), os.getpid())
+        except Exception as e:  # noqa: BLE001 (a tela diz o motivo)
+            r = {"situacao": "nao_li", "motivo": f"{type(e).__name__}: {e}"}
+        with self._firewall_trava:
+            self._firewall, self._firewall_em, self._firewall_lendo = r, time.monotonic(), False
 
     def salvar(self, corpo: bytes) -> dict:
         """Grava o aviso e a parada (as portas de cliente, Origin, tipo e tamanho ficam no Pedido)."""
@@ -1433,7 +1519,7 @@ class Observa:
         if not _RX_ID.match(bruto):
             raise ErroRota(400, "id inválido: só letras, números, '-' e '_'")
         if not (self.fontes.placares / f"{bruto}.json").is_file():
-            raise ErroRota(404, f"nenhum placar gravado com o id {bruto}")
+            raise ErroRota(404, f"nenhuma Métrica gravada com o id {bruto}")
         return bruto
 
     def _placar(self, id_: str) -> dict:
@@ -1501,7 +1587,7 @@ class Observa:
         aceita caminho, lote nem número: qualquer consulta → 400. ponte.md ausente, sem o bilhete ou ilegível agora
         → recusa com o motivo (404, 404 e 503), nunca erro interno."""
         if consulta:
-            raise ErroRota(400, "a rota /api/bilhete não aceita consulta: é sempre o bilhete do lote mostrado")
+            raise ErroRota(400, "a rota /api/bilhete não aceita consulta: é sempre o bilhete da Sprint mostrada")
         f = self.fontes
         try:
             ponte_md = f.ponte()
@@ -1919,8 +2005,11 @@ class Pedido(BaseHTTPRequestHandler):
             self.log_message("gravação com erro: %s: %s", type(e).__name__, e)
             self._enviar(500, *_json({"erro": f"{type(e).__name__}: {e}"}))
             return
-        for nome, campo in ajustes.CAMPOS.items():
-            self.log_message("gravado custo.%s: de %s para %s", campo, json.dumps(feito["de"][nome]), json.dumps(feito["para"][nome]))
+        for nome, campo in feito["campos"].items():
+            if feito["backup"] is None:
+                break
+            if feito["de"][nome] != feito["para"][nome] or campo.startswith("custo."):
+                self.log_message("gravado %s: de %s para %s", campo, json.dumps(feito["de"][nome]), json.dumps(feito["para"][nome]))
         self._enviar(200, *_json(feito))
 
     def _pedido_de_parada(self) -> None:
@@ -2070,7 +2159,7 @@ def main(argv: list[str]) -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except (AttributeError, ValueError):
         pass
-    p = argparse.ArgumentParser(prog="observa.py", description="O observa: web local (grava só o aviso de custo do bridge.yaml, pela aba Configurações).")
+    p = argparse.ArgumentParser(prog="observa.py", description="O observa: web local (grava só o bridge.yaml: custo, ajudantes e rede, pela aba Configurações).")
     p.add_argument("--bridge-yaml", help="bridge.yaml (padrão: o da raiz do auto-bridge)")
     p.add_argument("--porta", type=int, help="porta (padrão: execucao.porta_observa do bridge.yaml)")
     p.add_argument("--rede", action="store_true", help="ouve em 0.0.0.0 para a rede local (sem chave; de outro aparelho, só leitura)")
@@ -2082,7 +2171,7 @@ def main(argv: list[str]) -> int:
     except (configuracao.ErroConfiguracao, ErroObserva, OSError) as e:
         print(f"ERRO  {e}", flush=True)
         return 1
-    print(f"observa · {cfg.nome_projeto} · grava só os limites de custo, pela aba Configurações, neste computador", flush=True)
+    print(f"observa · {cfg.nome_projeto} · grava só o bridge.yaml (custo, ajudantes e rede), pela aba Configurações, neste computador", flush=True)
     print(f"http://{HOST}:{servidor.server_port}/   (Ctrl+C para parar)", flush=True)
     if args.rede:
         ip = ip_da_rota_padrao()

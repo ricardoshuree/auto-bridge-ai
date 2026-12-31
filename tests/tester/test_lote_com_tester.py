@@ -110,7 +110,8 @@ def ab(tmp_path, monkeypatch):
 class Desenvolvedor(executor.ClienteFalso):
     """Roteiro: ("commit", arquivo, texto, msg); ("ferramenta",) chama o gancho como o SDK; ("recado", trecho)
     chama o gancho até um recado com o trecho (até 60 s); ("veredicto",) espera o tester dar o veredicto do
-    HEAD; ("item", k); ("bilhete",) grava a volta; ("agora",) pede a parada já e espera a interrupção."""
+    HEAD; ("chamar", f) chama f; ("item", k); ("bilhete",) grava a volta; ("agora",) pede a parada já e espera a
+    interrupção."""
 
     roteiro: list = []
     recados: list = []
@@ -151,6 +152,8 @@ class Desenvolvedor(executor.ClienteFalso):
                     if any(c["commit"] == h and c.get("veredicto") for c in est.get("commits", [])):
                         break
                     await asyncio.sleep(0.2)
+            elif passo[0] == "chamar":  # algo de fora durante o lote (ex.: a aba Configurações salvando)
+                passo[1]()
             elif passo[0] == "item":
                 arq = raiz / "bridge-notes" / "andamento.md"
                 arq.write_text(arq.read_text(encoding="utf-8").replace(f"- [ ] {passo[1]}/2", f"- [x] {passo[1]}/2"), encoding="utf-8")
@@ -210,8 +213,8 @@ def test_falha_avisa_uma_vez_corrige_e_fecha(ab):
     recados = _lote.cliente.recados
     assert len(recados) == 1  # uma vez por falha
     r = recados[0]
-    assert "do item 1/2" in r and "parte 1" in r and "tests/test_um.py::test_soma" in r and "parte1.txt" in r
-    assert "Corrija antes de começar outro item" in r
+    assert "da tarefa 1/2" in r and "parte 1" in r and "tests/test_um.py::test_soma" in r and "parte1.txt" in r
+    assert "Corrija antes de começar outra tarefa" in r
     assert est["estado"] == ponte.TERMINADO and est["tester_veredicto"] == "passou" and _sem_copias(raiz)
 
 
@@ -285,7 +288,11 @@ def test_bilhete_que_chega_a_fila_na_espera_do_veredicto_fica_marcado_na_hora(ab
 
     espia = Espia()
     monkeypatch.setattr(executor, "_modulo_tester", lambda: espia)
-    est, pasta = _lote([("commit", "codigo.txt", "bom \n", "Fase 1 · Lote 1 · item 1/2: um"), ("item", 1), ("item", 2), ("bilhete",)])
+    # o veredicto antes do bilhete (como no test_passa_e_o_lote_fecha_terminado): sem ele, a primeira leitura de verdade
+    # do tester.json (a 3ª volta, depois das duas forçadas) podia vir antes de o tester, um processo filho, gravá-lo, e
+    # sob carga a Sprint de teste fechava como "não rodou" (visto em 30/12/2026, com a máquina em 85% de CPU)
+    est, pasta = _lote([("commit", "codigo.txt", "bom \n", "Fase 1 · Lote 1 · item 1/2: um"), ("item", 1), ("item", 2),
+                        ("veredicto",), ("bilhete",)])  # fmt: skip
     assert vistos["voltas"] >= 3 and est["tester_veredicto"] == "passou", (vistos, est.get("tester_fechamento"))
     assert vistos["marca"] and vistos["marca"]["bilhetes"] == ["1-lote-2.md"], vistos
 
@@ -303,7 +310,7 @@ def test_recado_das_partes_mudadas_uma_vez_por_commit(ab, tmp_path):
     tester.gravar_json(pasta / "tester.json", {"situacao": "testando", "commits": [], "partes_mudadas": pm})
     sinal: dict = {}
     r = executor.recados_do_tester(pasta, sinal)
-    assert r == [f"Recado da ponte: {pm['texto']}. Nada muda neste lote; se a mudança foi de propósito, diga no bilhete de volta."]
+    assert r == [f"Recado da ponte: {pm['texto']}. Nada muda nesta Sprint; se a mudança foi de propósito, diga no bilhete de volta."]
     assert executor.recados_do_tester(pasta, sinal) == []
     eventos = (pasta / "eventos.jsonl").read_text(encoding="utf-8")
     assert "partes mudadas no commit a1b2c3d: recado entregue" in eventos
@@ -340,3 +347,41 @@ def test_um_recado_por_mudanca_das_partes_nos_commits_seguidos(ab, tmp_path):
     assert executor.recados_do_tester(pasta, sinal) == []
     eventos = (pasta / "eventos.jsonl").read_text(encoding="utf-8")
     assert eventos.count("partes mudadas no commit") == 2
+
+
+# ── a aba Configurações durante o lote ──────────────────────────────────────
+
+
+def test_ajudantes_salvos_no_meio_da_sprint_valem_na_proxima_e_a_autonomia_na_hora(ab, monkeypatch):
+    """A aba Configurações desliga o Tester e o Revisor e liga a Autonomia com a Sprint rodando: a Sprint termina
+    como começou (o tester dá o veredicto, o revisor é chamado ligado), a Autonomia já vale na consulta seguinte, e a
+    próxima Sprint lê os dois desligados."""
+    sys.path.insert(0, str(RAIZ / "tools-bridge" / "observa"))
+    import ajustes
+
+    raiz = ab(LIGADO + "revisor: true\nfila: false\nautonomia: false\n")
+    arq = raiz / "bridge.yaml"
+    revisor_visto: list = []
+
+    async def revisar(pasta, cfg_revisor, final, fabrica):
+        revisor_visto.append(bool(cfg_revisor and cfg_revisor.ligado))
+
+    monkeypatch.setattr(executor, "revisar_o_lote", revisar)
+    # a pasta temporária é funda e o nome do backup leva o caminho inteiro: aqui, o backup vai para um nome curto
+    monkeypatch.setattr(ajustes, "_backup", lambda a, dados: (raiz.parent / "bk.yaml", (raiz.parent / "bk.yaml").write_bytes(dados))[0])
+    autonomia_no_meio: list = []
+
+    def salvar_pela_aba():
+        sha = ajustes.ler(arq)["sha256"]
+        ajustes.gravar(arq, {"sha256": sha, "tester": False, "revisor": False, "fila": False, "autonomia": True})
+        autonomia_no_meio.append(configuracao.autonomia(arq))
+
+    est, pasta = _lote([("commit", "codigo.txt", "bom \n", "Fase 1 · Lote 1 · item 1/2: um"), ("chamar", salvar_pela_aba),
+                        ("item", 1), ("item", 2), ("veredicto",), ("bilhete",)])  # fmt: skip
+    assert autonomia_no_meio == [(True, None)], est.get("erro")  # a Autonomia, na hora
+    assert est["estado"] == ponte.TERMINADO and est["tester"]["ligado"] is True and est["tester_veredicto"] == "passou"
+    assert revisor_visto == [True]  # a Sprint rodando termina como começou
+    assert ponte.ler_json(pasta / "estado.json")["revisor"] == {"ligado": True}
+    import revisor as modulo_revisor
+
+    assert tester.ler_config(arq).ligado is False and modulo_revisor.ler_config(arq).ligado is False  # a próxima lê assim

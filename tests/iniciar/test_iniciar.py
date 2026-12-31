@@ -735,7 +735,7 @@ def test_os_textos_trazem_os_tres_papeis_e_a_regra_de_fechar():
     secao = trabalho.split("### 10.1", 1)[1]
     for t in ("**desenvolvedor:**", "**tester:**", "**programa**", "**não gasta modelo**", "**revisor:**", "**só de leitura**",
               "**O parecer é apoio.**", 'nunca conta como "sem correção"', "a revisão do chat continua sendo a que vale",
-              "**último commit de código passando**", "nunca conta como passou", "decisão do dono, 26/12/2026", "27/12/2026"):  # fmt: skip
+              "**último commit de código passando**", "nunca conta como passou", "decisão do Product Owner, 26/12/2026", "27/12/2026"):  # fmt: skip
         assert t in secao, t
     assert "Em breve" not in secao
     for arq, trechos in (("templates/CLAUDE.md", ("Com o tester ligado", "nunca a suíte inteira", "--esperar", "§10.1")),
@@ -760,22 +760,22 @@ def test_os_textos_trazem_a_fila_de_verdade():
     ciclo = (raiz / "knowledge-bridge" / "ciclo" / "ciclo.md").read_text(encoding="utf-8")
     secao = ciclo.split("## 5. Fila de bilhetes", 1)[1]
     assert "Prevista" not in secao and "ainda não faz" not in secao
-    for t in ("até **3 lotes aprovados**", "bridge-notes\\fila\\", "**Tester ou revisor desligado: a fila não anda.**",
+    for t in ("até **3 Sprints aprovadas**", "bridge-notes\\fila\\", "**Tester ou revisor desligado: a fila não anda.**",
               "**para a fila sozinha**", "**nada recomeça sozinho**", "**Nada chega à `main` nem a \"Entregue\" pela fila:**",
-              "do primeiro ao último"):  # fmt: skip
+              "da primeira à última"):  # fmt: skip
         assert t in secao, t
     secao_junta = " ".join(secao.split())
-    for t in ('**"aguardando"**: a fila começa quando o primeiro lote for entregue', "inclusive no intervalo entre dois lotes",
-              "se o lote seguinte já começou, o pedido vai para ele", "antes de o próximo começar"):  # fmt: skip
+    for t in ('**"aguardando"**: a fila começa quando a primeira Sprint for entregue', "inclusive no intervalo entre duas Sprints",
+              "se a Sprint seguinte já começou, o pedido vai para ela", "antes de a próxima começar"):  # fmt: skip
         assert t in secao_junta, t
     trabalho = (raiz / "knowledge-bridge" / "regras" / "trabalho.md").read_text(encoding="utf-8").split("### 10.2 A fila de bilhetes", 1)[1]
     trabalho = " ".join(trabalho.split())  # as frases quebram a linha no meio
-    for t in ("**Não há junção à `main`**", "lote k de n", "do primeiro ao último", "Nada recomeça sozinho", "Tester ou revisor desligado",
-              '"aguardando"', "O Parar vale também no intervalo entre dois lotes", "antes de o próximo começar"):  # fmt: skip
+    for t in ("**Não há junção à `main`**", "Sprint k de n", "da primeira à última", "Nada recomeça sozinho", "Tester ou revisor desligado",
+              '"aguardando"', "O Parar vale também no intervalo entre duas Sprints", "antes de a próxima começar"):  # fmt: skip
         assert t in trabalho, t
-    for arq, trechos in (("templates/soul.md", ("**A fila de bilhetes.**", "bridge-notes\\fila\\", "do primeiro ao último", "no máximo 2")),
+    for arq, trechos in (("templates/soul.md", ("**A fila de bilhetes.**", "bridge-notes\\fila\\", "da primeira à última", "no máximo 2")),
                          ("docs/03-dia-a-dia.md", ("**A fila de bilhetes.**", "A fila parou: <motivo>", "**Nada chega à `main` pela fila:**",
-                                                  "a fila começa quando o primeiro lote for entregue", "entre um lote e o outro")),
+                                                  "a fila começa quando a primeira Sprint for entregue", "entre uma Sprint e a outra")),
                          ("docs/04-atualizar-o-metodo.md", ("## A fila de bilhetes numa cópia já instalada", "fila: true  "))):  # fmt: skip
         texto = (raiz / arq).read_text(encoding="utf-8")
         for t in trechos:
@@ -825,23 +825,23 @@ def test_portao_2_e_o_entregue_com_a_autonomia_nos_textos(projeto):
     r = _iniciar(projeto)
     junta = lambda arq: " ".join(Path(arq).read_text(encoding="utf-8").split())  # noqa: E731
     claude = junta(r["notas"]["CLAUDE.md"])
-    assert 'o "Entregue" é do dono, ou da revisão do chat com a autonomia ligada' in claude
-    assert 'Depois do "Entregue" (do dono, ou da revisão do chat com a autonomia ligada)' in claude
-    assert '"Entregue", só com o sim do dono' not in claude
+    assert 'o "Entregue" é do Product Owner, ou da revisão do chat com a autonomia ligada' in claude
+    assert 'Depois do "Entregue" (do Product Owner, ou da revisão do chat com a autonomia ligada)' in claude
+    assert '"Entregue", só com o sim do Product Owner' not in claude
     soul = junta(r["notas"]["soul.md"])
-    assert "- **O Portão 2:** com `false`, cada bilhete espera o sim do dono." in soul
-    assert "o sim dele à fila escrita no plano vale para o bilhete de cada lote dela, dentro do assunto que a fila descreve" in soul
-    assert "espera o sim do dono ao bilhete" in soul and "o Portão 1 e o Portão 2 também" not in soul
+    assert "- **O Gate 2:** com `false`, cada bilhete espera o sim do Product Owner." in soul
+    assert "o sim dele à fila escrita no plano vale para o bilhete de cada Sprint dela, dentro do assunto que a fila descreve" in soul
+    assert "espera o sim do Product Owner ao bilhete" in soul and "o Gate 1 e o Gate 2 também" not in soul
     kb = iniciar.MODELO / "knowledge-bridge"
     bilhete = junta(kb / "modelos" / "bilhete.md")
-    assert 'pela fila que o dono aprovou em <dd/mm> (autonomia ligada)>.' in bilhete
-    assert "só com o sim do dono o chat o leva" not in bilhete and "ou pela própria revisão com a autonomia ligada" in bilhete
+    assert 'pela fila que o Product Owner aprovou em <dd/mm> (autonomia ligada)>.' in bilhete
+    assert "só com o sim do Product Owner o chat o leva" not in bilhete and "ou pela própria revisão com a autonomia ligada" in bilhete
     trabalho = junta(kb / "regras" / "trabalho.md")
-    assert "o sim do dono à fila escrita no plano vale para o bilhete de cada lote dela, dentro do assunto" in trabalho
-    assert "espera o sim do dono ao bilhete" in trabalho and "Com a autonomia desligada, nada muda" in trabalho
+    assert "o sim do Product Owner à fila escrita no plano vale para o bilhete de cada Sprint dela, dentro do assunto" in trabalho
+    assert "espera o sim do Product Owner ao bilhete" in trabalho and "Com a autonomia desligada, nada muda" in trabalho
     ciclo = junta(kb / "ciclo" / "ciclo.md")
-    assert "o sim à fila escrita no plano vale para o bilhete de cada lote dela" in ciclo
-    assert "A autonomia do chat só muda o Portão 3" not in ciclo and "Com ela desligada, nada muda." in ciclo
+    assert "o sim à fila escrita no plano vale para o bilhete de cada Sprint dela" in ciclo
+    assert "A autonomia do chat só muda o Gate 3" not in ciclo and "Com ela desligada, nada muda." in ciclo
 
 
 def test_soul_gerado_e_trabalho_md_explicam_a_autonomia(projeto):
@@ -852,14 +852,14 @@ def test_soul_gerado_e_trabalho_md_explicam_a_autonomia(projeto):
     for t in ("**O que a volta faz depende da autonomia.**", "**Siga o campo que a ponte devolve**",
               "sem precisar colar estas instruções de novo", "- **`false`** (ou campo ausente",
               "- **`true`** (o valor de fábrica)", "**Com os dois valores, nunca:**",
-              "a sua revisão que passa nos critérios do método vale como o sim dele no Portão 3"):  # fmt: skip
+              "a sua revisão que passa nos critérios do método vale como o sim dele no Gate 3"):  # fmt: skip
         assert t in soul, t
     trabalho = " ".join((iniciar.MODELO / "knowledge-bridge" / "regras" / "trabalho.md").read_text(encoding="utf-8").split())
-    for t in ("6. **A autonomia do chat.**", "todos os itens DONE, **sem ressalva**", "testes **sem falha nem erro**",
-              "**nenhuma correção obrigatória**", "**nada além do bilhete**", "**próximo lote está na fila aprovada pelo dono**",
+    for t in ("6. **A autonomia do chat.**", "todas as tarefas DONE, **sem ressalva**", "testes **sem falha nem erro**",
+              "**nenhuma correção obrigatória**", "**nada além do bilhete**", "**próxima Sprint está na fila aprovada pelo Product Owner**",
               "**A fila aprovada fica escrita no plano**", "Sem fila escrita, o chat não segue sozinho",
-              "**Continua só com o dono**", "**Contar a cada lote:**", "**O Portão 1 não muda, e o Portão 2 vale pela fila:**",
-              "por decisão do dono, 26/12/2026"):  # fmt: skip
+              "**Continua só com o Product Owner**", "**Contar a cada Sprint:**", "**O Gate 1 não muda, e o Gate 2 vale pela fila:**",
+              "por decisão do Product Owner, 26/12/2026"):  # fmt: skip
         assert t in trabalho, t
 
 
@@ -1077,7 +1077,7 @@ def test_porta_em_uso_de_verdade():
 def test_lista_pelo_install_tem_so_o_que_e_do_dono(tmp_path):
     alvo = tmp_path / "p" / "auto-bridge"
     lista = iniciar.comandos_para_o_dono(alvo, [], ["ponte-a"], "ponte_x_", pelo_install=True)
-    assert lista.startswith("O que ainda é do dono")
+    assert lista.startswith("O que ainda é do Product Owner")
     for fora in ("uv sync", "registrar.py", "doctor.ps1", "git commit"):
         assert fora not in lista, fora
     assert "Reinicie o Claude Desktop" in lista and "soul.md" in lista and "ponte-a" in lista
@@ -1091,7 +1091,7 @@ def test_main_com_porta_auto_e_pelo_install(projeto, tmp_path, monkeypatch, caps
     codigo = iniciar.main(["--destino", str(projeto), "--nome", "P", "--servidor", "ponte-p", "--prefixo", "ponte_p_",
                            "--porta-observa=auto", "--pelo-install", "--sem-perguntas"], config_desktop=config)  # fmt: skip
     saida = capsys.readouterr().out
-    assert codigo == 0 and "porta_observa: 8702" in saida and "O que ainda é do dono" in saida
+    assert codigo == 0 and "porta_observa: 8702" in saida and "O que ainda é do Product Owner" in saida
     assert "uv sync" not in saida
 
 

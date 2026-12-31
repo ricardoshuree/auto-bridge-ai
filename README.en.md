@@ -2,7 +2,7 @@
 
 [Português](README.md) · **English**
 
-**A software factory with two Claudes and one owner.** You talk to Claude in the chat. It specifies, reviews and writes the work order. Claude Code
+**A software factory with two Claudes and one Product Owner.** You talk to Claude in the chat. It specifies, reviews and writes the work order. Claude Code
 writes the code, tests it and keeps everything in git. Nothing starts without your yes; with autonomy on, the chat's review can count as your yes at delivery.
 
 ![You approve, Claude in the chat specifies and reviews, and Claude Code builds and tests, connected by a bridge](docs/imagens/papeis.en.svg)
@@ -33,19 +33,19 @@ installs what is missing: Git, Node, Backlog.md, uv and Python.
 
 ## How it works
 
-Work moves in small batches. Each batch starts from a card on the board and ends with your yes, or with the chat's review when autonomy is on.
+Work moves in small Sprints (the name comes from Scrum, but our Sprint lasts hours and closes by scope, not by calendar). Each Sprint starts from a Backlog Item on the board and ends with your yes, or with the chat's review when autonomy is on.
 
-![Intake, specify, design the batch, build, report back, review and close, with three owner gates](docs/imagens/ciclo.en.svg)
+![Backlog, Refinement, Sprint Planning, Sprint, Increment, Sprint Review and Retrospective, with three Product Owner Gates](docs/imagens/ciclo.en.svg)
 
-1. **Intake.** The card says what is wanted. The first question is whether it needs to exist.
-2. **Specify.** Claude in the chat asks one thing at a time and writes down goals, limits and decisions. **Gate 1: your yes.**
-3. **Design the batch.** The specification becomes a *ticket*: a few items, each with what to do, how to test it and when to stop. **Gate 2: your yes** (with autonomy on, your yes to the queue of batches written in the plan counts for the ticket of each batch in it).
-4. **Build.** Claude Code (the *developer*) receives the ticket through the bridge and works item by item, with a test, a commit and a push for each. With the *tester* on (the default for a new installation), a program that uses no model runs the tests in a copy of the project at every commit while the developer keeps going, and the batch only closes with the last commit passing; to turn it off, set `tester: false` in the copy's `bridge.yaml`. With the *reviewer* on (also the default), another Claude, in a fresh read-only session, reviews the delivery at the end of the batch and writes an opinion, which is support only: the chat's review is still the one that counts; to turn it off, set `revisor: false` in the copy's `bridge.yaml`.
-5. **Report back.** It returns what it did, what it decided and what it did **not** verify.
-6. **Review.** Claude in the chat checks the files and the numbers, and explains what is ready. **Gate 3: your yes moves the card to "Delivered".** With autonomy on (the default for a new installation), a chat review that passes every criterion of the method counts as that yes, and the chat delivers the next batch of the queue you approved; to turn it off, set `autonomia: false` in the copy's `bridge.yaml`.
-7. **Close.** Lessons, leftovers and measured cost feed the next batch.
+1. **Backlog.** The Backlog Item says what is wanted. The first question is whether it needs to exist.
+2. **Refinement.** Claude in the chat asks one thing at a time and writes down goals, limits and decisions. **Gate 1: your yes.**
+3. **Sprint Planning.** The specification becomes a *ticket*: a few tasks, each with what to do, how to test it and when to stop. **Gate 2: your yes** (with autonomy on, your yes to the queue of Sprints written in the plan counts for the ticket of each Sprint in it).
+4. **Sprint.** Claude Code (the *developer*) receives the ticket through the bridge and works task by task, with a test, a commit and a push for each. With the *tester* on (the default for a new installation), a program that uses no model runs the tests in a copy of the project at every commit while the developer keeps going, and the Sprint only closes with the last commit passing; to turn it off, set `tester: false` in the copy's `bridge.yaml`. With the *reviewer* on (also the default), another Claude, in a fresh read-only session, reviews the delivery at the end of the Sprint and writes an opinion, which is support only: the chat's review is still the one that counts; to turn it off, set `revisor: false` in the copy's `bridge.yaml`. The Sprint runs in a separate process that starts outside Claude Desktop's process group: closing Claude Desktop does not stop it. If the computer does not allow starting it that way (an antivirus, for example), it starts the old way, and the delivery's answer warns that it will not survive a Claude Desktop update.
+5. **Increment.** In the return ticket, it reports what it did, what it decided and what it did **not** verify.
+6. **Sprint Review.** Claude in the chat checks the files and the numbers, and explains what is ready. **Gate 3: your yes moves the Backlog Item to "Delivered".** With autonomy on (the default for a new installation), a chat review that passes every criterion of the method counts as that yes, and the chat delivers the next Sprint of the queue you approved; to turn it off, set `autonomia: false` in the copy's `bridge.yaml`.
+7. **Retrospective.** Lessons, leftovers and measured cost feed the next Sprint.
 
-**The ticket queue.** With the queue on (the default for a new installation), up to three approved batches, from the same card and the same branch, run one after the other without waiting for the chat in between: the first is delivered as usual, and the others wait in `bridge-notes\fila\`. The queue stops on its own at the first bad sign (an item with a concern, a failing test, a fix asked by the reviewer, a ticket out of shape) and with the Stop button, even in the gap between two batches; whatever did not run keeps waiting. Nothing reaches `main` through the queue: its batches merge no branch, and the chat reviews all of them at the end. It only moves with the tester and the reviewer on; to turn it off, set `fila: false` in the copy's `bridge.yaml`.
+**The ticket queue.** With the queue on (the default for a new installation), up to three approved Sprints, from the same Backlog Item and the same branch, run one after the other without waiting for the chat in between: the first is delivered as usual, and the others wait in `bridge-notes\fila\`. The queue stops on its own at the first bad sign (a task with a concern, a failing test, a fix asked by the reviewer, a ticket out of shape) and with the Stop button, even in the gap between two Sprints; whatever did not run keeps waiting. Nothing reaches `main` through the queue: its Sprints merge no branch, and the chat reviews all of them at the end. It only moves with the tester and the reviewer on; to turn it off, set `fila: false` in the copy's `bridge.yaml`.
 
 Claude in the chat leads the rituals: every reply says which step you are in and what is left to decide. Path B has one extra yes, to check the
 portrait of the project before the first change.
@@ -54,14 +54,16 @@ portrait of the project before the first change.
 
 | Word | What it means |
 |---|---|
-| Card | A task on the project board |
+| Item do Backlog (Backlog Item) | A request on the project board (formerly card) |
 | DET (specification) | The document with what will be built and the decisions made |
-| Lote (batch) | A small set of items that Claude Code does in one go |
-| Bilhete (ticket) | The written request for a batch, and also the answer that comes back |
+| Sprint | A small set of tasks that Claude Code does in one go; it lasts hours and closes by scope |
+| Tarefa (task) | One step of the ticket, with a test, a commit and a push |
+| Bilhete (ticket) | The written request for a Sprint, and also the answer that comes back |
 | Ponte (bridge) | The program that takes the ticket to Claude Code and brings the answer |
-| Portão (gate) | The moment when everything waits for your yes (at Gate 3, with autonomy on, the chat's review counts as your yes) |
-| Onda (wave) | Several batches with the same goal |
-| Placar (scoreboard) | The measured numbers of a batch |
+| Gate | The moment when everything waits for your yes (at Gate 3, with autonomy on, the chat's review counts as your yes) |
+| Release | Several Sprints with the same goal |
+| Métricas (metrics) | The measured numbers of a Sprint |
+| Product Owner | You, the owner of the project, who gives the yes at the Gates |
 | Roteiro (path) | The steps after installing: A, no code yet, or B, existing code |
 
 ## What you can watch
@@ -71,12 +73,12 @@ portrait of the project before the first change.
 | Tab | What it shows |
 |---|---|
 | Ao vivo (live) | What Claude Code is doing now, the running cost and the stop button |
-| Ciclo (cycle) | Which step the batch is in |
+| Ciclo (cycle) | Which step the Sprint is in |
 | Terminal | The running conversation of Claude Code, read-only: the request, the replies and each action with a summary of its result |
-| Trilha (timeline) | How long each batch took |
-| Placar (scoreboard) | Cost, time, tests and items for each batch |
-| Backlog | The project board, with the cost and tests of each card |
-| Configurações (settings) | The cost warning, the optional automatic stop and the installation check |
+| Trilha (timeline) | How long each Sprint took |
+| Métricas (metrics) | Cost, time, tests and tasks for each Sprint |
+| Backlog | The project board, with the cost and tests of each Backlog Item |
+| Configurações (settings) | The cost warning, the optional automatic stop, the helpers (Tester, Revisor, Fila and Autonomia), the update command, network access and the installation check |
 
 [![The observa Terminal tab: Claude Code's conversation scrolls behind a blurred strip, where an orange tram crosses a bridge from left to right](docs/telas/terminal.svg)](https://ricardoshuree.github.io/auto-bridge-ai/docs/telas/terminal.html)
 
@@ -84,7 +86,7 @@ The image is an example of the Terminal tab, whose screen is in Portuguese; a cl
 
 ## Principles
 
-- **Owner gates.** The size of the work changes the ceremony, never the approval.
+- **Product Owner Gates.** The size of the work changes the ceremony, never the approval.
 - **Measured numbers, never estimates.** With no measurement, it shows "—".
 - **Visible errors.** Anything not checked is reported as "not verified".
 - **Nothing is deleted.** What goes out of use moves to quarantine, with a backup.
@@ -100,10 +102,10 @@ The method combines our own practice with ideas from open projects, adapted as t
 
 | Project | What we adopted |
 |---|---|
-| [Superpowers](https://github.com/obra/superpowers) | Specify before coding, one question at a time; decisions marked by author; a cold read by someone who did not see the conversation; test before code; a status for each item; two review verdicts |
+| [Superpowers](https://github.com/obra/superpowers) | Specify before coding, one question at a time; decisions marked by author; a cold read by someone who did not see the conversation; test before code; a status for each task; two review verdicts |
 | [Ponytail](https://github.com/DietrichGebert/ponytail) | "Does this need to exist?"; the least code that solves the problem; tests according to risk; the list of what is never cut; recorded debt; a method that measures itself |
 | [OpenSpec](https://github.com/Fission-AI/OpenSpec) | Requirements written as change: what is added, what is modified and what is removed |
-| [GitHub Spec Kit](https://github.com/github/spec-kit) | Cross-check: every requirement has an item, and every item has a requirement |
+| [GitHub Spec Kit](https://github.com/github/spec-kit) | Cross-check: every requirement has a task, and every task has a requirement |
 
 What was adopted and rejected from each one, with the version consulted, is in [origens](knowledge-bridge/origens). Credits are in [NOTICE.md](NOTICE.md).
 
@@ -113,7 +115,7 @@ What was adopted and rejected from each one, with the version consulted, is in [
 |---|---|
 | [docs](docs) | The installation guide and five user guides |
 | [knowledge-bridge](knowledge-bridge) | The method: principles, cycle, templates, rules, lessons and origins |
-| [tools-bridge](tools-bridge) | The bridge, observa, the scoreboard, the checks, the tester and the reviewer |
+| [tools-bridge](tools-bridge) | The bridge, observa, the metrics, the checks, the tester and the reviewer |
 | [templates](templates) | What each project receives |
 | [tests](tests) | auto-bridge's own tests, which do not go into your project |
 
@@ -121,6 +123,22 @@ What was adopted and rejected from each one, with the version consulted, is in [
 
 Newest first. To bring a new version into a project that already uses the method, see
 [guide 04](docs/04-atualizar-o-metodo.md).
+
+### 0.7.0
+
+- The method, the screens and the messages use Scrum names: Sprint, Task, Backlog Item, Metrics, Product Owner and
+  the others, in the before-and-after table of [guide 04](docs/04-atualizar-o-metodo.md#nomes-que-mudaram) (in
+  Portuguese). Requests and tickets with the old names still work.
+- In observa's Configurações (settings) tab, Tester, Revisor (reviewer), Fila (queue) and Autonomia (autonomy)
+  turn on and off with a checkbox.
+- observa can open on your phone, over the local network. It comes off; when on, anyone on the same Wi-Fi sees the
+  screen, with no password.
+- The command that updates the project's auto-bridge appears ready in the Configurações tab, with a copy
+  button.
+- `start.ps1` brings observa up faster: it checks the firewall in under a second.
+- The Sprint starts outside Claude Desktop's process group: closing Claude Desktop does not stop it.
+- To update: no Sprint running, your `bridge.yaml` change saved in a commit, `update.ps1`, a restart of Claude Desktop
+  and observa, and `soul.md` pasted again into the Project's Instructions, because the names changed in it.
 
 ### 0.6.1
 
@@ -184,7 +202,7 @@ Newest first. To bring a new version into a project that already uses the method
 ## Current limits
 
 - Runs on Windows. There is no macOS or Linux support.
-- One batch at a time in each project.
+- One Sprint at a time in each project.
 - The guides, the screens and the messages are in Brazilian Portuguese.
 - The cost shown is an equivalent, based on list prices. It is not your bill.
 

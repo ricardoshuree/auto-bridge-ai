@@ -393,7 +393,7 @@ def _branch(p, g):
 
 
 @pytest.mark.parametrize("preparo,trecho", [
-    (lambda p, g: _rodando(p), "há um lote rodando na ponte ponte-loja"),
+    (lambda p, g: _rodando(p), "há uma Sprint rodando na ponte ponte-loja"),
     (_solto, "fora de um branch (HEAD solto"),
     (_merge, "há um merge pela metade"),
     (_soul, "auto-bridge/bridge-notes/soul.md"),
@@ -662,7 +662,7 @@ def test_com_sim_nao_pergunta_e_avisa_o_lote_rodando_noutra_ponte(caso, git_cfg,
     outros = "$script:Outros = @([pscustomobject]@{ servidor = 'ponte-outra'; raiz = 'C:\\outra\\auto-bridge'; porta_observa = 8703; rodando = '20261228-1' })\n"
     r = atualizar(p, git_cfg, tmp_path, sim=True, antes=outros)
     assert r["codigo"] == 0 and r["ultima"] == PRONTA and PERGUNTA not in r["saida"], r["saida"]
-    assert any(x.startswith(AVISO) and "lote rodando noutra ponte (ponte-outra" in x for x in r["linhas"]), r["saida"]
+    assert any(x.startswith(AVISO) and "Sprint rodando noutra ponte (ponte-outra" in x for x in r["linhas"]), r["saida"]
     assert "Não reinicie o Claude Desktop ainda" in r["saida"]
 
 
@@ -740,6 +740,21 @@ def test_campos_novos_numa_copia_como_a_040(caso, git_cfg, tmp_path):
     assert yaml.read_bytes() == dados.replace(f"versao_metodo: {ANTIGA}".encode(), f"versao_metodo: {NOVA}".encode(), 1)
 
 
+def test_campo_novo_da_rede_numa_copia_de_antes(caso, git_cfg, tmp_path):
+    """Uma cópia sem execucao.rede_observa: o campo aparece entre os campos novos (desligado até ligar), e o
+    bridge.yaml da cópia não ganha a linha (só a versão muda)."""
+    p = caso()
+    yaml = p / "auto-bridge" / "bridge.yaml"
+    dados = re.sub(rb"(?m)^  rede_observa:[^\n]*\n", b"", yaml.read_bytes(), count=1)
+    assert b"rede_observa" not in dados
+    yaml.write_bytes(dados)
+    _git(p, git_cfg, "commit", "-q", "-am", "antes da rede")
+    r = atualizar(p, git_cfg, tmp_path, sim=True)
+    assert r["ultima"] == PRONTA, r["saida"]
+    assert "execucao.rede_observa" in _json(p)["campos_novos"] and "execucao.rede_observa" in r["saida"]
+    assert yaml.read_bytes() == dados.replace(f"versao_metodo: {ANTIGA}".encode(), f"versao_metodo: {NOVA}".encode(), 1)
+
+
 # ── A cópia, a vitrine e o prompt ────────────────────────────────────────────
 
 
@@ -768,7 +783,7 @@ def test_o_prompt_reconhece_o_auto_bridge_instalado_e_tem_as_sete_etapas_da_atua
     assert all(x >= 0 for x in posicoes) and posicoes == sorted(posicoes) and "ATUALIZAÇÃO · ETAPA 8" not in atual, posicoes
     assert bloco.index("ETAPA 8 · ") < bloco.index("\nATUALIZAÇÃO (")  # a instalação nova segue igual, antes
     for t in ("Espere o meu sim.", "-Projeto $projeto -Sim", '"instrucoes_mudaram"', '"campos_novos"', '"tipo": "atualizacao"',
-              "a junção é o item 1 do próximo lote", "sem o sim, o branch espera", "lote rodando"):  # fmt: skip
+              "a junção é a tarefa 1 da próxima Sprint", "sem o sim, o branch espera", "Sprint rodando"):  # fmt: skip
         assert t in atual, t
 
 
@@ -787,9 +802,9 @@ def test_o_reinicio_diz_qual_projeto_segura_o_lote_e_que_cada_projeto_tem_o_seu_
     etapa8 = bloco.split("\nETAPA 8 · ", 1)[1].split("\nATUALIZAÇÃO (", 1)[0]
     assert "não está trabalhando em outro projeto (cada projeto tem o seu painel, com o nome no alto da página), sair do Claude Desktop" in etapa8, etapa8
     etapa6 = bloco.split("ATUALIZAÇÃO · ETAPA 6 · ", 1)[1].split("ATUALIZAÇÃO · ETAPA 7 · ", 1)[0]
-    frase = etapa6.split("Se o instalacao.json avisar de lote rodando noutra ponte, ", 1)[1].split(" Se as ferramentas", 1)[0]
-    for parte in ("diga de qual projeto ele é", "só o painel daquele projeto mostra esse lote", "o deste já diz terminado",
-                  "pela ponte dele", "agende uma volta a esta conversa", "me diga a hora", "Só peça o reinício quando ele terminar."):  # fmt: skip
+    frase = etapa6.split("Se o instalacao.json avisar de Sprint rodando noutra ponte, ", 1)[1].split(" Se as ferramentas", 1)[0]
+    for parte in ("diga de qual projeto ela é", "só o painel daquele projeto mostra essa Sprint", "o deste já diz terminado",
+                  "pela ponte dele", "agende uma volta a esta conversa", "me diga a hora", "Só peça o reinício quando ela terminar."):  # fmt: skip
         assert parte in frase, (parte, frase)
     assert "peça para eu esperar ele terminar antes de reiniciar" not in etapa6
     guia = (RAIZ / "docs" / "instalacao" / "guia-ilustrado.html").read_text(encoding="utf-8")

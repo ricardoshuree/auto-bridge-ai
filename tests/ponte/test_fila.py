@@ -200,7 +200,7 @@ def test_tudo_certo_segue_com_o_proximo(proj):
     assert elo["posicao"] == 2 and elo["total"] == 3 and elo["ids"] == [pasta.name] and elo["anterior"] == pasta.name
     assert elo["bilhete"] == f"fila/entregues/{pasta.name}-1-lote-2.md"
     pedido = ponte.ler_json(nova / "pedido.json")
-    assert "lote 2 de 3" in pedido["mensagem"] and "Não há junção à main" in pedido["mensagem"]
+    assert "Sprint 2 de 3" in pedido["mensagem"] and "Não há junção à main" in pedido["mensagem"]
     assert "Fase: 1 · Lote: 2" in pedido["mensagem"] and "bridge-notes/ponte.md" in pedido["mensagem"]
     assert pedido["etapa"] == "Fase 1" and pedido["lote"] == "2"
     tipos = [e["tipo"] for e in ponte.ler_eventos(pasta, 50)]
@@ -282,14 +282,14 @@ def test_para_sem_bilhete_de_volta_do_lote(proj):
     texto = proj.ponte_md.read_text(encoding="utf-8").split("🟪 BILHETE · Claude Code")[0]
     proj.ponte_md.write_text(texto, encoding="utf-8", newline="")
     _git(proj.raiz, "commit", "-qam", "sem volta")
-    _para(proj, proj.execucao(), "não há bilhete de volta deste lote")
+    _para(proj, proj.execucao(), "não há bilhete de volta desta Sprint")
 
 
 def test_para_com_item_aberto_no_andamento(proj):
     proj.na_fila()
     (proj.notas / "andamento.md").write_bytes(_crlf("## Itens do lote atual (Fase 1 · Lote 1)\n\n- [ ] 1/1 · fazer\n"))
     _git(proj.raiz, "commit", "-qam", "aberto")
-    _para(proj, proj.execucao(), "andamento tem item aberto")
+    _para(proj, proj.execucao(), "andamento tem tarefa aberta")
 
 
 @pytest.mark.parametrize("arquivo", ["parar", "parar_no_item"])
@@ -297,7 +297,7 @@ def test_parar_em_qualquer_modo_para_a_fila(proj, arquivo):
     proj.na_fila()
     pasta = proj.execucao()
     (pasta / arquivo).write_text("agora", encoding="utf-8")
-    _para(proj, pasta, "foi pedido neste lote")
+    _para(proj, pasta, "foi pedido nesta Sprint")
 
 
 def test_cruzada_com_achado_para(proj):
@@ -319,8 +319,8 @@ def test_campo_fila_desligado_ausente_ou_invalido_para(proj, linha, trecho):
 
 @pytest.mark.parametrize(("texto", "trecho"), [
     (bilhete(branch="task-1-outro-branch-aqui"), "branch task-1-outro-branch-aqui"),
-    (bilhete(card="TASK-2"), "primeiro card TASK-2"),
-    (bilhete(lote="1"), "o mesmo número de lote"),
+    (bilhete(card="TASK-2"), "primeiro Item do Backlog TASK-2"),
+    (bilhete(lote="1"), "o mesmo número de Sprint"),
     (bilhete().replace("REGRA DE PARADA\n- 1 item\n\n", ""), "fora do molde"),
     (bilhete().replace("FIM DO BILHETE\n", ""), "fora do molde"),
     (bilhete().replace("Card: TASK-1\n", ""), "fora do molde"),
@@ -353,7 +353,7 @@ def test_mais_de_dois_esperando_para(proj):
 
 def test_terceiro_lote_nao_passa_para_um_quarto(proj):
     proj.na_fila()
-    _para(proj, proj.execucao(elo={"posicao": 3, "total": 3, "ids": ["a", "b"]}), "já rodou 3 lotes")
+    _para(proj, proj.execucao(elo={"posicao": 3, "total": 3, "ids": ["a", "b"]}), "já rodou 3 Sprints")
 
 
 def test_bridge_yaml_que_nao_carrega_para(proj, monkeypatch):
@@ -543,7 +543,7 @@ def test_andamento_do_lote_que_caiu_sem_decisao(proj):
 
 
 def _texto_aguardando(n=1):
-    return f"{n} bilhete(s) esperando; a fila começa quando o primeiro lote for entregue"
+    return f"{n} bilhete(s) esperando; a fila começa quando a primeira Sprint for entregue"
 
 
 def test_bilhete_gravado_depois_do_lote_encerrado_aguarda(proj):
@@ -556,7 +556,7 @@ def test_bilhete_gravado_depois_do_lote_encerrado_aguarda(proj):
     f = r["fila"]
     assert f["situacao"] == fila.AGUARDANDO and f["comecou"] is False and f["motivo"] == _texto_aguardando(2)
     assert f["lotes"] == [] and f["esperando"] == 2
-    assert not r["proximo"].startswith("A fila de bilhetes") and "Revise agora todos os lotes" not in r["proximo"]
+    assert not r["proximo"].startswith("A fila de bilhetes") and "Revise agora todas as Sprints" not in r["proximo"]
     assert r["proximo"] == _servidor().proximo_do_andamento(r, r["autonomia"])  # o proximo de sem fila
 
 
@@ -599,7 +599,7 @@ def test_lote_da_fila_que_caiu_sem_decisao_parou(proj):
     ponte.atualizar_estado(pasta, pid=999_999_999)
     proj.na_fila("2-lote-3.md", bilhete("3"))
     f = ponte.resumo_andamento()["fila"]
-    assert f["situacao"] == fila.PAROU and f["motivo"].startswith("o lote da fila terminou") and f["lotes"] == ["a1", pasta.name]
+    assert f["situacao"] == fila.PAROU and f["motivo"].startswith("a Sprint da fila terminou") and f["lotes"] == ["a1", pasta.name]
 
 
 def test_marcar_vista_grava_uma_vez_e_so_com_bilhete(proj):
@@ -665,7 +665,7 @@ def test_proximo_manda_revisar_todos_os_lotes_no_fim_da_fila(proj, situacao):
     r = {"execucao": {"estado": "terminado"}, "fila": {"situacao": situacao, "motivo": "o tester falhou", "lotes": ["a1", "a2"]}}
     texto = s.proximo_com_a_fila(r, "BASE")
     assert texto.startswith("A fila de bilhetes") and texto.endswith("BASE")
-    assert "do primeiro ao último (a1, a2)" in texto and "revisoes" in texto and "nada da fila chega à main" in texto
+    assert "da primeira à última (a1, a2)" in texto and "revisoes" in texto and "nada da fila chega à main" in texto
 
 
 def test_proximo_com_a_fila_em_curso_nao_manda_revisar(proj):
@@ -748,7 +748,7 @@ def test_doctor_usa_a_mesma_regra_aguardando_e_parou(proj):
     ponte.atualizar_estado(pasta, pid=999_999_999)
     proj.na_fila()
     linhas = d.conferir_fila(ponte.config())
-    assert len(linhas) == 1 and linhas[0].nivel == d.OK and "aguardando: a fila começa quando o primeiro lote for entregue" in linhas[0].texto
+    assert len(linhas) == 1 and linhas[0].nivel == d.OK and "aguardando: a fila começa quando a primeira Sprint for entregue" in linhas[0].texto
     ponte.atualizar_estado(pasta, fila_vista={"hora": "x", "bilhetes": ["1-lote-2.md"]})
     linhas = d.conferir_fila(ponte.config())
     avisos = [x for x in linhas if x.nivel == d.AVISO]
@@ -850,8 +850,8 @@ def test_parar_depois_do_ponte_md_diz_onde_o_bilhete_ficou(proj, monkeypatch, po
     monkeypatch.setattr(fila, ponto, e_parar)
     r = _decidir(proj, pasta)
     assert r["situacao"] == fila.PAROU and r["esperando"] == 0 and proj.lancados == []
-    assert "Parar no fim do item foi pedido" in r["motivo"] and "está no fim do ponte.md e em entregues" in r["motivo"]
-    assert "não volta para a fila" in r["motivo"] and "o lote 2 não começou" in r["motivo"]
+    assert "Parar no fim da tarefa foi pedido" in r["motivo"] and "está no fim do ponte.md e em entregues" in r["motivo"]
+    assert "não volta para a fila" in r["motivo"] and "a Sprint 2 não começou" in r["motivo"]
     assert fila.esperando(proj.notas) == [] and len(list((proj.notas / "fila" / "entregues").iterdir())) == 1
     assert ponte.ultimo_bilhete_do_chat().splitlines()[1] == "Fase: 1 · Lote: 2"
 
@@ -924,7 +924,7 @@ def test_ferramenta_parar_no_intervalo_vale_para_a_fila(proj):
     r = ponte.parar(espera_s=0.3)
     assert r["id"] == pasta.name and r["fila"]["situacao"] == "decidindo" and (pasta / "parar").exists()
     d = _decidir(proj, pasta)
-    assert d["situacao"] == fila.PAROU and "Parar (agora) foi pedido neste lote" in d["motivo"] and proj.lancados == []
+    assert d["situacao"] == fila.PAROU and "Parar (agora) foi pedido nesta Sprint" in d["motivo"] and proj.lancados == []
 
 
 def test_ferramenta_parar_fora_do_intervalo_segue_recusando(proj):
@@ -1013,4 +1013,4 @@ def test_doctor_com_lote_fora_da_fila_rodando_nao_diz_em_curso_aguardando(proj):
     proj.na_fila()
     assert fila.situacao_da_ultima(ponte.config().execucoes, 1)[:3:2] == (fila.AGUARDANDO, True)
     texto = d.conferir_fila(ponte.config())[0].texto
-    assert "em curso (aguardando)" not in texto and "o lote em curso é o primeiro da fila: ela decide no fim dele" in texto, texto
+    assert "em curso (aguardando)" not in texto and "a Sprint em curso é a primeira da fila: ela decide no fim dela" in texto, texto

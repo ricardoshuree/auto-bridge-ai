@@ -8,7 +8,11 @@ Raiz do projeto, pasta de notas e nomes vêm do bridge.yaml (configuracao.py).
 Registro de cada execução em <bridge-notes>/execucoes/<id>/ (fora do git):
   pedido.json    mensagem, sessão a continuar (resume), execução de origem, o que foi liberado
                  (liberar: "web" e/ou "navegador"; padrão: nada) e a etapa e o lote do bilhete
-  estado.json    estado, início, fim, pid, sessão do SDK, custo, turnos, tokens, duration_ms,
+  estado.json    estado, início, fim, pid e pid_inicio (a hora de início do processo: um pid reaproveitado
+                 por outro programa não conta como vivo nem é encerrado; execução antiga, sem pid_inicio,
+                 segue lida só pelo pid), lancamento (o caminho usado, fora do grupo do Claude Desktop ou
+                 como antes, o pid, a hora de início, a conferência e, no caminho antigo, o motivo e o
+                 aviso), sessão do SDK, custo, turnos, tokens, duration_ms,
                  duration_api_ms, subtype, modelo, commit_inicio e commit_fim, erro e a hora da
                  parada (parado_em); parou (hora, último evento e primeiro item sem [x], quando
                  o processo morreu com o estado "rodando"); vazia (true quando a execução voltou
@@ -34,7 +38,9 @@ e devolve os achados em "avisos_molde", sem nunca bloquear a entrega; a ação c
 cruzada e atalhos no último par de bilhetes e devolve o relatório.
 
 Estados: rodando · esperando resposta · terminado · parado · erro.
-Uma execução por vez: com uma "rodando" (e o processo vivo), outra entrega é recusada.
+Uma execução por vez: com uma "rodando" (e o processo vivo), outra entrega é recusada (o processo vivo é o pid
+com a hora de início, quando guardada). No Windows, o executor nasce fora do grupo de processos do Claude Desktop
+(grupo.py, Win32_Process.Create); se não der, como antes, e a resposta da entrega traz o aviso (aviso_atualizacao).
 Com ANTHROPIC_API_KEY no ambiente, entregar, responder e o executor recusam.
 Entregar e responder conferem o bridge.yaml do disco antes de criar a execução (conferir_configuracao):
 arquivo que não carrega ou parada automática inválida recusa; aviso de custo inválido e autonomia
@@ -57,6 +63,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import configuracao
+import grupo
+import linha_fixa
 
 PASTA = Path(__file__).resolve().parent
 EXECUTOR = PASTA / "executor.py"
@@ -129,7 +137,7 @@ def conferir_configuracao() -> list[str]:
     try:
         configuracao.teto_do_lote(dados, arquivo)
     except configuracao.LimiteInvalido as e:
-        avisos.append(f"{e} O lote segue sem o aviso de custo.")
+        avisos.append(f"{e} A Sprint segue sem o aviso de custo.")
     _, aviso_autonomia = configuracao.autonomia_do_projeto(dados, arquivo)
     if aviso_autonomia:
         avisos.append(aviso_autonomia)
@@ -225,16 +233,22 @@ def ultima_execucao(base: Path | None = None) -> Path | None:
     return todas[-1] if todas else None
 
 
-def processo_vivo(pid: int | None) -> bool:
-    if not pid:
-        return False
-    try:
-        import psutil
+def processo_vivo(pid: int | None, inicio: float | None = None) -> bool:
+    """O processo existe; com `inicio` (a hora de início guardada no estado.json, campo pid_inicio), só conta se
+    for o mesmo: um pid reaproveitado por outro programa não é a execução. Sem `inicio` (execução antiga), só o pid."""
+    return grupo.vivo(pid, inicio)
 
-        p = psutil.Process(pid)
-        return p.is_running() and p.status() != psutil.STATUS_ZOMBIE
-    except Exception:  # noqa: BLE001 (sem processo = morto)
-        return False
+
+def pid_do_estado(est: dict) -> tuple:
+    """(pid,) ou (pid, pid_inicio) do estado.json, para quem confere com uma função de vivo trocável (o observa):
+    a execução antiga, sem pid_inicio, segue sendo lida só pelo pid."""
+    inicio = est.get("pid_inicio")
+    return (est.get("pid"),) if not isinstance(inicio, int | float) else (est.get("pid"), float(inicio))
+
+
+def vivo_do_estado(est: dict) -> bool:
+    """O executor do estado.json está vivo (pid e, quando guardada, a hora de início)."""
+    return processo_vivo(*pid_do_estado(est))
 
 
 def _hora_curta(iso: str | None) -> str | None:
@@ -257,7 +271,7 @@ def conferir_estado(pasta: Path, raiz: Path | None = None) -> dict:
     evento e o primeiro item sem [x] do andamento.md, gravados no estado (campo parou). Com
     PONTE_SO_LEITURA=1 (o processo do doctor), o PAROU volta igual, mas nada é gravado."""
     estado = ler_json(pasta / "estado.json")
-    if estado.get("estado") == RODANDO and estado.get("pid") and not processo_vivo(estado["pid"]):
+    if estado.get("estado") == RODANDO and estado.get("pid") and not vivo_do_estado(estado):
         anteriores = ler_eventos(pasta, ultimos=1)
         ultimo = _hora_curta(anteriores[-1].get("hora")) if anteriores else None
         pendente = itens_marcados(raiz)["primeiro_pendente"]
@@ -265,7 +279,7 @@ def conferir_estado(pasta: Path, raiz: Path | None = None) -> dict:
         motivo = (
             "PAROU: o processo não existe mais (encerrado por fora?) · último evento "
             f"{ultimo or '?'} · "
-            + (f"{pendente} sem [x]" if pendente else "nenhum item sem [x] no andamento")
+            + (f"{pendente} sem [x]" if pendente else "nenhuma tarefa sem [x] no andamento")
         )
         if so_leitura():
             return {**estado, "estado": ERRO, "fim": agora(), "erro": motivo, "parou": parou}
@@ -310,8 +324,12 @@ def novo_id(base: Path | None = None, agora_: datetime | None = None) -> str:
 
 
 def flags_destacado() -> int:
-    """Processo que sobrevive ao fechamento do Claude Desktop: grupo novo, fora do job do Desktop
-    (CREATE_BREAKAWAY_FROM_JOB) e com um console próprio escondido (CREATE_NO_WINDOW).
+    """O jeito antigo (a reserva do caminho novo, grupo.py): grupo de Ctrl+C novo, um console próprio escondido
+    (CREATE_NO_WINDOW) e o pedido de saída do job (CREATE_BREAKAWAY_FROM_JOB).
+
+    Medido em 30/12/2026: o pedido de saída não dá erro, mas só tira o processo do job do lançador do .venv; ele
+    continua no grupo de processos do Claude Desktop, que não deixa sair, e cai com ele numa atualização. O
+    except OSError de quem usa estas flags nunca foi visto acontecer.
 
     O console escondido é herdado por tudo o que o executor abre sem pedir console (o Python de
     verdade que o lançador do .venv abre, o claude.exe do Agent SDK, o git, o tester): ninguém
@@ -328,14 +346,26 @@ def flags_destacado() -> int:
     )
 
 
-def lancar_executor(pasta: Path) -> int:
-    """Inicia executor.py destacado, com o mesmo Python do servidor e o mesmo bridge.yaml.
-    Devolve o pid."""
-    cfg = config()
-    cmd = [sys.executable, str(EXECUTOR), str(pasta)]
+MARCA_CIM = "--caminho-novo"  # último argumento do executor iniciado pelo caminho novo (e a marca para encerrá-lo)
+CIM_CANCELADO = "caminho_novo_cancelado"  # na pasta da execução: o executor do caminho novo que nascer atrasado sai sem fazer nada
+CAMINHO_NOVO = "fora do grupo do Claude Desktop"
+CAMINHO_ANTIGO = "como antes"
+AVISO_ATUALIZACAO = (
+    "Esta Sprint não sobrevive a uma atualização do Claude Desktop: ela foi iniciada do jeito antigo, dentro do "
+    "grupo de processos do Claude Desktop, porque o caminho novo não deu ({motivo}). Se o Claude Desktop se "
+    "atualizar enquanto ela roda, ela cai junto; o resto funciona igual."
+)
+AVISO_NAO_CONFERIDO = (
+    "Não deu para confirmar que esta Sprint sobrevive a uma atualização do Claude Desktop: ela foi iniciada pelo "
+    "caminho novo, mas não consegui conferir se ficou fora do grupo de processos dele ({motivo}). O resto funciona "
+    "igual."
+)
+
+
+def _lancar_como_antes(cmd: list[str], cfg, env: dict) -> int:
     comum = {
         "cwd": str(cfg.raiz_projeto),
-        "env": {**os.environ, configuracao.VARIAVEL: str(cfg.arquivo)},
+        "env": env,
         "stdin": subprocess.DEVNULL,
         "stdout": subprocess.DEVNULL,  # nunca herdar o stdout do MCP (é o canal do protocolo)
         "stderr": subprocess.DEVNULL,
@@ -345,10 +375,64 @@ def lancar_executor(pasta: Path) -> int:
         return subprocess.Popen(cmd, start_new_session=True, **comum).pid
     try:
         return subprocess.Popen(cmd, creationflags=flags_destacado(), **comum).pid
-    except OSError:
-        # o job do Desktop pode não permitir sair dele: sem o BREAKAWAY, segue com o console escondido
+    except OSError:  # nunca visto (medido em 30/12/2026): o pedido de saída do job não dá erro, nem quando não sai
         flags = flags_destacado() & ~subprocess.CREATE_BREAKAWAY_FROM_JOB
         return subprocess.Popen(cmd, creationflags=flags, **comum).pid
+
+
+def lancar_executor(pasta: Path, *, iniciar=None, conferir=None) -> int:
+    """Inicia executor.py com o mesmo Python do servidor, na pasta do projeto, com o ambiente de hoje inteiro e o
+    bridge.yaml certo. Devolve o pid; o caminho usado, o pid, a hora de início do processo e a conferência vão no
+    campo lancamento do estado.json.
+
+    No Windows, pelo caminho novo (grupo.iniciar: Win32_Process.Create, sem janela, sem administrador, o ambiente
+    pela entrada padrão), e confere de verdade se o processo saiu do grupo do Claude Desktop (grupo.conferir).
+    Se a conferência não conseguir ler o grupo (grupo.NAO_CONFERIDO), a Sprint segue pelo caminho novo, sem iniciar
+    outra, com o aviso de que não deu para confirmar e o motivo no estado.json.
+    Se o caminho novo falhar, demorar além do limite ou o processo ficar no grupo: nunca dois executores. Marca a
+    pasta (o executor do caminho novo que nascer atrasado sai sem fazer nada), encerra o que nasceu por ele (só
+    os processos com a pasta e a marca na linha de comando), inicia como antes e grava o aviso. Fora do Windows,
+    como antes (sessão nova). `iniciar` e `conferir` trocam o grupo.iniciar e o grupo.conferir nos testes."""
+    cfg = config()
+    env = {**os.environ, configuracao.VARIAVEL: str(cfg.arquivo)}
+    cmd = [sys.executable, str(EXECUTOR), str(pasta)]
+    if sys.platform != "win32":
+        pid = _lancar_como_antes(cmd, cfg, env)
+        _gravar_lancamento(pasta, CAMINHO_ANTIGO, pid, motivo="fora do Windows, como sempre foi")
+        return pid
+    iniciar = iniciar or grupo.iniciar
+    conferir = conferir or grupo.conferir
+    t0 = time.monotonic()
+    try:
+        ini = iniciar(subprocess.list2cmdline([*cmd, MARCA_CIM]), cfg.raiz_projeto, env)
+        resultado, motivo = conferir(ini.pid, ini.inicio)
+        if resultado == grupo.DENTRO:
+            raise grupo.FalhaCim(motivo)
+    except grupo.FalhaCim as e:
+        falha = str(e)
+    except Exception as e:  # noqa: BLE001 (qualquer quebra do caminho novo cai na reserva, nunca na entrega)
+        falha = f"{type(e).__name__}: {e}"
+    else:
+        aviso = AVISO_NAO_CONFERIDO.format(motivo=motivo) if resultado == grupo.NAO_CONFERIDO else None
+        _gravar_lancamento(pasta, CAMINHO_NOVO, ini.pid, inicio=ini.inicio, conferencia=resultado, motivo=motivo,
+                           aviso=aviso, segundos=round(time.monotonic() - t0, 2))  # fmt: skip
+        return ini.pid
+    (pasta / CIM_CANCELADO).write_text(agora(), encoding="utf-8")
+    encerrados = grupo.encerrar_marcados([str(pasta), MARCA_CIM])
+    pid = _lancar_como_antes(cmd, cfg, env)
+    _gravar_lancamento(pasta, CAMINHO_ANTIGO, pid, motivo=falha, encerrados=encerrados,
+                       aviso=AVISO_ATUALIZACAO.format(motivo=falha), segundos=round(time.monotonic() - t0, 2))  # fmt: skip
+    return pid
+
+
+def _gravar_lancamento(pasta: Path, caminho: str, pid: int, *, inicio: float | None = None, **extra) -> None:
+    """O campo lancamento do estado.json: o caminho, o pid, a hora de início do processo (segundos desde 1970) e o
+    resto (conferencia, motivo, aviso, encerrados, segundos)."""
+    if inicio is None:
+        inicio = grupo.inicio_do_processo(pid)
+    dados = {"caminho": caminho, "pid": pid, "pid_inicio": inicio, "hora": agora(),
+             **{k: v for k, v in extra.items() if v not in (None, [])}}  # fmt: skip
+    atualizar_estado(pasta, lancamento=dados)
 
 
 def normalizar_liberar(liberar) -> list[str]:
@@ -381,7 +465,7 @@ def recusar_chave_api(ambiente=None) -> None:
     if CHAVE_API in ambiente:
         raise ErroPonte(
             f"{CHAVE_API} está definida no ambiente: o Claude Code cobraria pela API em vez da "
-            "assinatura (login do dono). A ponte recusa e não apaga nada. Tire a variável "
+            "assinatura (login do Product Owner). A ponte recusa e não apaga nada. Tire a variável "
             "(Configurações do Windows > Variáveis de ambiente) e reinicie o Claude Desktop."
         )
 
@@ -406,9 +490,11 @@ def abrir_janela(id_execucao: str) -> None:
     # sem stdin/stdout/stderr: a janela usa o console novo dela. Herdar o stdout do servidor
     # MCP misturaria as linhas da janela ao canal do protocolo do Claude Desktop.
     comum = {"cwd": str(config().raiz_projeto), "close_fds": True}
+    # fica como é: a janela é só para olhar. O pedido de saída do job não a tira do grupo do Claude Desktop
+    # (medido em 30/12/2026): ela fecha numa atualização dele, e a Sprint segue
     try:
         subprocess.Popen(cmd, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **comum)
-    except OSError:
+    except OSError:  # nunca visto: o pedido de saída não dá erro
         subprocess.Popen(cmd, creationflags=flags, **comum)
 
 
@@ -416,8 +502,8 @@ def abrir_pagina(start: Path | None = None, espera_s: float = ESPERA_PAGINA_S) -
     """Roda o start.ps1 da raiz (sobe o observa se preciso; ele decide se abre o
     navegador) e devolve o texto do campo "pagina": o endereço quando deu certo, ou o motivo. Nunca
     levanta e nunca passa de `espera_s`. Sem herdar o stdout do servidor MCP (canal do protocolo):
-    a saída do start vem por pipe; fora do job do Claude Desktop quando ele deixa (o observa que o
-    start sobe fica no ar com o Desktop fechado)."""
+    a saída do start vem por pipe. O observa que o start sobe nasce fora do grupo de processos do Claude Desktop,
+    pelo caminho novo (FORA_DO_GRUPO no ambiente do start); se ficar no grupo, o aviso vai no fim do texto."""
     start = Path(start) if start else START
     if sys.platform != "win32":
         return "não abriu: o start.ps1 só existe no Windows"
@@ -427,13 +513,15 @@ def abrir_pagina(start: Path | None = None, espera_s: float = ESPERA_PAGINA_S) -
     if not ps:
         return "não abriu: PowerShell não encontrado no PATH"
     cmd = [ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(start), "start"]
+    # o PowerShell do start fica no grupo do Claude Desktop (a saída dele vem por pipe); o observa que ele sobe nasce
+    # fora, pelo caminho novo, porque AUTO_BRIDGE_FORA_DO_GRUPO=1 vai só no ambiente dele (o start.ps1 diz se não deu)
     comum = {"cwd": str(start.parent), "stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE,
-             "stderr": subprocess.STDOUT, "close_fds": True}  # fmt: skip
+             "stderr": subprocess.STDOUT, "close_fds": True, "env": {**os.environ, FORA_DO_GRUPO: "1"}}  # fmt: skip
     flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
     try:
-        try:
+        try:  # o pedido de saída do job não tira do grupo do Claude Desktop (medido em 30/12/2026): fica pelo console escondido
             proc = subprocess.Popen(cmd, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **comum)
-        except OSError:  # o job do Desktop pode não permitir sair dele
+        except OSError:  # nunca visto: o pedido de saída não dá erro
             proc = subprocess.Popen(cmd, creationflags=flags, **comum)
     except OSError as e:
         return f"não abriu ({type(e).__name__}: {e})"
@@ -454,7 +542,29 @@ def abrir_pagina(start: Path | None = None, espera_s: float = ESPERA_PAGINA_S) -
     navegador = next((x for x in linhas if x.startswith("navegador:")), None)
     if not endereco:
         return f"não abriu: o start.ps1 não mostrou o endereço ({linhas[-1] if linhas else 'sem saída'})"
-    return endereco + (f" · {navegador}" if navegador else "")
+    # o aviso que não impede a página (ex.: a rede salva no bridge.yaml que só vale ao reiniciar o observa) vai junto
+    avisos = [x for x in linhas if x.startswith("AVISO")]
+    subiu = next((m for x in linhas if (m := re.match(r"Subiu o observa .*\(pid (\d+)", x))), None)
+    if subiu and not any("jeito antigo" in x for x in avisos):
+        aviso = aviso_do_observa(int(subiu.group(1)))
+        if aviso:
+            avisos.append(aviso)
+    return endereco + (f" · {navegador}" if navegador else "") + "".join(f" · {x}" for x in avisos)
+
+
+FORA_DO_GRUPO = "AUTO_BRIDGE_FORA_DO_GRUPO"  # "1" só no start.ps1 que a entrega roda: o observa sobe pelo caminho novo
+
+
+def aviso_do_observa(pid: int, conferir=None) -> str | None:
+    """O observa que o start.ps1 acabou de subir ficou no grupo do Claude Desktop? Então o aviso (cai numa
+    atualização). Fora, já terminado ou sem grupo a deixar: None. Nunca levanta."""
+    try:
+        resultado, _ = (conferir or grupo.conferir)(pid)
+    except Exception:  # noqa: BLE001 (a conferência nunca derruba a página)
+        return None
+    if resultado == grupo.DENTRO:
+        return "AVISO  o observa ficou no grupo do Claude Desktop: ele cai se o Claude Desktop se atualizar"
+    return None
 
 
 def _pagina(r: dict, paginador) -> dict:
@@ -512,7 +622,7 @@ def entregar(
     "avisos_molde" (só avisa; nunca bloqueia)."""
     base = _execucoes(base)
     if not mensagem or not mensagem.strip():
-        raise ErroPonte("Mensagem vazia: diga ao Claude Code o que fazer (ex.: o pedido do lote).")
+        raise ErroPonte("Mensagem vazia: diga ao Claude Code o que fazer (ex.: o pedido da Sprint).")
     recusar_chave_api()
     liberado = normalizar_liberar(liberar)
     if avisos_configuracao is None:
@@ -557,8 +667,20 @@ def entregar(
         atualizar_estado(pasta, estado=ERRO, fim=agora(), erro=motivo)
         registrar_evento(pasta, "erro", motivo)
         raise ErroPonte(motivo) from e
-    atualizar_estado(pasta, pid=pid)
+    # Dois pares (pid, pid_inicio) no estado.json, os dois coerentes: a entrega grava aqui o do processo que ela
+    # iniciou (no Windows, o lançador do .venv, pai do Python de verdade); o executor, ao subir, grava o do Python
+    # de verdade (_meu_pid). Quem grava por último fica. Quem confere se está vivo lê o par que estiver gravado (o
+    # lançador vive enquanto o filho vive), e o Parar encerra a árvore inteira a partir dele. O campo lancamento
+    # guarda sempre o do lançador.
+    lanc = ler_json(pasta / "estado.json").get("lancamento")
+    lanc = lanc if isinstance(lanc, dict) and lanc.get("pid") == pid else {}
+    inicio = lanc.get("pid_inicio") if "pid_inicio" in lanc else grupo.inicio_do_processo(pid)
+    atualizar_estado(pasta, pid=pid, pid_inicio=inicio)
     r = {"id": pasta.name, "estado": RODANDO, "pid": pid, "liberar": liberado}
+    if lanc.get("caminho"):
+        r["caminho"] = lanc["caminho"]
+    if lanc.get("aviso"):
+        r["aviso_atualizacao"] = lanc["aviso"]
     if avisos is not None:
         r["avisos_molde"] = avisos
     if avisos_configuracao:
@@ -645,7 +767,7 @@ def parar(
         time.sleep(0.5)
     est = ler_json(pasta / "estado.json")
     if est.get("estado") == RODANDO:
-        encerrar_arvore(est.get("pid"))
+        encerrar_arvore(*pid_do_estado(est))
         est = atualizar_estado(
             pasta,
             estado=PARADO,
@@ -683,7 +805,7 @@ def _parar_no_intervalo(pasta: Path, base: Path, raiz: Path | None, espera_s: fl
     hora, _ = gravar_pedido(pasta, ARQUIVO_PARAR)
     registrar_evento(pasta, "parar", "interrupção pedida pela ação parar com a fila decidindo: vale para a fila", origem="operador")
     limite = time.monotonic() + espera_s
-    while time.monotonic() < limite and processo_vivo(ler_json(pasta / "estado.json").get("pid")):
+    while time.monotonic() < limite and vivo_do_estado(ler_json(pasta / "estado.json")):
         time.sleep(0.2)
     nova = f.repassar_se_seguiu(pasta)
     if nova is not None:  # o lote seguinte já começou: o pedido vale para ele
@@ -695,7 +817,7 @@ def _parar_no_intervalo(pasta: Path, base: Path, raiz: Path | None, espera_s: fl
             r = {"id": nova.name, "estado": est.get("estado"), "sessao": est.get("sessao"),
                  "hora_parada": est.get("parado_em") or est.get("fim") or hora, "ultimo_feito": itens["ultimo_feito"],
                  "primeiro_pendente": itens["primeiro_pendente"], "trava_livre": em_curso(base) is None}  # fmt: skip
-        r["fila"] = {"pedido_em": pasta.name, "situacao": "o lote seguinte da fila já tinha começado: o pedido foi para ele"}
+        r["fila"] = {"pedido_em": pasta.name, "situacao": "a Sprint seguinte da fila já tinha começado: o pedido foi para ela"}
         return r
     est = ler_json(pasta / "estado.json")
     dec = est.get("fila") if isinstance(est.get("fila"), dict) else {}
@@ -709,7 +831,7 @@ def _parar_no_intervalo(pasta: Path, base: Path, raiz: Path | None, espera_s: fl
         "primeiro_pendente": itens["primeiro_pendente"],
         "trava_livre": em_curso(base) is None,
         "fila": {"situacao": dec.get("situacao") or "decidindo", "motivo": dec.get("motivo"),
-                 "nota": "o lote já tinha terminado; o pedido vale para a fila, que para antes do próximo passo"},
+                 "nota": "a Sprint já tinha terminado; o pedido vale para a fila, que para antes do próximo passo"},
     }
 
 
@@ -723,7 +845,7 @@ def rodando_agora(pasta: Path) -> bool:
     """A execução está rodando (estado "rodando" e o processo vivo, ou ainda sem pid)? Só lê: não
     regrava o estado.json (o observa também usa)."""
     est = ler_json(pasta / "estado.json")
-    return est.get("estado") == RODANDO and (not est.get("pid") or processo_vivo(est["pid"]))
+    return est.get("estado") == RODANDO and (not est.get("pid") or vivo_do_estado(est))
 
 
 def _pasta_da_execucao(execucao: str, base: Path | None = None) -> Path:
@@ -764,10 +886,10 @@ def _pedir_parada(execucao: str, arquivo: str, texto: str, modo: str, base: Path
         f = _fila()
         nova = f.lote_seguinte(base, pasta.name)
         if nova is not None and rodando_agora(nova):
-            pasta, nota = nova, f"o lote seguinte da fila ({nova.name}) já começou: o pedido foi para ele"
+            pasta, nota = nova, f"a Sprint seguinte da fila ({nova.name}) já começou: o pedido foi para ela"
         elif f.decidindo(base) == pasta:
             no_intervalo = True
-            nota = "o lote já terminou e a fila está decidindo: ela para antes do próximo passo"
+            nota = "a Sprint já terminou e a fila está decidindo: ela para antes do próximo passo"
         else:
             raise ErroPonte(f"A execução {execucao} não está rodando: não há o que parar.")
     hora, criado = gravar_pedido(pasta, arquivo)
@@ -786,7 +908,7 @@ def pedir_parada_no_item(execucao: str, *, base: Path | None = None) -> dict:
     pasta da execução e um evento "parar". Só com a execução rodando (senão ErroPonte, sem gravar
     nada); repetido não muda nada (devolve a hora do primeiro). Não espera o lote parar. A ação parar
     (interromper agora) segue valendo depois deste pedido."""
-    return _pedir_parada(execucao, ARQUIVO_PARAR_NO_ITEM, "parada pedida pelo operador: no fim do item em curso", "item", base)
+    return _pedir_parada(execucao, ARQUIVO_PARAR_NO_ITEM, "parada pedida pelo operador: no fim da tarefa em curso", "item", base)
 
 
 def pedir_parada_agora(execucao: str, *, base: Path | None = None) -> dict:
@@ -796,8 +918,11 @@ def pedir_parada_agora(execucao: str, *, base: Path | None = None) -> dict:
     return _pedir_parada(execucao, ARQUIVO_PARAR, "interrupção pedida pelo operador: agora", "agora", base)
 
 
-def encerrar_arvore(pid: int | None) -> None:
-    if not pid:
+def encerrar_arvore(pid: int | None, inicio: float | None = None) -> None:
+    """Encerra o processo e tudo o que ele abriu. Com `inicio` (pid_inicio do estado.json), só se for o mesmo
+    processo: um pid reaproveitado por outro programa nunca é encerrado. O executor do caminho novo não é filho
+    da ponte: a árvore é a dele (o lançador do .venv, o Python de verdade e o que este abriu)."""
+    if not pid or (inicio is not None and not processo_vivo(pid, inicio)):
         return
     try:
         import psutil
@@ -823,17 +948,14 @@ def ultimo_bilhete_do_chat(raiz: Path | None = None) -> str | None:
     return _ultimo_bilhete(CABECALHO_IDA, raiz)
 
 
-_RX_ETAPA_LOTE = re.compile(r"^\s*(Fase|Onda):\s*(\S+)\s*·\s*Lote:\s*(\S+)\s*$")
-
-
 def etapa_e_lote(bilhete: str | None) -> dict:
-    """{"etapa", "lote"} da linha fixa `Fase: N · Lote: M` ou `Onda: N · Lote: M` logo abaixo do
-    cabeçalho do bilhete (procurada nas primeiras linhas). "etapa" é "Fase N" ou "Onda N". Sem a
-    linha: "?" nos dois, nunca adivinhar."""
+    """{"etapa", "lote"} da linha fixa logo abaixo do cabeçalho do bilhete (procurada nas primeiras linhas),
+    pela regra do linha_fixa.py: `Fase: N · Lote: M`, `Release: N · Sprint: M` e as misturas. "etapa" é
+    "Fase N" ou "Onda N" (Release vira Onda). Sem a linha: "?" nos dois, nunca adivinhar."""
     for linha in (bilhete or "").splitlines()[1:6]:
-        m = _RX_ETAPA_LOTE.match(linha)
-        if m:
-            return {"etapa": f"{m.group(1)} {m.group(2)}", "lote": m.group(3)}
+        lido = linha_fixa.ler_linha(linha)
+        if lido:
+            return {"etapa": lido[0], "lote": lido[1]}
     return {"etapa": "?", "lote": "?"}
 
 
@@ -868,13 +990,12 @@ def hora_do_bilhete(bilhete: str | None) -> str | None:
 
 
 def itens_do_andamento(raiz: Path | None = None) -> str:
-    """A seção "Itens do lote atual" do andamento.md."""
+    """A seção "Itens do lote atual" (ou "Itens da Sprint atual", linha_fixa.py) do andamento.md."""
     arq = _notas(raiz) / "andamento.md"
     if not arq.exists():
         return f"({arq} não encontrado)"
-    texto = arq.read_text(encoding="utf-8")
-    m = re.search(r"^## Itens do lote atual.*?(?=^## |\Z)", texto, flags=re.MULTILINE | re.DOTALL)
-    return m.group(0).strip() if m else '(seção "Itens do lote atual" não encontrada)'
+    secao = linha_fixa.secao_do_andamento(arq.read_text(encoding="utf-8"))
+    return secao[0].strip() if secao else '(seção "Itens do lote atual" não encontrada)'
 
 
 def itens_marcados(raiz: Path | None = None) -> dict:
@@ -1006,24 +1127,24 @@ def placar(execucao: str | None = None) -> dict:
     if execucao is None:
         gravados = sorted(pasta.glob("*.json")) if pasta.is_dir() else []
         if not gravados:
-            return {"aviso": "Nenhum placar gravado ainda.", "comando": COMANDO_PLACAR}
+            return {"aviso": "Nenhuma Métrica gravada ainda.", "comando": COMANDO_PLACAR}
         arq = gravados[-1]
     else:
         arq = pasta / f"{execucao}.json"
         if not arq.is_file():
             return {
-                "aviso": f"A execução {execucao} não tem placar gravado.",
+                "aviso": f"A execução {execucao} não tem Métricas gravadas.",
                 "comando": f"{COMANDO_PLACAR} --execucao {execucao}",
             }
     try:
         dados = json.loads(arq.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
-        raise ErroPonte(f"placar ilegível em {arq}: {e}") from e
+        raise ErroPonte(f"Métricas ilegíveis em {arq}: {e}") from e
     r = {"execucao": arq.stem, "arquivo": config().relativo(arq), "placar": dados}
     ultima = ultima_execucao()
     if execucao is None and ultima is not None and ultima.name > arq.stem:
         r["aviso"] = (
-            f"A execução mais nova ({ultima.name}) ainda não tem placar; este é o de {arq.stem}."
+            f"A execução mais nova ({ultima.name}) ainda não tem Métricas; estas são as de {arq.stem}."
         )
     return r
 
@@ -1113,4 +1234,4 @@ def ha_execucao_em_curso(base: Path | None = None) -> dict | None:
     if pasta is None:
         return None
     est = ler_json(pasta / "estado.json")
-    return {"id": pasta.name, "inicio": est.get("inicio"), "pid": est.get("pid")}
+    return {"id": pasta.name, "inicio": est.get("inicio"), "pid": est.get("pid"), "pid_inicio": est.get("pid_inicio")}

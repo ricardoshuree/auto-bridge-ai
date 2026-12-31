@@ -5,8 +5,8 @@
 > PowerShell (`install.ps1 -Projeto`). Este guia continua valendo, passo a passo, para quem prefere fazer à mão.
 
 Para quem já seguiu o `01-instalar-maquina-nova.md` (máquina com o `doctor.ps1` sem ❌). Neste guia, um projeto ganha
-a sua cópia do auto-bridge, a sua ponte no Claude Desktop e o seu Project no chat, e recebe o primeiro bilhete: um
-lote de 1 item que cria um arquivo de texto.
+a sua cópia do auto-bridge, a sua ponte no Claude Desktop e o seu Project no chat, e recebe o primeiro bilhete: uma
+Sprint de 1 tarefa que cria um arquivo de texto.
 
 ## Como ler este guia
 
@@ -24,12 +24,12 @@ primeiro bilhete devolvido em 58 s). O que mudou depois disso está em "Não ver
 
 ## Como as peças se ligam
 
-- O **dono** (você) decide e aprova.
+- O **Product Owner** (você) decide e aprova.
 - O **Claude do chat** (um Project no Claude Desktop) entende o pedido, escreve o bilhete e revisa a entrega.
-- O **Claude Code** executa o bilhete na pasta do projeto, testa, faz commit por item e devolve o bilhete de volta.
+- O **Claude Code** executa o bilhete na pasta do projeto, testa, faz commit por tarefa e devolve o bilhete de volta.
 - A **ponte** é um servidor MCP registrado no Claude Desktop, um por projeto, que deixa o chat entregar o bilhete ao
   Claude Code e acompanhar a execução. As tools dela têm o prefixo do projeto (ex.: `ponte_mp_entregar`).
-- A cópia do método fica dentro do projeto, na subpasta `auto-bridge\`; bilhetes, andamento e placares ficam em
+- A cópia do método fica dentro do projeto, na subpasta `auto-bridge\`; bilhetes, andamento e Métricas ficam em
   `auto-bridge\bridge-notes\`.
 
 ## Passo 1 · Os valores do projeto
@@ -57,7 +57,7 @@ $regra    = @('Dados de cliente nunca entram no git.')
 - `$servidor`: o nome da ponte no Claude Desktop; único por projeto (letras, números, `-`, `_` e `.`).
 - `$prefixo`: o começo do nome das tools; único por projeto (começa com letra; letras, números e `_`).
 - `$testes`: o comando que roda os testes do projeto, na raiz dele (ex.: `poetry run pytest`). O Claude Code o roda
-  em cada lote, então ele precisa funcionar ali; nenhum passo deste guia o executa. Sem testes ainda, deixe
+  em cada Sprint, então ele precisa funcionar ali; nenhum passo deste guia o executa. Sem testes ainda, deixe
   `'sem testes ainda'`.
 - `$regra`: o que **nunca se corta** neste projeto, uma regra por item: `@('Regra um.', 'Regra dois.')`.
 - Valores com acento, espaço e dois-pontos funcionam. **Não use aspas duplas dentro dos valores** (o PowerShell 5.1
@@ -95,9 +95,9 @@ cd $modelo
 - **O que esperar:** linhas `OK` com a cópia em `<projeto>\auto-bridge`, o `bridge.yaml`, as notas (`ponte.md`,
   `andamento.md`, `soul.md`, `CLAUDE.md`), o `CLAUDE.md` e o `.gitignore` da raiz do projeto e o quadro do
   Backlog.md, com as cinco colunas do método (**A fazer, Especificar, Em execução, Em teste, Entregue**; "A fazer" é a
-  dos cards novos); nenhuma linha `AVISO` sobre `<sinais>` (o comando de testes e as regras já entraram no `bridge.yaml`, no
+  dos Itens do Backlog novos); nenhuma linha `AVISO` sobre `<sinais>` (o comando de testes e as regras já entraram no `bridge.yaml`, no
   `soul.md` e no `CLAUDE.md`); no fim, `Próximos passos, nesta ordem:`, um resumo dos passos 4 a 10 deste guia (lá
-  as pontes se conferem no chat, e o Project e o Add folder vêm num item só). **Siga este guia**, que traz os blocos
+  as pontes se conferem no chat, e o Project e o Add folder vêm numa tarefa só). **Siga este guia**, que traz os blocos
   completos; a lista do iniciar serve para quem não o tem à mão. O iniciar
   **não** registra nada no Claude Desktop, não roda o `uv sync` e não faz commit.
 - **Projeto que já existe:** o `CLAUDE.md` e o `.gitignore` da raiz que já existem ficam como estão, byte a byte; só
@@ -112,7 +112,7 @@ cd $modelo
   coluna de nome igual para: …`): troque o `null` pelo nome da coluna que faz o papel dela (ex.: `execucao: "Doing"`).
   O `doctor.ps1` mostra o quadro com ✅, ⚠️ se alguma etapa ficou sem coluna e ❌ se `kanban.pasta` aponta para uma
   pasta que não existe. `kanban.pasta` fora da raiz do projeto é erro do `bridge.yaml`.
-- **Projeto com outro tipo de lista** (planilha, outro quadro): ela vira cards só com o seu sim, depois, no chat. Para
+- **Projeto com outro tipo de lista** (planilha, outro quadro): ela vira Itens do Backlog só com o seu sim, depois, no chat. Para
   não criar o quadro do auto-bridge agora, use o bloco abaixo no lugar do de cima. Com `--sem-quadro`, o iniciar não
   cria o quadro em `auto-bridge\bridge-notes\backlog\`, não pergunta o nome dele e não avisa que faltou; o
   `kanban.nome` do `bridge.yaml` sai preenchido com `<nome> · auto-bridge`. `--sem-quadro` junto com `--kanban` é
@@ -210,7 +210,7 @@ git -C $projeto status --short
 
 ## Passo 8 · Conferir as pontes de todos os projetos e reiniciar o Claude Desktop
 
-O Claude Desktop só enxerga a ponte nova depois de reiniciado, e o reinício derruba **todas** as pontes: um lote
+O Claude Desktop só enxerga a ponte nova depois de reiniciado, e o reinício derruba **todas** as pontes: uma Sprint
 rodando em qualquer projeto seria interrompido. Por isso, antes, confira as pontes de **todos** os projetos, não só a
 deste.
 
@@ -228,7 +228,7 @@ if ($rodando.Count -eq 0) { "Nenhuma ponte rodando nos projetos de $pai" } else 
 - **O que esperar:** `Nenhuma ponte rodando nos projetos de …`. A lista final do iniciar (passo 3) cita as pontes
   registradas no Claude Desktop: para uma ponte de projeto fora dessa pasta-mãe, ou que não seja do auto-bridge,
   confira no chat daquele projeto (só pessoa) com a tool de andamento dele (`<prefixo>andamento`).
-- **Se der errado:** `RODANDO: …` → um lote está em curso naquele projeto: espere terminar (o andamento dele mostra
+- **Se der errado:** `RODANDO: …` → uma Sprint está em curso naquele projeto: espere terminar (o andamento dele mostra
   quando) e rode este bloco de novo. Se o processo já morreu, o andamento daquele projeto mostra **PAROU**.
 
 **8b · Reinício.** **Quem faz:** **só pessoa**. **Onde:** bandeja do Windows. Fechar a janela não basta: na bandeja
@@ -289,7 +289,7 @@ $tools = ($acoes | ForEach-Object { "$prefixo$_" }) -join ', '
 - **Quem faz:** o pedido e a aprovação são **só pessoa** (no chat); o resto é do chat e do Claude Code.
   **Onde:** chat do Project.
 
-O caminho de todo lote, do pedido ao placar:
+O caminho de toda Sprint, do pedido às Métricas:
 
 1. **Pedido.** O bloco abaixo lê o bilhete de exemplo deste guia (na cópia do projeto), troca o nome, a pasta e o
    branch principal pelos do projeto e põe na área de transferência a mensagem que pede ao chat para gravá-lo:
@@ -313,31 +313,31 @@ Sim. Entregue o bilhete pela ponte e me diga o id da execução.
 ```
 
 3. **Entrega.** O chat entrega pela tool `<prefixo>entregar` (abre uma janela do PowerShell que mostra a execução ao
-   vivo). O Claude Code roda sozinho na pasta do projeto: lê o bilhete, confirma a linha `FIM DO BILHETE`, faz o item
+   vivo). O Claude Code roda sozinho na pasta do projeto: lê o bilhete, confirma a linha `FIM DO BILHETE`, faz a tarefa
    e o commit.
-4. **Acompanhamento.** Peça ao chat o andamento (`<prefixo>andamento`): os itens do lote aparecem em
+4. **Acompanhamento.** Peça ao chat o andamento (`<prefixo>andamento`): as tarefas da Sprint aparecem em
    `auto-bridge\bridge-notes\andamento.md`.
 5. **Bilhete de volta.** No fim, o Claude Code grava o bilhete de volta no fim do `ponte.md`
    (`🟪 BILHETE · Claude Code → Claude do chat`) e faz o commit do `ponte.md`; o chat o lê com `<prefixo>bilhete` e
    revisa a entrega para você.
-6. **Placar.** Ao terminar a execução, o placar do lote é gravado em `auto-bridge\bridge-notes\placares\<id>.json`
+6. **Métricas.** Ao terminar a execução, as Métricas da Sprint são gravadas em `auto-bridge\bridge-notes\placares\<id>.json`
    (custo equivalente, tokens, turnos, tempo, commits, linhas, testes); o chat mostra com `<prefixo>placar`. Esse
-   arquivo fica fora do commit do lote: entra no item 1 do lote seguinte.
+   arquivo fica fora do commit da Sprint: entra na tarefa 1 da Sprint seguinte.
 
-O bilhete de exemplo (1 item; sem push, porque este projeto não tem repositório remoto). A linha `Card: TASK-1` diz o
-card do quadro de onde o bilhete nasce: todo bilhete cita o seu (sem ela, a checagem do molde só avisa, sem impedir a
-entrega). Num projeto novo, peça antes ao chat: "crie o card TASK-1 no quadro: primeiro bilhete pela ponte". A linha
-`Branch` diz o branch do card e de onde ele sai: o bloco do pedido troca `main` pelo branch principal do projeto (o
+O bilhete de exemplo (1 tarefa; sem push, porque este projeto não tem repositório remoto). A linha `Card: TASK-1` diz o
+Item do Backlog do quadro de onde o bilhete nasce: todo bilhete cita o seu (sem ela, a checagem do molde só avisa, sem impedir a
+entrega). Num projeto novo, peça antes ao chat: "crie o Item do Backlog TASK-1 no quadro: primeiro bilhete pela ponte". A linha
+`Branch` diz o branch do Item do Backlog e de onde ele sai: o bloco do pedido troca `main` pelo branch principal do projeto (o
 que `git branch --show-current` diz na pasta do projeto), e não há nada a trocar à mão.
 
 ```markdown
 🟪 BILHETE · Claude do chat → Claude Code
-Fase: 1 · Lote: 1
+Fase: 1 · Sprint: 1
 Card: TASK-1
 Branch: task-1-primeiro-bilhete (sai de main)
 
 Assunto: primeiro bilhete do projeto, um arquivo de texto para conferir a ponte.
-Origem: chat, Project "Meu projeto", com o sim do dono.
+Origem: chat, Project "Meu projeto", com o sim do Product Owner.
 Modo: pela ponte.
 Pasta: C:\project-claude\meu-projeto
 DET: ficha curta do primeiro bilhete (guia docs\02-primeiro-projeto.md).
@@ -345,47 +345,47 @@ DET: ficha curta do primeiro bilhete (guia docs\02-primeiro-projeto.md).
 LEITURA (inteiros, antes de começar)
 - auto-bridge\bridge-notes\CLAUDE.md
 
-ITENS (um commit por item, sem push: o projeto não tem remoto; mensagem "Fase 1 · Lote 1 · item k/1: <resumo>")
+ITENS (um commit por tarefa, sem push: o projeto não tem remoto; mensagem "Fase 1 · Sprint 1 · item k/1: <resumo>")
 
 1. Arquivo de texto de conferência
    - Arquivos: criar ola-auto-bridge.txt na raiz do projeto, em CRLF, com a linha "Primeiro bilhete entregue pela ponte."
    - Escada: uma linha.
    - Teste por risco: dispensado: trivial.
    - Comando: git log --oneline -1
-   - Saída esperada: o commit "Fase 1 · Lote 1 · item 1/1: arquivo de texto de conferência", sem push.
+   - Saída esperada: o commit "Fase 1 · Sprint 1 · item 1/1: arquivo de texto de conferência", sem push.
    - Ponto de parada: o projeto não é um repositório git → parar e devolver.
 
 ONDE PODE QUEBRAR
 - Fim de linha: o arquivo sai em CRLF; conferir antes do commit.
 
 TETO DE CUSTO
-- Sem teto no bridge.yaml (projeto novo, sem lote medido); lote de 1 item.
+- Sem teto no bridge.yaml (projeto novo, sem Sprint medida); Sprint de 1 tarefa.
 
 CHECAGEM CRUZADA
 | Requisito do DET | Item |
 |---|---|
 | arquivo de texto de conferência (ficha curta) | 1 |
 
-REGRAS DO LOTE
-- Só o que está nos itens; o resto vira sugestão no bilhete de volta.
+REGRAS DA SPRINT
+- Só o que está nas tarefas; o resto vira sugestão no bilhete de volta.
 - Nunca se corta: lista genérica + regras_do_dominio do bridge.yaml.
 - Não fazer push (o projeto não tem repositório remoto).
-- O ponte.md (este bilhete e o de volta) vai no commit do bilhete de volta, depois do item.
+- O ponte.md (este bilhete e o de volta) vai no commit do bilhete de volta, depois da tarefa.
 
 REGRA DE PARADA
-- Este lote tem só este 1 item.
+- Esta Sprint tem só esta 1 tarefa.
 
 BILHETE DE VOLTA (fim da resposta e fim do ponte.md, cabeçalho "🟪 BILHETE · Claude Code → Claude do chat")
-- Status do item, arquivo e commit; conferências medidas; "não verificado".
+- Status da tarefa, arquivo e commit; conferências medidas; "não verificado".
 
 FIM DO BILHETE
 ```
 
-- **O que esperar no fim:** o arquivo `ola-auto-bridge.txt` na raiz do projeto; o commit do item e o do bilhete de
-  volta no `git log`; o bilhete de volta no fim do `ponte.md`; o item marcado `[x]` no `andamento.md`; e um placar novo
-  em `auto-bridge\bridge-notes\placares\`. Daí em diante, todo lote segue o mesmo caminho (guia 03).
+- **O que esperar no fim:** o arquivo `ola-auto-bridge.txt` na raiz do projeto; o commit da tarefa e o do bilhete de
+  volta no `git log`; o bilhete de volta no fim do `ponte.md`; a tarefa marcada `[x]` no `andamento.md`; e as Métricas novas
+  em `auto-bridge\bridge-notes\placares\`. Daí em diante, toda Sprint segue o mesmo caminho (guia 03).
 - **Se der errado:** o chat diz que a ponte está ocupada → outra execução deste projeto está rodando (passo 8a); a
-  execução para no meio → peça o andamento: **PAROU** mostra o último item feito (guia 05).
+  execução para no meio → peça o andamento: **PAROU** mostra a última tarefa feita (guia 05).
 - **O próximo é** o guia `03-dia-a-dia.md`.
 
 ## Não verificado
@@ -393,7 +393,7 @@ FIM DO BILHETE
 - O caminho todo rodou com a versão anterior deste guia, em que o comando de testes e as regras eram
   editados à mão no `bridge.yaml`. Depois disso entraram: o bloco de valores do passo 1, o `--testes` e o `--regra` do
   iniciar, a lista final do iniciar e os blocos de área de transferência dos passos 9, 10 e 11. Depois, um
-  Claude Code sem o contexto do lote, lendo só esta pasta, rodou os passos 1 a 4, 6 e 7 numa pasta temporária (sem o
+  Claude Code sem o contexto da Sprint, lendo só esta pasta, rodou os passos 1 a 4, 6 e 7 numa pasta temporária (sem o
   passo 5, o registro da ponte): doctor da cópia sem ❌ e commit da cópia feito. Os blocos dos passos 8a, 10 e 11
   foram rodados à parte, sem o `Set-Clipboard` e sem colar no chat. Os passos 5, 8b, 9, 10 e 11 com a versão atual
   do guia não rodaram de ponta a ponta.

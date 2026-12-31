@@ -117,7 +117,7 @@ PASTA_COPIA = "auto-bridge"
 
 SERVIDOR_DO_MODELO = "ponte-autobridge"
 PREFIXO_DO_MODELO = "ponte_ab_"
-VERSAO_PADRAO = "0.6.1"
+VERSAO_PADRAO = "0.7.0"
 
 # Caminhos (relativos à raiz do modelo, barra normal) que a cópia deixa de fora; __pycache__ em
 # qualquer nível.
@@ -954,13 +954,13 @@ def comandos_para_o_dono(alvo: Path, pendentes: list[str] | tuple = (), pontes: 
     passos += [
         ["Antes de reiniciar, confira se as pontes de todos os projetos estão livres: no chat de cada projeto, "
          "peça o andamento da ponte (<prefixo>andamento) e confira que nenhuma execução está \"rodando\" "
-         f"({registradas}).", "    Com um lote rodando, espere ele terminar."],
+         f"({registradas}).", "    Com uma Sprint rodando, espere ela terminar."],
         ["Reinicie o Claude Desktop pela bandeja (Sair, e abra de novo). Só pessoa."],
         [f"Crie o Project no Claude Desktop e cole o conteúdo de {notas / 'soul.md'} nas Instruções; depois do "
          f"reinício, num chat novo do Project, ligue a pasta {destino} pelo Add folder e confira as tools "
          f"{prefixo}entregar, {prefixo}andamento… Só pessoa."],
     ]  # fmt: skip
-    linhas = ["O que ainda é do dono, nesta ordem (o install.ps1 faz o resto):" if pelo_install
+    linhas = ["O que ainda é do Product Owner, nesta ordem (o install.ps1 faz o resto):" if pelo_install
               else "Próximos passos, nesta ordem:"]  # fmt: skip
     for k, passo in enumerate(passos, 1):
         linhas.append(f"  {k}. {passo[0]}")
@@ -1056,26 +1056,26 @@ def main(argv: list[str], perguntar=input, config_desktop: Path | None = None) -
     print(f"OK    {r['bridge_yaml']} (projeto.pasta: ..{'' if porta is None else f'; porta_observa: {porta}'})")
     if r["autonomia"]:
         print("OK    autonomia do chat ligada (autonomia: true no bridge.yaml): a revisão do chat vale como o Entregue "
-              "e o chat entrega o próximo lote da fila aprovada; para desligar, troque por autonomia: false")  # fmt: skip
+              "e o chat entrega a próxima Sprint da fila aprovada; para desligar, troque por autonomia: false")  # fmt: skip
     else:
         print("OK    autonomia do chat desligada (autonomia: false no bridge.yaml): o chat só confere e conta; para "
               "ligar, troque por autonomia: true")  # fmt: skip
     if r["tester"]:
-        print("OK    tester ligado (tester: true no bridge.yaml): um programa roda os testes numa cópia a cada commit e o "
-              "lote só fecha com o último commit passando; para desligar, troque por tester: false")  # fmt: skip
+        print("OK    tester ligado (tester: true no bridge.yaml): um programa roda os testes numa cópia a cada commit e a "
+              "Sprint só fecha com o último commit passando; para desligar, troque por tester: false")  # fmt: skip
     else:
         print("OK    tester desligado (tester: false no bridge.yaml): o desenvolvedor roda os testes, como antes; para "
               "ligar, troque por tester: true")  # fmt: skip
     if r["revisor"]:
-        print("OK    revisor ligado (revisor: true no bridge.yaml): no fim do lote, outro Claude só de leitura revisa a "
+        print("OK    revisor ligado (revisor: true no bridge.yaml): no fim da Sprint, outro Claude só de leitura revisa a "
               "entrega e grava um parecer, que é apoio; para desligar, troque por revisor: false")  # fmt: skip
     else:
         print("OK    revisor desligado (revisor: false no bridge.yaml): sem revisor; para ligar, troque por revisor: true")
     if r["fila"]:
-        print("OK    fila de bilhetes ligada (fila: true no bridge.yaml): até 3 lotes aprovados rodam um depois do outro "
+        print("OK    fila de bilhetes ligada (fila: true no bridge.yaml): até 3 Sprints aprovadas rodam uma depois da outra "
               "e param ao primeiro sinal ruim; para desligar, troque por fila: false")  # fmt: skip
     else:
-        print("OK    fila de bilhetes desligada (fila: false no bridge.yaml): cada lote espera o chat entregar; para "
+        print("OK    fila de bilhetes desligada (fila: false no bridge.yaml): cada Sprint espera o chat entregar; para "
               "ligar, troque por fila: true")  # fmt: skip
     for arq in r["notas"].values():
         print(f"OK    {arq}")

@@ -60,7 +60,7 @@ def test_pares_da_amostra_passam(raiz, etapa, lote, tem_volta):
 
 def test_amostra_inteira_le_o_ultimo_bilhete_do_chat(raiz):
     r = cruzada.conferir_texto(AMOSTRA.read_text(encoding="utf-8"), raiz)
-    assert "Fase 22 · Lote 2" in r["bilhete"] and r["volta"] is None and r["achados"] == []
+    assert "Fase 22 · Sprint 2" in r["bilhete"] and r["volta"] is None and r["achados"] == []
 
 
 def test_tabela_e_requisitos_lidos_do_bilhete_da_amostra():
@@ -164,7 +164,7 @@ def test_modelo_do_bilhete_de_volta_usa_o_cabecalho_real_da_ponte():
     modelo = (RAIZ / "knowledge-bridge" / "modelos" / "bilhete-de-volta.md").read_text(encoding="utf-8")
     bloco = modelo.split("```markdown", 1)[1].split("```", 1)[0].replace("\r\n", "\n").strip("\n").split("\n")
     assert bloco[0] == molde.CABECALHO_VOLTA + " · <dd/mm/aaaa hh:mm>"
-    assert bloco[1] == "<Fase: F | Onda: N> · Lote: <L> · <completo | parcial: motivo>"
+    assert bloco[1] == "<Fase: F | Release: N> · Sprint: <S> · <completo | parcial: motivo>"
     assert bloco[-1] == molde.FIM
     b = molde.Bilhete(tuple(bloco), 1)
     assert b.volta
@@ -189,7 +189,7 @@ def test_bilhete_de_exemplo_do_docs02_sem_achado_no_molde_nem_na_cruzada():
     r = cruzada.conferir_texto(blocos[0], RAIZ)
     assert r["achados"] == [], [str(a) for a in r["achados"]]
     assert "Primeiro commit do repositório" not in blocos[0]
-    assert "ponte.md" in blocos[0].split("REGRAS DO LOTE")[1].split("REGRA DE PARADA")[0]
+    assert "ponte.md" in blocos[0].split("REGRAS DA SPRINT")[1].split("REGRA DE PARADA")[0]
 
 
 def _rodar_o_pedido_do_docs02(tmp_path: Path, ramo: str) -> str:
@@ -305,8 +305,8 @@ def test_card_que_nao_existe_no_quadro_e_aviso_com_a_linha(raiz, tmp_path):
     r = cruzada.conferir_texto(texto, raiz, quadro)
     avisos = [a for a in r["achados"] if a.tipo == molde.AVISO]
     assert {a.texto.split(":")[0] for a in avisos} == {"linha Card", "item 1"}
-    assert any("card TASK-8 não existe" in a.texto for a in avisos)
-    assert any("card TASK-11 não existe" in a.texto for a in avisos)
+    assert any("Item do Backlog TASK-8 não existe" in a.texto for a in avisos)
+    assert any("Item do Backlog TASK-11 não existe" in a.texto for a in avisos)
     assert not any("TASK-7 " in a.texto or "TASK-9 " in a.texto for a in avisos)
     assert all(a.linha for a in avisos) and len(r["achados"]) == 2
 
@@ -348,3 +348,41 @@ def test_card_no_corpo_do_item_nao_conta_so_no_titulo():
     i = next(k for k, t in enumerate(linhas) if t.startswith("1. "))
     linhas.insert(i + 1, '   - Item pode dizer "card: TASK-9" e "Card: TASK-7, TASK-9".')
     assert molde.cards_dos_itens(molde.bilhete_do_texto("\n".join(linhas))) == []
+
+
+# ── As duas palavras: Sprint no lugar de Lote, Release no de Onda ─────────────────────
+
+
+@pytest.mark.parametrize(("ida", "volta"), [
+    ("Fase: 21 · Sprint: 3", "Fase: 21 · Lote: 3 · completo"),
+    ("Fase: 21 · Sprint: 3", "Fase: 21 · Sprint: 3 · completo"),
+    ("Fase: 21 · Lote: 3", "Fase: 21 · Sprint: 3 · completo"),
+    ("Release: 21 · Sprint: 3", "Onda: 21 · Lote: 3 · completo"),
+])  # fmt: skip
+def test_bilhete_com_sprint_passa_no_molde_e_na_cruzada_e_acha_a_volta(raiz, ida, volta):
+    """O par da amostra com a palavra trocada na linha fixa, de um lado ou dos dois: o mesmo lote, nenhum achado,
+    e a cruzada junta o bilhete do chat com o de volta pelo número. Antes, o molde dava "falta" na linha."""
+    texto = _par("Fase 21", "3").replace("Fase: 21 · Lote: 3 · completo", volta).replace("Fase: 21 · Lote: 3\n", ida + "\n", 1)
+    assert ida in texto and volta in texto
+    b, achados = molde.conferir_texto(texto)
+    assert b.etapa_lote()[:2] == ("Onda 21" if ida.startswith("Release") else "Fase 21", "3")
+    assert [a for a in achados if a.tipo != molde.AVISO] == [], [str(a) for a in achados]
+    r = cruzada.conferir_texto(texto, raiz)
+    assert r["achados"] == [], [str(a) for a in r["achados"]]
+    assert r["volta"] is not None
+
+
+def test_ponte_md_com_os_dois_formatos_mantem_a_ordem_e_a_contagem():
+    """A amostra com o lote do meio em Sprint: os mesmos bilhetes, na mesma ordem, com os mesmos lotes."""
+    antes = [(b.ida, b.etapa_lote()[:2] if b.etapa_lote() else None, b.inicio) for b in _todos()]
+    misto = AMOSTRA.read_text(encoding="utf-8").replace("Fase: 22 · Lote: 1", "Fase: 22 · Sprint: 1")
+    assert "Fase: 22 · Sprint: 1" in misto and "Fase: 22 · Lote: 2" in misto
+    depois = [(b.ida, b.etapa_lote()[:2] if b.etapa_lote() else None, b.inicio) for b in molde.bilhetes(misto)]
+    assert depois == antes
+    assert sum(1 for x in depois if x[0]) == 3
+
+
+def test_o_bilhete_antigo_segue_igual(raiz):
+    """Sem nenhuma troca: os pares da amostra, com Lote, seguem lidos e conferidos como antes."""
+    assert [b.etapa_lote()[:2] for b in _todos() if b.ida] == [("Fase 21", "3"), ("Fase 22", "1"), ("Fase 22", "2")]
+    assert cruzada.conferir_texto(_par("Fase 22", "1"), raiz)["achados"] == []

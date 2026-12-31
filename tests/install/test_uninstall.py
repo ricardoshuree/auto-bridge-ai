@@ -301,7 +301,7 @@ def _recusa_lote(p, git_cfg):
     est = p / "auto-bridge" / "bridge-notes" / "execucoes" / "20261225-000000-abcdef" / "estado.json"
     est.parent.mkdir(parents=True)
     est.write_text(json.dumps({"estado": "rodando", "pid": os.getpid()}), encoding="utf-8")
-    return p, "há um lote rodando na ponte ponte-loja"
+    return p, "há uma Sprint rodando na ponte ponte-loja"
 
 
 def _recusa_merge(p, git_cfg):

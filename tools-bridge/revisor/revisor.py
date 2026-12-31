@@ -41,7 +41,7 @@ import ponte  # noqa: E402
 
 CAMPO = "revisor"
 PASTA = "revisor"
-PEDIDO = "Revise este lote e devolva o parecer no formato pedido."  # a mensagem que abre a sessão do revisor
+PEDIDO = "Revise esta Sprint e devolva o parecer no formato pedido."  # a mensagem que abre a sessão do revisor
 MATERIAL = "material"
 ARQUIVO_PARECER = "parecer.json"
 ARQUIVO_INSTRUCOES = "instrucoes.md"
@@ -84,17 +84,17 @@ ESQUEMA = {
 }  # fmt: skip
 
 INSTRUCOES = """\
-Você é o revisor deste lote. Outro Claude programou; você não viu a conversa dele e não deve supor o que ele
+Você é o revisor desta Sprint. Outro Claude programou; você não viu a conversa dele e não deve supor o que ele
 quis fazer: julgue pelo que está escrito. Você só lê; não há como gravar nem rodar comandos.
 
 Leia, nesta ordem, os três arquivos de {material}:
-1. bilhete.md: o que foi pedido, item por item, e o que o desenvolvedor disse que fez;
+1. bilhete.md: o que foi pedido, tarefa por tarefa, e o que o desenvolvedor disse que fez;
 2. mudanca.diff: o que mudou de fato;
 3. testes.md: o que o programa de testes viu.
 Depois abra no projeto os arquivos que precisar para entender a mudança.
 
 Responda a duas perguntas, separadas:
-- Cumpriu? Para cada item do bilhete: sim, nao ou nao_verificado, com o motivo e onde se vê.
+- Cumpriu? Para cada tarefa do bilhete: sim, nao ou nao_verificado, com o motivo e onde se vê.
 - Está bem feito? Defeito que faz algo errar, perder dado, expor segredo, esconder erro ou contrariar o
   bilhete é correção obrigatória. O resto é sugestão. Gosto pessoal não entra.
 
@@ -166,7 +166,7 @@ def mudanca(raiz: Path, de: str, ate: str, notas: str) -> tuple[str, str | None]
 def texto_dos_testes(tester: dict | None, estado: dict) -> str:
     linhas = ["# O que o tester viu", ""]
     if not tester:
-        return "\n".join([*linhas, "O tester não rodou neste lote: nada foi testado por ele. Isto não quer dizer que passou."])
+        return "\n".join([*linhas, "O tester não rodou nesta Sprint: nada foi testado por ele. Isto não quer dizer que passou."])
     linhas.append(f"Fechamento: {estado.get('tester_fechamento') or 'não dito'}")
     commits = tester.get("commits") or []
     for c in commits:
@@ -203,7 +203,7 @@ def montar_material(pasta: Path, raiz: Path, notas: str, bilhete: str | None, vo
     if not bilhete:
         return destino, [], "não há bilhete do chat para comparar"
     if not de:
-        return destino, [], "o commit do começo do lote não é conhecido"
+        return destino, [], "o commit do começo da Sprint não é conhecido"
     diff, corte = mudanca(raiz, de, ate, notas)
     if not diff:
         return destino, [], "nenhuma mudança fora das notas do método: nada a revisar"
@@ -506,9 +506,9 @@ def resumo(d: dict) -> str:
         nao = sum(1 for x in p.get("itens") or [] if x["cumpriu"] == "nao")
         partes = [f"{c} {'correção obrigatória' if c == 1 else 'correções obrigatórias'}" if c else "nenhuma correção obrigatória"]
         if nao:
-            partes.append(f"{nao} {'item não cumprido' if nao == 1 else 'itens não cumpridos'}")
+            partes.append(f"{nao} {'tarefa não cumprida' if nao == 1 else 'tarefas não cumpridas'}")
         partes.append(f"{g} {'sugestão' if g == 1 else 'sugestões'}")
         return "o revisor apontou: " + ", ".join(partes)
     if s == REVISANDO:
-        return "o revisor está lendo o lote"
+        return "o revisor está lendo a Sprint"
     return f"o revisor não revisou ({d.get('motivo') or 'sem motivo dito'}); isto não quer dizer que está certo"

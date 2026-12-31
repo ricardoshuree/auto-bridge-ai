@@ -24,6 +24,24 @@ A gravação (gravar):
     backup que falha → não grava;
   - arquivo inteiro de uma vez (temporário na mesma pasta e troca); uma gravação por vez (trava).
 
+Os ajudantes (bloco "Quem trabalha em cada Sprint"): autonomia, tester, revisor e fila, no primeiro nível,
+true ou false (a regra do campo autonomia, configuracao.motivo_autonomia_invalida, a mesma que a ponte usa
+para os quatro; ausente vale false). O corpo do POST é exatamente {sha256, tester, revisor, fila,
+autonomia}, os quatro booleanos. Pelo mesmo caminho: sha256, troca só do valor (o comentário da linha e as
+linhas de comentário de baixo ficam), conferência, backup e trava. Só muda a linha cujo valor mudou; campo
+ausente pedido false fica ausente (já vale false); ausente pedido true entra logo depois do ajudante anterior
+na ordem do modelo (autonomia, tester, revisor, fila), ou antes do seguinte, ou no fim da seção projeto.
+Valor escrito à mão que não é true nem false → a leitura devolve o erro do bloco (os outros blocos seguem)
+e a gravação recusa com 422, o campo e o motivo. O tester não liga sem comando de testes: a regra do
+tester.py (config_do_projeto, com o campo ligado), a mesma da ponte e do doctor; pedir true nesse caso →
+422 com o motivo (um true que já está no arquivo fica como está). Fila ligada sem tester ou sem revisor
+é aceita (a página avisa). A autonomia vale na consulta seguinte (configuracao.autonomia lê do disco a
+cada chamada); tester e revisor são lidos uma vez no começo da Sprint; a fila decide no fim da Sprint.
+
+O acesso pela rede (execucao.rede_observa, true ou false; ausente, false): o corpo é exatamente {sha256,
+rede}. A linha troca como a do aviso (dentro da seção execucao); ausente pedido true entra logo depois do
+porta_observa, ou no fim da seção execucao. Vale ao reiniciar o observa (o start.ps1 lê o campo).
+
 Toda recusa é ErroAjuste(status, motivo) e deixa o arquivo byte a byte igual.
 
 Limite inválido no arquivo: aviso ou parada escritos à mão com texto, booleano, zero,
@@ -51,6 +69,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ponte"))
 import configuracao  # noqa: E402  (a regra dos limites de custo, a mesma da ponte)
 
 CAMPOS = {"aviso": "teto_lote_usd", "parada": configuracao.CAMPO_PARADA}  # nome na página → campo em custo
+AJUDANTES = ("autonomia", "tester", "revisor", "fila")  # no primeiro nível, na ordem do modelo
+SECAO_REDE, CAMPO_REDE = "execucao", "rede_observa"  # execucao.rede_observa: o acesso pela rede
+TXT_SEM_COMANDO = "Não dá para ligar ainda: falta o comando de testes no bridge.yaml. Peça ao chat para preencher."
 VALOR_MAXIMO = Decimal("9999.99")
 CORPO_MAXIMO = 4096  # bytes do corpo do POST
 PASTA_BACKUP = Path("x_backup") / "observa"
@@ -153,15 +174,113 @@ def consulta(dados: dict) -> list[dict]:
     return saida
 
 
+def _tester():
+    """O módulo do tester (importado no uso): a regra de quando ele liga, a mesma da ponte e do doctor."""
+    pasta = str(Path(__file__).resolve().parents[1] / "tester")
+    if pasta not in sys.path:
+        sys.path.insert(0, pasta)
+    import tester
+
+    return tester
+
+
+def _booleano(dados: dict, caminho: tuple[str, ...]) -> tuple[bool, bool, str | None]:
+    """(valor em vigor, ausente, motivo do valor inválido) de um campo true ou false; ausente vale false."""
+    atual = dados
+    for parte in caminho[:-1]:
+        atual = atual.get(parte) if isinstance(atual, dict) else None
+    if not isinstance(atual, dict) or caminho[-1] not in atual:
+        return False, True, None
+    valor = atual[caminho[-1]]
+    motivo = configuracao.motivo_autonomia_invalida(valor)
+    if motivo is not None:
+        return False, False, f"{'.'.join(caminho)} inválido no bridge.yaml: {valor!r} ({motivo})"
+    return valor, False, None
+
+
+def _nao_liga_o_tester(dados: dict) -> str | None:
+    """O motivo de o tester não ligar neste projeto (sem comando de testes, partes ou preparo inválidos), pela
+    regra do tester.py com o campo ligado; None se ele liga."""
+    try:
+        t = _tester().config_do_projeto({**dados, "tester": True})
+    except Exception as e:  # noqa: BLE001 (a tela diz o motivo em vez de cair)
+        return f"Não dá para ligar ainda: a regra do tester não leu o bridge.yaml ({type(e).__name__}: {e})."
+    if t.sem_testes:
+        return TXT_SEM_COMANDO
+    if t.invalido or not t.ligado:
+        return f"Não dá para ligar ainda: {t.invalido or 'o tester não liga com este bridge.yaml'}"
+    return None
+
+
+def _comando_testes(dados: dict) -> str | None:
+    """O que a tela mostra como comando do tester: o comando, ou quantas partes (execucao.partes_testes)."""
+    try:
+        t = _tester().config_do_projeto({**dados, "tester": True})
+    except Exception:  # noqa: BLE001
+        return None
+    if not t.ligado or not t.partes:
+        return None
+    return t.partes[0] if len(t.partes) == 1 else f"{len(t.partes)} partes (execucao.partes_testes)"
+
+
+def ajudantes(dados: dict) -> dict:
+    """O bloco "Quem trabalha em cada Sprint": o valor de cada ajudante no arquivo (ausente, false), os
+    ausentes, o erro do bloco (valor inválido escrito à mão: o bloco não salva até corrigir), o motivo de o
+    tester não ligar e o comando dele."""
+    valores_, ausentes, erros = {}, [], []
+    for campo in AJUDANTES:
+        v, ausente, motivo = _booleano(dados, (campo,))
+        valores_[campo] = v
+        if ausente:
+            ausentes.append(campo)
+        if motivo:
+            erros.append(motivo)
+    erro = None
+    if erros:
+        erro = "; ".join(erros) + ". Corrija no bridge.yaml: true ou false. Até lá, este bloco não salva."
+    return {"valores": valores_, "ausentes": ausentes, "erro": erro, "tester_nao_liga": _nao_liga_o_tester(dados),
+            "comando_testes": _comando_testes(dados)}  # fmt: skip
+
+
+def rede(dados: dict) -> dict:
+    """O acesso pela rede guardado no arquivo: execucao.rede_observa (ausente, false) e o erro do bloco."""
+    v, ausente, motivo = _booleano(dados, (SECAO_REDE, CAMPO_REDE))
+    erro = f"{motivo}. Corrija no bridge.yaml: true ou false. Até lá, este bloco não salva." if motivo else None
+    return {"guardada": v, "ausente": ausente, "erro": erro}
+
+
+def _aspas_simples(texto: str) -> str:
+    """Entre aspas simples do PowerShell: a aspa simples de dentro vai dobrada."""
+    return "'" + texto.replace("'", "''") + "'"
+
+
+def comando_na_pasta(arq: Path, linha: str) -> str:
+    """O bloco para colar no PowerShell: entrar na pasta do auto-bridge (a do bridge.yaml), a linha e #pronto."""
+    return f"cd {_aspas_simples(str(Path(arq).resolve().parent))}\npowershell -NoProfile -ExecutionPolicy Bypass -File {linha}\n#pronto"
+
+
+def atualizacao(arq: Path, dados: dict) -> dict:
+    """O bloco "Atualizar o auto-bridge deste projeto": só numa cópia instalada num projeto, pela regra do
+    update.ps1 (projeto.pasta ".." no bridge.yaml; "." é o modelo ou a oficina, que o update.ps1 recusa). A versão
+    de hoje (versao_metodo) e o comando, já com a pasta deste auto-bridge."""
+    projeto = dados.get("projeto") if isinstance(dados.get("projeto"), dict) else {}
+    versao = dados.get("versao_metodo")
+    return {"mostrar": projeto.get("pasta") == "..", "versao": None if versao is None else str(versao),
+            "comando": comando_na_pasta(arq, r".\update.ps1")}  # fmt: skip
+
+
 def ler(arq: Path) -> dict:
-    """O que a aba mostra do bridge.yaml: o aviso, a parada, os campos de consulta e o sha256."""
+    """O que a aba mostra do bridge.yaml: o aviso, a parada, os ajudantes, a rede guardada, a atualização, os
+    campos de consulta e o sha256."""
     arq = Path(arq)
     try:
         dados = arq.read_bytes()
     except OSError as e:
         raise ErroAjuste(500, f"não consegui ler o {arq.name}: {e}") from e
     lido = _yaml(dados, arq)
-    return {**valores(lido), "consulta": consulta(lido), "sha256": sha256(dados), "arquivo": str(arq)}
+    r = {**rede(lido), "reinicio": comando_na_pasta(arq, r".\start.ps1 restart")}
+    return {**valores(lido), "ajudantes": ajudantes(lido), "rede": r, "atualizar": atualizacao(arq, lido),
+            "consulta": consulta(lido), "sha256": sha256(dados), "arquivo": str(arq)}  # fmt: skip
 
 
 # ── O pedido ─────────────────────────────────────────────────────────────────
@@ -190,20 +309,27 @@ def valor_valido(nome: str, valor) -> float | int | None:
 
 
 def pedido_valido(corpo: bytes) -> dict:
-    """O corpo do POST: {"sha256": "...", "aviso": n|null, "parada": n|null}, exatamente (um "freio",
-    ou um corpo sem a parada, é recusado)."""
+    """O corpo do POST, exatamente um destes: {"sha256", "aviso": n|null, "parada": n|null} (um "freio",
+    ou um corpo sem a parada, é recusado); {"sha256", "tester", "revisor", "fila", "autonomia"}, os quatro
+    true ou false; {"sha256", "rede": true|false}."""
     try:
         dados = json.loads(corpo.decode("utf-8"), parse_constant=_sem_constante)
     except (UnicodeDecodeError, ValueError) as e:
         raise ErroAjuste(400, f"corpo não é um JSON válido: {e}") from e
     if not isinstance(dados, dict):
         raise ErroAjuste(400, "corpo não é um objeto JSON")
-    esperado = {"sha256", *CAMPOS}
-    if set(dados) != esperado:
-        raise ErroAjuste(400, f"campos esperados: sha256, aviso e parada (veio: {', '.join(sorted(map(str, dados))) or 'nada'})")
+    chaves = set(dados)
+    if chaves not in ({"sha256", *CAMPOS}, {"sha256", *AJUDANTES}, {"sha256", "rede"}):
+        raise ErroAjuste(400, "campos esperados: sha256, aviso e parada; ou sha256, tester, revisor, fila e autonomia; "
+                              f"ou sha256 e rede (veio: {', '.join(sorted(map(str, dados))) or 'nada'})")  # fmt: skip
     if not isinstance(dados["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", dados["sha256"]):
         raise ErroAjuste(400, "sha256 inválido")
-    return {"sha256": dados["sha256"], **{k: valor_valido(k, dados[k]) for k in CAMPOS}}
+    if chaves == {"sha256", *CAMPOS}:
+        return {"sha256": dados["sha256"], **{k: valor_valido(k, dados[k]) for k in CAMPOS}}
+    for k in chaves - {"sha256"}:
+        if not isinstance(dados[k], bool):
+            raise ErroAjuste(400, f"{k}: {dados[k]!r} não é true nem false")
+    return dict(dados)
 
 
 # ── A troca no texto ─────────────────────────────────────────────────────────
@@ -308,6 +434,181 @@ def conferir(antigo: str, novo: str, novos: dict) -> None:
         raise ErroAjuste(500, "conferência falhou: outra linha mudou além das do aviso e da parada; nada gravado")
 
 
+_RX_BOOL = re.compile(r"^(?:true|false|True|False|TRUE|FALSE)$")
+
+
+def _escrito_bool(valor: bool) -> str:
+    return "true" if valor else "false"
+
+
+def _quebra(linhas: list[str]) -> str:
+    """O fim de linha do arquivo (o da primeira linha que tem um)."""
+    return next((_fim(x) for x in linhas if _fim(x)), "\n")
+
+
+def _trocar_valor(linhas: list[str], j: int, rx: re.Pattern, campo: str, novo: bool, bom: str = "") -> None:
+    """Troca só o valor true/false da linha j (o comentário da linha fica, na mesma coluna quando cabe)."""
+    m = rx.match(linhas[j].rstrip("\r\n")[len(bom):])
+    if not _RX_BOOL.match(m["valor"]):
+        raise ErroAjuste(422, f"{campo} tem o valor {m['valor'] or '(vazio)'!r}, que não dá para trocar com segurança: troque à mão")
+    texto = _escrito_bool(novo)
+    resto = m["resto"]
+    if resto.strip():
+        folga = len(m["valor"]) - len(texto)
+        brancos = len(resto) - len(resto.lstrip())
+        resto = " " * max(1, brancos + folga) + resto.lstrip()
+    linhas[j] = f"{bom}{m['pre']}{campo}:{m['esp'] or ' '}{texto}{resto}{_fim(linhas[j])}"
+
+
+def _linha_raiz(campo: str) -> re.Pattern:
+    return re.compile(rf"^(?P<pre>){campo}:(?P<esp>[ \t]*)(?P<valor>[^\s#]*)(?P<resto>[ \t]*(?:#.*)?)$")
+
+
+def _achar_raiz(linhas: list[str], campo: str) -> int | None:
+    """A linha do campo no primeiro nível (None se ausente). Formato que não dá para trocar → ErroAjuste."""
+    rx = _linha_raiz(campo)
+    soltas = [j for j, x in enumerate(linhas) if re.match(rf"^\ufeff?{campo}\s*:", x)]
+    achadas = [j for j in soltas if rx.match(linhas[j].lstrip("\ufeff").rstrip("\r\n"))]
+    if len(soltas) > 1:
+        raise ErroAjuste(422, f"{campo} aparece mais de uma vez no primeiro nível do bridge.yaml: troque à mão")
+    if soltas and not achadas:
+        raise ErroAjuste(422, f"{campo} em formato que não dá para trocar com segurança (linha {soltas[0] + 1}): troque à mão")
+    return achadas[0] if achadas else None
+
+
+def _fim_do_bloco(linhas: list[str], j: int) -> int:
+    """Depois da linha j e das linhas de comentário recuadas logo abaixo dela (a continuação do comentário)."""
+    k = j + 1
+    while k < len(linhas) and linhas[k][:1] in (" ", "\t") and linhas[k].lstrip().startswith("#"):
+        k += 1
+    return k
+
+
+def _secao(linhas: list[str], nome: str) -> tuple[int, int, str] | None:
+    """(linha "nome:", fim da seção sem as linhas em branco do fim, indentação) de uma seção do primeiro nível;
+    None se ausente. Repetida ou numa linha só → ErroAjuste."""
+    achadas = [i for i, x in enumerate(linhas) if re.match(rf"^\ufeff?{nome}\s*:", x)]
+    if not achadas:
+        return None
+    if len(achadas) > 1:
+        raise ErroAjuste(422, f"a seção {nome} aparece mais de uma vez no bridge.yaml: troque à mão")
+    i = achadas[0]
+    if not re.match(rf"^{nome}:[ \t]*(#.*)?$", linhas[i].lstrip("\ufeff").rstrip("\r\n")):
+        raise ErroAjuste(422, f"a seção {nome} está numa linha só ({nome}: {{…}}): troque à mão")
+    fim, indent = i + 1, None
+    for j in range(i + 1, len(linhas)):
+        corpo = linhas[j].rstrip("\r\n")
+        if corpo.strip() == "":
+            continue
+        if _RX_CHAVE_RAIZ.match(corpo):
+            break
+        fim = j + 1
+        if indent is None and not corpo.lstrip().startswith("#"):
+            indent = corpo[: len(corpo) - len(corpo.lstrip())]
+    return i, fim, indent or "  "
+
+
+def _inserir(linhas: list[str], pos: int, linha: str) -> None:
+    """Insere a linha (sem fim) na posição, com o fim de linha do arquivo. A linha de antes sem quebra → ErroAjuste."""
+    if pos > 0 and not _fim(linhas[pos - 1]):
+        raise ErroAjuste(422, "o bridge.yaml termina sem quebra de linha logo onde a linha nova entraria: troque à mão")
+    linhas[pos:pos] = [linha + _quebra(linhas)]
+
+
+def trocar_ajudantes(texto: str, novos: dict) -> str:
+    """O texto com os ajudantes pedidos (novos: campo → true/false). Muda só a linha cujo valor mudou; ausente
+    pedido false fica ausente; ausente pedido true entra depois do ajudante anterior (na ordem de AJUDANTES), ou
+    antes do seguinte, ou no fim da seção projeto, ou no fim do arquivo. Formato inseguro → ErroAjuste."""
+    linhas = texto.splitlines(keepends=True)
+    for campo in AJUDANTES:
+        if campo not in novos:
+            continue
+        j = _achar_raiz(linhas, campo)
+        if j is not None:
+            bom = "\ufeff" if j == 0 and linhas[0].startswith("\ufeff") else ""
+            m = _linha_raiz(campo).match(linhas[j].rstrip("\r\n")[len(bom):])
+            if _RX_BOOL.match(m["valor"]) and (m["valor"].lower() == "true") == novos[campo]:
+                continue  # o valor já é o pedido: a linha fica como está
+            _trocar_valor(linhas, j, _linha_raiz(campo), campo, novos[campo], bom)
+            continue
+        if not novos[campo]:
+            continue  # ausente já vale false
+        k = AJUDANTES.index(campo)
+        pos = None
+        for anterior in reversed(AJUDANTES[:k]):
+            a = _achar_raiz(linhas, anterior)
+            if a is not None:
+                pos = _fim_do_bloco(linhas, a)
+                break
+        if pos is None:
+            for seguinte in AJUDANTES[k + 1 :]:
+                s = _achar_raiz(linhas, seguinte)
+                if s is not None:
+                    pos = s
+                    break
+        if pos is None:
+            sec = _secao(linhas, "projeto")
+            pos = sec[1] if sec else len(linhas)
+        _inserir(linhas, pos, f"{campo}: true")
+    return "".join(linhas)
+
+
+def trocar_rede(texto: str, novo: bool) -> str:
+    """O texto com execucao.rede_observa pedido. Muda só o valor; ausente pedido false fica ausente; ausente
+    pedido true entra logo depois do porta_observa, ou no fim da seção execucao. Sem seção execucao → ErroAjuste."""
+    linhas = texto.splitlines(keepends=True)
+    sec = _secao(linhas, SECAO_REDE)
+    if sec is None:
+        raise ErroAjuste(422, f"o bridge.yaml não tem a seção {SECAO_REDE}: ponha \"{SECAO_REDE}:\" no arquivo à mão para mudar o acesso pela rede por aqui")
+    inicio, fim, indent = sec
+    rx = re.compile(rf"^(?P<pre>{re.escape(indent)}){CAMPO_REDE}:(?P<esp>[ \t]*)(?P<valor>[^\s#]*)(?P<resto>[ \t]*(?:#.*)?)$")
+    achadas = [j for j in range(inicio + 1, fim) if rx.match(linhas[j].rstrip("\r\n"))]
+    soltas = [j for j in range(len(linhas)) if re.match(rf"^\s*{CAMPO_REDE}\s*:", linhas[j]) and j not in achadas]
+    if soltas:
+        raise ErroAjuste(422, f"{SECAO_REDE}.{CAMPO_REDE} em formato que não dá para trocar com segurança (linha {soltas[0] + 1}): troque à mão")
+    if len(achadas) > 1:
+        raise ErroAjuste(422, f"{SECAO_REDE}.{CAMPO_REDE} aparece mais de uma vez: troque à mão")
+    if achadas:
+        j = achadas[0]
+        m = rx.match(linhas[j].rstrip("\r\n"))
+        if not (_RX_BOOL.match(m["valor"]) and (m["valor"].lower() == "true") == novo):
+            _trocar_valor(linhas, j, rx, CAMPO_REDE, novo)
+        return "".join(linhas)
+    if not novo:
+        return texto
+    porta = [j for j in range(inicio + 1, fim) if re.match(rf"^{re.escape(indent)}porta_observa\s*:", linhas[j])]
+    pos = _fim_do_bloco(linhas, porta[0]) if porta else fim
+    _inserir(linhas, pos, f"{indent}{CAMPO_REDE}: true")
+    return "".join(linhas)
+
+
+def _conferir_campos(antigo: str, novo: str, pedidos: dict[tuple[str, ...], bool], rx_linhas: re.Pattern) -> None:
+    """Relê o texto novo: cada campo pedido tem o valor (ausente vale false); fora deles, o YAML e as linhas
+    (as que não casam com rx_linhas) ficam iguais."""
+    a, b = _yaml(antigo.encode("utf-8"), Path("bridge.yaml")), _yaml(novo.encode("utf-8"), Path("bridge.yaml"))
+    for caminho, valor in pedidos.items():
+        v, _ausente, motivo = _booleano(b, caminho)
+        if motivo or v is not valor:
+            raise ErroAjuste(500, f"conferência falhou: {'.'.join(caminho)} não ficou com o valor pedido; nada gravado")
+
+    def sem_os_campos(d: dict) -> dict:
+        d = json.loads(json.dumps(d, default=str))
+        for caminho in pedidos:
+            atual = d
+            for parte in caminho[:-1]:
+                atual = atual.get(parte) if isinstance(atual, dict) else None
+            if isinstance(atual, dict):
+                atual.pop(caminho[-1], None)
+        return d
+
+    if sem_os_campos(a) != sem_os_campos(b):
+        raise ErroAjuste(500, "conferência falhou: o texto novo muda outro campo além dos pedidos; nada gravado")
+    fora_a = [x for x in antigo.splitlines(keepends=True) if not rx_linhas.match(x.lstrip("\ufeff"))]
+    fora_b = [x for x in novo.splitlines(keepends=True) if not rx_linhas.match(x.lstrip("\ufeff"))]
+    if fora_a != fora_b:
+        raise ErroAjuste(500, "conferência falhou: outra linha mudou além das pedidas; nada gravado")
+
+
 def _backup(arq: Path, dados: bytes) -> Path:
     pasta = arq.parent / PASTA_BACKUP
     origem = re.sub(r"[\\/:]+", "_", str(arq.resolve())).strip("_")
@@ -332,8 +633,9 @@ def _backup(arq: Path, dados: bytes) -> Path:
 
 
 def gravar(arq: Path, pedido: dict) -> dict:
-    """Grava o aviso e a parada no bridge.yaml (pedido já validado por pedido_valido). Devolve
-    {"de": {...}, "para": {...}, "sha256": novo, "backup": caminho}."""
+    """Grava no bridge.yaml o aviso e a parada, os ajudantes ou a rede (pedido já validado por pedido_valido).
+    Devolve {"de": {...}, "para": {...}, "sha256": novo, "backup": caminho (None se nada mudou), "campos":
+    nome no pedido → campo no arquivo}."""
     arq = Path(arq)
     with _trava:
         try:
@@ -346,7 +648,10 @@ def gravar(arq: Path, pedido: dict) -> dict:
             antigo = dados.decode("utf-8")
         except UnicodeDecodeError as e:
             raise ErroAjuste(422, f"o {arq.name} não está em UTF-8: troque à mão") from e
-        de = valores(_yaml(dados, arq))
+        lido = _yaml(dados, arq)
+        if "tester" in pedido or "rede" in pedido:
+            return _gravar_booleanos(arq, dados, antigo, lido, pedido)
+        de = valores(lido)
         novos = {k: pedido[k] for k in CAMPOS}
         novo = trocar(antigo, novos)
         conferir(antigo, novo, novos)
@@ -367,4 +672,48 @@ def gravar(arq: Path, pedido: dict) -> dict:
             "para": novos,
             "sha256": sha256(saida),
             "backup": str(backup),
+            "campos": {k: f"custo.{c}" for k, c in CAMPOS.items()},
         }
+
+
+def _gravar_arquivo(arq: Path, dados: bytes, saida: bytes) -> Path:
+    """Backup do arquivo atual e o arquivo novo inteiro de uma vez (temporário na mesma pasta e troca)."""
+    backup = _backup(arq, dados)
+    tmp = arq.with_name(f".{arq.name}.observa.tmp")
+    try:
+        tmp.write_bytes(saida)
+        os.replace(tmp, arq)
+    except OSError as e:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise ErroAjuste(500, f"não consegui gravar o {arq.name}: {e}") from e
+    return backup
+
+
+def _gravar_booleanos(arq: Path, dados: bytes, antigo: str, lido: dict, pedido: dict) -> dict:
+    """Os ajudantes ou a rede (já dentro da trava, com o sha256 conferido). Só os campos que mudam são
+    gravados; nada muda → nada gravado, sem backup."""
+    if "rede" in pedido:
+        r = rede(lido)
+        if r["erro"]:
+            raise ErroAjuste(422, r["erro"])
+        de, para = {"rede": r["guardada"]}, {"rede": pedido["rede"]}
+        campos = {"rede": f"{SECAO_REDE}.{CAMPO_REDE}"}
+        novo = trocar_rede(antigo, pedido["rede"])
+        _conferir_campos(antigo, novo, {(SECAO_REDE, CAMPO_REDE): pedido["rede"]}, re.compile(rf"^\s*{CAMPO_REDE}\s*:"))
+    else:
+        a = ajudantes(lido)
+        if a["erro"]:
+            raise ErroAjuste(422, a["erro"])
+        de, para = dict(a["valores"]), {k: pedido[k] for k in AJUDANTES}
+        if para["tester"] and not de["tester"] and a["tester_nao_liga"]:
+            raise ErroAjuste(422, a["tester_nao_liga"])
+        campos = {k: k for k in AJUDANTES}
+        mudam = {k: v for k, v in para.items() if v != de[k]}
+        novo = trocar_ajudantes(antigo, mudam)
+        _conferir_campos(antigo, novo, {(k,): v for k, v in para.items()}, re.compile(rf"^(?:{'|'.join(AJUDANTES)})\s*:"))
+    saida = novo.encode("utf-8")
+    backup = None if saida == dados else str(_gravar_arquivo(arq, dados, saida))
+    return {"de": de, "para": para, "sha256": sha256(saida), "backup": backup, "campos": campos}

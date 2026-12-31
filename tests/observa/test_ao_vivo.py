@@ -167,9 +167,9 @@ def test_terminada_com_custo_e_atividade_terminado(notas):
 
 def test_esperando_resposta_alerta_e_item(notas):
     _execucao(notas, {"estado": "esperando resposta", "inicio": _h("18:00:00"), "fim": _h("18:02:40"),
-                      "motivo": "bilhete parcial: o lote espera uma resposta", "custo_usd": 2.0}, LOTE[:16])  # fmt: skip
+                      "motivo": "bilhete parcial: a Sprint espera uma resposta", "custo_usd": 2.0}, LOTE[:16])  # fmt: skip
     d = _ao_vivo(notas, _h("18:10:00"))
-    assert d["alerta"] == {"tipo": "esperando", "texto": "Precisa de você: bilhete parcial: o lote espera uma resposta"}
+    assert d["alerta"] == {"tipo": "esperando", "texto": "Precisa de você: bilhete parcial: a Sprint espera uma resposta"}
     assert [i["estado"] for i in d["itens"]] == ["feito", "esperando", "pendente"]
     assert d["agentes"][0]["atividade"]["tipo"] == "esperar" and d["custo_usd"] == 2.0
 
@@ -180,7 +180,7 @@ def test_parou_processo_morto(notas):
     assert d["execucao"]["parou"] is True and d["custo_usd"] is None
     assert d["execucao"]["decorrido_s"] == 132  # até o último evento, não até agora
     assert d["alerta"]["tipo"] == "parou"
-    assert "último evento 18:02:12" in d["alerta"]["texto"] and "primeiro sem [x]: 2. Agente em cada evento" in d["alerta"]["texto"]
+    assert "último evento 18:02:12" in d["alerta"]["texto"] and "primeira sem [x]: 2. Agente em cada evento" in d["alerta"]["texto"]
     assert [i["estado"] for i in d["itens"]] == ["feito", "parou", "pendente"]
     assert d["agentes"][0]["atividade"]["tipo"] == "parar"
     assert not any(t.get("vivo") for t in d["agentes"][0]["trechos"])
@@ -191,7 +191,7 @@ def test_freio_e_erro(notas):
                       "motivo": "freio de custo de US$ 12 atingido", "custo_usd": 12.3}, LOTE[:16])  # fmt: skip
     d = _ao_vivo(notas, _h("18:10:00"))
     assert d["alerta"]["tipo"] == "freio" and d["alerta"]["texto"].startswith("Freio de custo de US$ 12 atingido")
-    assert "último item feito: 1. Pendentes no git" in d["alerta"]["texto"] and d["custo_usd"] == 12.3
+    assert "última tarefa feita: 1. Pendentes no git" in d["alerta"]["texto"] and d["custo_usd"] == 12.3
     _execucao(notas, {"estado": "erro", "inicio": _h("18:00:00"), "fim": _h("18:00:09"), "erro": "RuntimeError: caiu"},
               LOTE[:3], id_="20261222-190000-bbbbbb")  # fmt: skip
     d = _ao_vivo(notas, _h("19:10:00"))
@@ -487,13 +487,13 @@ def test_titulo_cor_e_alerta_de_cada_estado(notas):
     assert _js("vTitulo(d,'auto-bridge',null)", d=d) == "2/3 · Agente em cada evento · auto-bridge"
     assert _js("vCor(d,null)", d=d) == "run"
     tela = _js("telaVivo(d,{})", d=d)
-    assert '<section class="card bl vivo" data-bloco="dev"' in tela and "1 de 3 itens prontos" in tela and "custo correndo no painel acima" in tela and "só no fim" not in tela
+    assert '<section class="card bl vivo" data-bloco="dev"' in tela and "1 de 3 tarefas prontas" in tela and "custo correndo no painel acima" in tela and "só no fim" not in tela
     for estado, extra, titulo, cor in (
         ({"estado": "esperando resposta", "motivo": "qual porta?"}, {}, "✋ Precisa de você · auto-bridge", "warn"),
         ({"estado": "parado", "motivo": "freio de custo de US$ 12 atingido"}, {}, "■ Freio de custo · auto-bridge", "err"),
         ({"estado": "erro", "erro": "x"}, {}, "⚠ Erro · auto-bridge", "err"),
         ({"estado": "rodando"}, {"vivo": False}, "■ Parou · auto-bridge", "err"),
-        ({"estado": "terminado", "custo_usd": 7.5}, {}, "✓ Fase 7 · Lote 1 terminado · auto-bridge", "ok"),
+        ({"estado": "terminado", "custo_usd": 7.5}, {}, "✓ Fase 7 · Sprint 1 terminada · auto-bridge", "ok"),
     ):  # fmt: skip
         _execucao(notas, {"inicio": _h("18:00:00"), "fim": _h("18:03:00"), **estado}, LOTE)
         d = _ao_vivo(notas, _h("18:04:00"), **extra)
@@ -512,15 +512,15 @@ def test_notificacao_so_quando_muda_e_nunca_na_primeira_leitura(notas):
     m = _js("vMarco(d)", d=rodando)
     assert _js("JSON.stringify(vAviso(undefined,d))", d=rodando) == "null"  # primeira leitura: sem aviso
     assert _js("JSON.stringify(vAviso(m,d))", d=rodando, m=m) == "null"  # nada mudou
-    assert json.loads(_js("JSON.stringify(vAviso(null,d))", d=rodando))["titulo"] == "Lote novo · Fase 7 · Lote 1"
+    assert json.loads(_js("JSON.stringify(vAviso(null,d))", d=rodando))["titulo"] == "Sprint nova · Fase 7 · Sprint 1"
     for estado, titulo in (({"estado": "esperando resposta", "motivo": "porta?"}, "Precisa de você"),
                            ({"estado": "erro", "erro": "x"}, "A execução terminou com erro"),
                            ({"estado": "parado", "motivo": "freio de custo de US$ 12 atingido"}, "Freio de custo atingido"),
-                           ({"estado": "terminado", "fim": _h("18:02:00")}, "Lote terminado")):  # fmt: skip
+                           ({"estado": "terminado", "fim": _h("18:02:00")}, "Sprint terminada")):  # fmt: skip
         av = json.loads(_js("JSON.stringify(vAviso(m,d))", d=dados(estado), m=m))
-        assert av["titulo"] == titulo + " · Fase 7 · Lote 1", estado
+        assert av["titulo"] == titulo + " · Fase 7 · Sprint 1", estado
     outro = dados({"estado": "rodando"}, id_="20261222-190000-bbbbbb", lote="2")
-    assert json.loads(_js("JSON.stringify(vAviso(m,d))", d=outro, m=m))["titulo"] == "Lote novo · Fase 7 · Lote 2"
+    assert json.loads(_js("JSON.stringify(vAviso(m,d))", d=outro, m=m))["titulo"] == "Sprint nova · Fase 7 · Sprint 2"
 
 
 @precisa_node
@@ -577,8 +577,8 @@ def test_custo_traz_a_comparacao_do_fim(notas):
     c = _ao_vivo(notas, _h("18:40:00"))["custo"]
     assert c["comparacao"]["diferenca_usd"] is None and c["comparacao"]["motivo"].startswith("o contador")
     _execucao(notas, {"estado": "parado", "inicio": _h("18:00:00"), "fim": _h("18:03:00"),
-                      "motivo": "parado pelo operador no fim do item 1"}, LOTE)  # fmt: skip
-    assert _ao_vivo(notas, _h("18:40:00"))["execucao"]["motivo"] == "parado pelo operador no fim do item 1"
+                      "motivo": "parado pelo operador no fim da tarefa 1"}, LOTE)  # fmt: skip
+    assert _ao_vivo(notas, _h("18:40:00"))["execucao"]["motivo"] == "parado pelo operador no fim da tarefa 1"
 
 
 def test_custo_abaixo_do_aviso_e_sem_numero_com_o_motivo(notas):
@@ -620,7 +620,7 @@ def test_estado_da_parada(notas):
     (pasta / "parar").write_text(_h("18:02:28"), encoding="utf-8")
     assert _ao_vivo(notas, _h("18:02:30"))["parada"]["modo"] == "agora"
     _execucao(notas, {"estado": "parado", "inicio": _h("18:00:00"), "fim": _h("18:03:00"), "parado_em": _h("18:03:00"),
-                      "motivo": "parado pelo operador no fim do item 1", "recado_entregue_em": _h("18:02:25")}, LOTE)  # fmt: skip
+                      "motivo": "parado pelo operador no fim da tarefa 1", "recado_entregue_em": _h("18:02:25")}, LOTE)  # fmt: skip
     p = _ao_vivo(notas, _h("18:04:00"))["parada"]
     assert (p["estado"], p["parado_em"]) == ("parado", _h("18:03:00"))
 
@@ -769,8 +769,8 @@ def test_blocos_com_a_parada_ligada_chegou_e_inativa():
     pelo = {**est, "parada_origem": "limite", "limite_atingido_em": "2026-12-24T10:00:00-03:00"}
     p = ao_vivo.bloco_da_parada(pelo, {"item": "2026-12-24T10:00:00-03:00"})
     assert p["estado"] == "pedida" and p["origem"] == "limite" and p["limite_atingido_em"].endswith("10:00:00-03:00")
-    p = ao_vivo.bloco_da_parada({**est, "parada_inativa_motivo": "lote sem contador de custo"}, None)
-    assert p["inativa_motivo"] == "lote sem contador de custo"
+    p = ao_vivo.bloco_da_parada({**est, "parada_inativa_motivo": "Sprint sem contador de custo"}, None)
+    assert p["inativa_motivo"] == "Sprint sem contador de custo"
 
 
 def test_blocos_com_a_parada_desligada_ou_execucao_antiga():
@@ -831,17 +831,17 @@ def test_onde_rodando_com_o_tempo_no_item_desde_o_commit_do_anterior(notas):
     w = _onde(notas, _h("18:05:07"))["onde"]
     assert (w["situacao"], w["destaque"], w["cor"]) == ("rodando", 3, "run")
     assert [e["estado"] for e in w["etapas"]] == ["feito"] * 3 + ["agora"] + ["a seguir"] * 3
-    assert [e["texto"] for e in w["etapas"]] == ["TASK-5", "feito", "bilhete entregue", "item 2 de 3 · 5 min",
+    assert [e["texto"] for e in w["etapas"]] == ["TASK-5", "feito", "bilhete entregue", "tarefa 2 de 3 · 5 min",
                                                  "a seguir", "a seguir", "a seguir"]  # fmt: skip
     assert w["etapas"][3]["item"] == "2. Agente em cada evento"
-    assert _textos(w) == ("o Claude Code executa o item 2 de 3, há 3 min", "Desenvolvedor (Claude Code)", "bilhete de volta")
+    assert _textos(w) == ("o Claude Code executa a tarefa 2 de 3, há 3 min", "Desenvolvedor (Claude Code)", "bilhete de volta")
     assert w["portoes"][2]["cor"] == "none" and w["agora"]["n"] == 3  # cinza até a revisão sem correção
 
 
 def test_onde_rodando_sem_o_commit_do_item_anterior_fica_sem_o_tempo(notas):
     _ponte(notas)
     _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, [e for e in LOTE if e["tipo"] != "commit"])
-    assert _textos(_onde(notas, _h("18:05:07"))["onde"])[0] == "o Claude Code executa o item 2 de 3"
+    assert _textos(_onde(notas, _h("18:05:07"))["onde"])[0] == "o Claude Code executa a tarefa 2 de 3"
 
 
 def test_onde_itens_de_outro_lote_no_andamento_nao_contam(notas):
@@ -849,7 +849,7 @@ def test_onde_itens_de_outro_lote_no_andamento_nao_contam(notas):
     _ponte(notas)
     _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, LOTE)
     w = _onde(notas, _h("18:05:07"))["onde"]
-    assert _textos(w)[0] == "o Claude Code executa o lote" and w["etapas"][3]["texto"] == "5 min"
+    assert _textos(w)[0] == "o Claude Code executa a Sprint" and w["etapas"][3]["texto"] == "5 min"
 
 
 def test_onde_esperando_resposta(notas):
@@ -857,8 +857,8 @@ def test_onde_esperando_resposta(notas):
     _execucao(notas, {"estado": "esperando resposta", "inicio": _h("18:00:00"), "fim": _h("18:10:00")}, LOTE)
     w = _onde(notas, _h("18:20:00"))["onde"]
     assert (w["situacao"], w["destaque"], w["cor"]) == ("esperando", 4, "warn")
-    assert w["etapas"][3]["texto"] == "1 de 3 itens · 10 min" and w["etapas"][4]["texto"] == "bilhete parcial às 18:10"
-    assert _textos(w) == ("o Claude Code parou no item 2 com uma pergunta", "você, pelo chat", "volta a executar o item 2")
+    assert w["etapas"][3]["texto"] == "1 de 3 tarefas · 10 min" and w["etapas"][4]["texto"] == "bilhete parcial às 18:10"
+    assert _textos(w) == ("o Claude Code parou na tarefa 2 com uma pergunta", "você, pelo chat", "volta a executar a tarefa 2")
 
 
 def test_onde_e_alerta_da_execucao_que_voltou_vazia(notas):
@@ -871,7 +871,7 @@ def test_onde_e_alerta_da_execucao_que_voltou_vazia(notas):
     w = d["onde"]
     assert d["execucao"]["vazia"] is True
     assert (w["situacao"], w["destaque"], w["cor"]) == ("esperando", 4, "warn")
-    assert _textos(w) == ("a execução voltou vazia no item 2; nada foi feito", "você, pelo chat",
+    assert _textos(w) == ("a execução voltou vazia na tarefa 2; nada foi feito", "você, pelo chat",
                           "reenviar a mesma mensagem pelo chat")  # fmt: skip
     assert w["etapas"][4]["texto"] == "voltou vazia às 18:00, nada feito"  # não é "bilhete parcial"
     assert d["alerta"] == {"tipo": "esperando", "texto": "Precisa de você: a execução voltou vazia, nada foi feito; "
@@ -882,17 +882,17 @@ def test_onde_e_alerta_da_execucao_que_voltou_vazia(notas):
 def test_onde_esperando_com_estado_antigo_sem_o_campo_vazia(notas):
     _ponte(notas)
     _execucao(notas, {"estado": "esperando resposta", "inicio": _h("18:00:00"), "fim": _h("18:10:00"),
-                      "motivo": "bilhete parcial: o lote espera uma resposta"}, LOTE)  # fmt: skip
+                      "motivo": "bilhete parcial: a Sprint espera uma resposta"}, LOTE)  # fmt: skip
     d = _onde(notas, _h("18:20:00"))
     assert d["execucao"]["vazia"] is False
-    assert _textos(d["onde"])[0] == "o Claude Code parou no item 2 com uma pergunta"
-    assert d["alerta"]["texto"] == "Precisa de você: bilhete parcial: o lote espera uma resposta"
+    assert _textos(d["onde"])[0] == "o Claude Code parou na tarefa 2 com uma pergunta"
+    assert d["alerta"]["texto"] == "Precisa de você: bilhete parcial: a Sprint espera uma resposta"
 
 
 @pytest.mark.parametrize(("estado", "vivo", "texto"), [
-    ("rodando", False, "a execução parou no item 2"),  # processo morto
-    ("erro", True, "a execução terminou com erro no item 2"),
-    ("parado", True, "a execução foi parada no item 2"),  # parado sem o bilhete de volta
+    ("rodando", False, "a execução parou na tarefa 2"),  # processo morto
+    ("erro", True, "a execução terminou com erro na tarefa 2"),
+    ("parado", True, "a execução foi parada na tarefa 2"),  # parado sem o bilhete de volta
 ])  # fmt: skip
 def test_onde_parou_destaca_a_etapa_3_em_vermelho_e_a_aba_ciclo_segue_sem_marcador(notas, estado, vivo, texto):
     _ponte(notas)
@@ -900,8 +900,8 @@ def test_onde_parou_destaca_a_etapa_3_em_vermelho_e_a_aba_ciclo_segue_sem_marcad
     w = _onde(notas, _h("18:05:00"), vivo=vivo)["onde"]
     assert (w["situacao"], w["destaque"], w["cor"]) == ("parou", 3, "err")
     assert w["agora"]["n"] is None  # a regra da aba Ciclo: sem marcador
-    assert w["etapas"][3]["texto"] == "parou no item 2 de 3" and [e["texto"] for e in w["etapas"][4:]] == ["—"] * 3
-    assert _textos(w) == (texto, "você, pelo chat", "continuar o lote ou encerrar")
+    assert w["etapas"][3]["texto"] == "parou na tarefa 2 de 3" and [e["texto"] for e in w["etapas"][4:]] == ["—"] * 3
+    assert _textos(w) == (texto, "você, pelo chat", "continuar a Sprint ou encerrar")
     c = observa.Observa(notas, b"", vivo=lambda pid: vivo).ciclo()
     assert c["agora"]["n"] is None
 
@@ -912,8 +912,8 @@ def test_onde_terminado_com_o_bilhete_de_volta_e_revisar(notas):
     w = _onde(notas, _h("18:40:00"))["onde"]
     assert (w["situacao"], w["destaque"]) == ("terminado", 5)
     assert w["etapas"][4]["texto"] == "chegou às 18:30" and w["etapas"][5]["texto"] == "em revisão"
-    assert w["etapas"][3]["texto"] == "1 de 3 itens · 30 min"
-    assert _textos(w) == ("o lote terminou às 18:30; o chat está revisando", "chat", "o resultado da revisão")
+    assert w["etapas"][3]["texto"] == "1 de 3 tarefas · 30 min"
+    assert _textos(w) == ("a Sprint terminou às 18:30; o chat está revisando", "chat", "o resultado da revisão")
     assert w["portoes"][2]["cor"] == "none" and "Em execução" in w["portoes"][2]["razao"]
     assert "revisão ainda não gravada" in w["portoes"][2]["razao"] and w["cor"] == "run"
 
@@ -921,10 +921,10 @@ def test_onde_terminado_com_o_bilhete_de_volta_e_revisar(notas):
 def test_onde_parado_pelo_operador_com_o_bilhete_de_volta(notas):
     _ponte(notas, volta=True)
     _execucao(notas, {"estado": "parado", "inicio": _h("18:00:00"), "fim": _h("18:30:00"),
-                      "motivo": "parado pelo operador no fim do item 1"}, LOTE)  # fmt: skip
+                      "motivo": "parado pelo operador no fim da tarefa 1"}, LOTE)  # fmt: skip
     w = _onde(notas, _h("18:40:00"))["onde"]
     assert (w["situacao"], w["destaque"]) == ("parado", 5)
-    assert _textos(w)[0] == "o lote foi parado com 1 de 3 itens; o chat revisa o bilhete de volta"
+    assert _textos(w)[0] == "a Sprint foi parada com 1 de 3 tarefas; o chat revisa o bilhete de volta"
 
 
 def _revisao(notas: Path, correcoes, sugestoes=2, nota="Lido e rodado numa cópia.", id_: str = ID, **mais) -> None:
@@ -942,8 +942,8 @@ def test_onde_revisado_sem_correcao_espera_o_dono_e_portao_3_ambar(notas):
     w = _onde(notas, _h("18:55:00"))["onde"]
     assert (w["situacao"], w["destaque"], w["cor"]) == ("revisado", 5, "warn")
     assert w["etapas"][5]["texto"] == "revisado às 18:52" and w["etapas"][5]["cor"] == "warn"
-    assert _textos(w) == ("o chat revisou e não achou correção obrigatória; falta o seu aprovado", "você", "fechar ou o próximo lote")
-    assert w["portoes"][2]["cor"] == "warn" and "espera o aprovado do dono" in w["portoes"][2]["razao"]
+    assert _textos(w) == ("o chat revisou e não achou correção obrigatória; falta o seu aprovado", "você", "fechar ou a próxima Sprint")
+    assert w["portoes"][2]["cor"] == "warn" and "espera o aprovado do Product Owner" in w["portoes"][2]["razao"]
     assert "sem correção obrigatória · 2 sugestões · às 18:52" in w["portoes"][2]["razao"]
     assert "Lido e rodado numa cópia." in w["etapas"][5]["razao"]
 
@@ -959,7 +959,7 @@ def test_onde_revisado_com_correcao_e_vermelho_e_portao_3_cinza(notas, n, s5, ag
     w = _onde(notas, _h("18:55:00"))["onde"]
     assert (w["situacao"], w["destaque"], w["cor"]) == ("correcao", 5, "err")
     assert w["etapas"][5]["texto"] == s5
-    assert _textos(w) == (agora, "chat, que propõe a correção", "um lote de correção, com o seu sim")
+    assert _textos(w) == (agora, "chat, que propõe a correção", "uma Sprint de correção, com o seu sim")
     assert w["portoes"][2]["cor"] == "none" and "a revisão achou" in w["portoes"][2]["razao"]
 
 
@@ -1006,8 +1006,8 @@ def test_onde_aprovado_com_o_card_em_entregue(notas):
     w = _onde(notas, _h("18:40:00"), coluna="Entregue")["onde"]
     assert (w["situacao"], w["destaque"], w["cor"]) == ("aprovado", 6, "ok")
     assert [e["estado"] for e in w["etapas"]] == ["feito"] * 6 + ["agora"]
-    assert w["etapas"][5]["texto"] == "aprovado" and w["etapas"][6]["texto"] == "próximo lote ou fechamento"
-    assert _textos(w) == ("o card está em Entregue; nada rodando", "chat", "o próximo lote")
+    assert w["etapas"][5]["texto"] == "aprovado" and w["etapas"][6]["texto"] == "a próxima Sprint ou a Retrospectiva"
+    assert _textos(w) == ("o Item do Backlog está em Entregue; nada rodando", "chat", "a próxima Sprint")
     assert w["portoes"][2]["cor"] == "ok"
 
 
@@ -1017,7 +1017,7 @@ def test_onde_bilhete_entregue_ao_ponte_md_sem_execucao(notas):
     w = _onde(notas, _h("18:40:00"), coluna="Entregue")["onde"]
     assert w["lote"] == {"etapa": "Fase 7", "lote": "2"} and (w["situacao"], w["destaque"]) == ("bilhete", 2)
     assert [e["texto"] for e in w["etapas"]][:4] == ["TASK-6", "feito", "bilhete no ponte.md, sem execução", "a seguir"]
-    assert _textos(w) == ("o bilhete está no ponte.md, ainda sem execução", "chat, que entrega pela ponte", "o Claude Code executa o lote")
+    assert _textos(w) == ("o bilhete está no ponte.md, ainda sem execução", "chat, que entrega pela ponte", "o Claude Code executa a Sprint")
     assert w["etapas"][3]["texto"] == "a seguir"  # os itens e o tempo do lote anterior não entram
 
 
@@ -1088,7 +1088,7 @@ def test_lote_da_fila_rodando_mostra_a_posicao_e_o_proximo(notas):
     (pasta / "fila.json").write_text(json.dumps({"posicao": 2, "total": 3, "ids": ["a1"]}), encoding="utf-8")
     _na_fila(notas, "2-lote-3.md", "3", "o terceiro lote")
     f = _ao_vivo(notas, _h("18:03:00"))["fila"]
-    assert f["texto"] == "Fila: lote 2 de 3 · próximo: Lote 3, o terceiro lote" and f["parada"] is False
+    assert f["texto"] == "Fila: Sprint 2 de 3 · próxima: Sprint 3, o terceiro lote" and f["parada"] is False
 
 
 def test_primeiro_lote_com_bilhetes_esperando(notas):
@@ -1096,7 +1096,7 @@ def test_primeiro_lote_com_bilhetes_esperando(notas):
     _na_fila(notas, "1-lote-2.md", "2", "o segundo")
     _na_fila(notas, "2-lote-3.md", "3", "o terceiro")
     f = _ao_vivo(notas, _h("18:03:00"))["fila"]
-    assert f["situacao"] == "aguardando" and f["texto"] == "Fila: lote 1 de 3 · próximo: Lote 2, o segundo"
+    assert f["situacao"] == "aguardando" and f["texto"] == "Fila: Sprint 1 de 3 · próxima: Sprint 2, o segundo"
 
 
 def test_fila_parada_mostra_o_motivo_e_quantos_esperam(notas):
@@ -1113,7 +1113,7 @@ def test_fila_que_ainda_nao_comecou_aguarda_e_nao_aparece_parada(notas):
     _na_fila(notas, "1-lote-2.md", "2", "o segundo")
     f = _ao_vivo(notas, _h("18:30:00"), vivo=False)["fila"]
     assert f["situacao"] == "aguardando" and f["parada"] is False and f["comecou"] is False
-    assert f["texto"] == "1 bilhete(s) esperando; a fila começa quando o primeiro lote for entregue"
+    assert f["texto"] == "1 bilhete(s) esperando; a fila começa quando a primeira Sprint for entregue"
 
 
 @pytest.mark.parametrize(("estado", "caiu"), [("rodando", True), ("terminado", False)])
@@ -1121,7 +1121,7 @@ def test_executor_que_caiu_com_bilhete_visto_aparece_parado(notas, estado, caiu)
     _execucao(notas, {"estado": estado, "inicio": _h("18:00:00"), "fila_vista": {"hora": _h("18:05:00"), "bilhetes": ["1-lote-2.md"]}}, LOTE)
     _na_fila(notas, "1-lote-2.md", "2", "o segundo")
     f = _ao_vivo(notas, _h("18:30:00"), vivo=False)["fila"]
-    assert f["situacao"] == "parou" and f["parada"] and f["texto"].startswith("A fila parou: o lote, com bilhete já esperando")
+    assert f["situacao"] == "parou" and f["parada"] and f["texto"].startswith("A fila parou: a Sprint, com bilhete já esperando")
     assert ("(o processo caiu)" in f["texto"]) is caiu
 
 
@@ -1143,11 +1143,11 @@ def test_passagem_que_caiu_aparece_parada(notas):
 def test_ultimo_da_fila_e_fila_que_terminou(notas):
     pasta = _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, LOTE)
     (pasta / "fila.json").write_text(json.dumps({"posicao": 3, "total": 3, "ids": ["a1", "a2"]}), encoding="utf-8")
-    assert _ao_vivo(notas, _h("18:03:00"))["fila"]["texto"] == "Fila: lote 3 de 3 · último da fila"
+    assert _ao_vivo(notas, _h("18:03:00"))["fila"]["texto"] == "Fila: Sprint 3 de 3 · última da fila"
     est = json.loads((pasta / "estado.json").read_text(encoding="utf-8"))
     est.update(estado="terminado", fim=_h("18:20:00"), fila={"situacao": "terminou", "posicao": 3, "total": 3})
     (pasta / "estado.json").write_text(json.dumps(est), encoding="utf-8")
-    assert _ao_vivo(notas, _h("18:30:00"), vivo=False)["fila"]["texto"] == "A fila terminou: lote 3 de 3 · nenhum bilhete esperando"
+    assert _ao_vivo(notas, _h("18:30:00"), vivo=False)["fila"]["texto"] == "A fila terminou: Sprint 3 de 3 · nenhum bilhete esperando"
 
 
 def test_o_observa_le_so_o_fila_json_e_os_bilhetes_que_esperam(notas):
@@ -1179,7 +1179,7 @@ def test_a_pagina_mostra_a_linha_so_com_fila_e_escapa_o_texto(notas):
     _na_fila(notas, "2-lote-3.md", "3", HTML_MAU)
     tela = _js("telaVivo(d,{})", d=_ao_vivo(notas, _h("18:03:00")))
     linha = tela[tela.index('class="filalinha"'):]
-    assert 'data-fila="em-curso"' in linha and "Fila: lote 2 de 3 · próximo: Lote 3, &lt;img" in linha
+    assert 'data-fila="em-curso"' in linha and "Fila: Sprint 2 de 3 · próxima: Sprint 3, &lt;img" in linha
     assert "<img" not in tela and "<script" not in tela
     assert tela.index("filalinha") < tela.index('class="itens"')  # no cartão do lote, logo abaixo do título
     parada = _js("vLinhaFila(f)", f={"texto": HTML_MAU, "parada": True})
@@ -1205,3 +1205,32 @@ def test_botao_parar_de_execucao_encerrada_sem_fila_segue_recusado(servidor, not
     _na_fila(notas, "1-lote-2.md", "2", "o segundo")  # bilhete esperando, mas o executor já saiu: não é o intervalo
     status, _, corpo = _post(servidor, _pedido(modo="agora"), _cab(servidor))
     assert status == 409 and "não está rodando" in json.loads(corpo)["erro"] and not (pasta / "parar").exists()
+
+
+# ── As duas palavras: Sprint no lugar de Lote ─────────────────────────────────────────
+
+
+def test_ao_vivo_com_a_sprint_no_bilhete_e_no_andamento(notas):
+    """O bilhete do chat com "Fase: 7 · Sprint: 1" e o andamento com "## Itens da Sprint atual (Fase 7 · Sprint 1)":
+    os itens contam e o bloco "Onde estamos" mostra o item em curso, como com Lote. Antes: sem lote e sem itens."""
+    (notas / "andamento.md").write_text(ANDAMENTO.replace("## Itens do lote atual (Fase 7 · Lote 1)",
+                                                          "## Itens da Sprint atual (Fase 7 · Sprint 1)"), encoding="utf-8")  # fmt: skip
+    (notas / "ponte.md").write_text("# ponte\n\n" + IDA.format(lote=1, card="TASK-5").replace("Lote: 1", "Sprint: 1"), encoding="utf-8")
+    _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, LOTE)
+    d = _onde(notas, _h("18:05:07"))
+    assert d["itens_titulo"] == "Fase 7 · Lote 1"
+    assert [i["estado"] for i in d["itens"]] == ["feito", "em curso", "pendente"]
+    w = d["onde"]
+    assert w["lote"] == {"etapa": "Fase 7", "lote": "1"} and [c["id"] for c in w["cards"]] == ["TASK-5"]
+    assert w["etapas"][3]["texto"] == "tarefa 2 de 3 · 5 min" and w["etapas"][3]["item"] == "2. Agente em cada evento"
+
+
+def test_bilhete_da_fila_com_sprint_mostra_o_numero(notas):
+    _execucao(notas, {"estado": "rodando", "inicio": _h("18:00:00")}, LOTE)
+    (notas / "fila").mkdir()
+    (notas / "fila" / "1-lote-2.md").write_text(BILHETE_FILA.format(lote="2", assunto="o segundo").replace("Lote: 2", "Sprint: 2"),
+                                                encoding="utf-8")  # fmt: skip
+    assert "Sprint: 2" in (notas / "fila" / "1-lote-2.md").read_text(encoding="utf-8")
+    esperando = observa.Fontes(notas).bilhetes_da_fila(None)["esperando"]
+    assert [(e["etapa"], e["lote"], e["assunto"]) for e in esperando] == [("Fase 7", "2", "o segundo")]
+    assert _ao_vivo(notas, _h("18:03:00"))["fila"]["texto"] == "Fila: Sprint 1 de 2 · próxima: Sprint 2, o segundo"

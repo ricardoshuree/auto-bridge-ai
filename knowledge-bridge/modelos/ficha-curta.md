@@ -6,7 +6,7 @@
 | Data | 24/12/2026 |
 | Fonte | `knowledge-bridge\ciclo\ciclo.md` (duas trilhas) |
 | Origem | Nosso método + Superpowers (E5) + Ponytail (E1 ultra, E4) |
-| Uso | Ajuste de 1 lote. Substitui o DET na trilha curta; o Portão 1 é o sim desta ficha. Copiar e trocar cada `<campo>`. |
+| Uso | Ajuste de 1 Sprint. Substitui o DET na trilha curta; o Gate 1 é o sim desta ficha. Copiar e trocar cada `<campo>`. |
 
 ---
 
@@ -16,12 +16,12 @@
 | Campo | Valor |
 |---|---|
 | Data | <dd/mm/aaaa> |
-| Card | <TASK-N, o card do quadro do Backlog.md; o bilhete o cita na linha Card> |
-| Trilha | curta (1 lote) |
+| Item do Backlog | <TASK-N, o Item do Backlog do quadro do Backlog.md; o bilhete o cita na linha Card> |
+| Trilha | curta (1 Sprint) |
 
 ## Pedido
 
-<o que o dono pediu, nas palavras dele>
+<o que o Product Owner pediu, nas palavras dele>
 
 ## Isto precisa existir?
 
@@ -32,18 +32,18 @@
 - Lista genérica (`knowledge-bridge\regras\nunca-se-corta.md`) e `regras_do_dominio` do `bridge.yaml`.
 - <o que este ajuste, em especial, não pode tocar>
 
-## Itens
+## Tarefas
 
-1. <item> · <arquivo ou parte do sistema>
+1. <tarefa> · <arquivo ou parte do sistema>
 2. ...
 
 ## Critério de aceite
 
 - <como se confere que ficou pronto, medido: teste, comando, saída esperada>
 
-## Sim do dono
+## Sim do Product Owner
 
-- [ ] Aprovado em <dd/mm/aaaa hh:mm> · <observação do dono, se houver>
+- [ ] Aprovado em <dd/mm/aaaa hh:mm> · <observação do Product Owner, se houver>
 ```
 
 ---
@@ -55,4 +55,4 @@
 | A ficha curta no lugar do DET | Superpowers, E5 (a cerimônia cresce com o tamanho; a aprovação nunca diminui) |
 | Isto precisa existir? | Ponytail, E1 (nível ultra) |
 | Nunca se corta | Ponytail, E4 + nosso método |
-| Pedido, itens, critério de aceite, sim do dono | Nosso método |
+| Pedido, tarefas, critério de aceite, sim do Product Owner | Nosso método |

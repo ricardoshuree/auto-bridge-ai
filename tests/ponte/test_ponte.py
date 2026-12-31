@@ -216,7 +216,7 @@ def test_parada_automatica_invalida_recusa_a_entrega_com_campo_valor_e_motivo(re
         ponte.entregar("execute o lote", lancador=lancador)
     texto = str(e.value)
     assert texto.startswith("Entrega recusada, nada foi criado nem lançado: custo.parada_lote_usd inválido")
-    assert f": {valor} ({motivo})" in texto and "null para lote sem parada automática" in texto
+    assert f": {valor} ({motivo})" in texto and "null para Sprint sem parada automática" in texto
     assert texto.endswith("Depois, entregue de novo; o Claude Desktop não precisa reiniciar.") and texto.count("Corrija") == 1
     _nada_criado(lancador)
 
@@ -229,7 +229,7 @@ def test_aviso_de_custo_invalido_nao_recusa_e_volta_no_resultado(repo, linha, va
     assert len(lancador.chamadas) == 1 and (_exec() / r["id"]).is_dir()
     (aviso,) = r["avisos_configuracao"]
     assert aviso.startswith("custo.teto_lote_usd inválido") and f": {valor} ({motivo})" in aviso
-    assert aviso.endswith("O lote segue sem o aviso de custo.")
+    assert aviso.endswith("A Sprint segue sem o aviso de custo.")
     proximo = json.loads(servidor._json(servidor._proximo_da_entrega(dict(r))))["proximo"]
     assert proximo.endswith(servidor.AVISO_CONFIGURACAO)
 
@@ -499,7 +499,7 @@ def test_continuacao_com_zero_turnos_volta_vazia(repo):
 def test_primeira_entrega_com_zero_turnos_volta_vazia(repo):
     est = _executar(_cliente_com_turnos(0))
     assert est["estado"] == ponte.ESPERANDO and est["vazia"] is True
-    for t in ("a entrega voltou vazia", "zero turnos", "o lote não começou", "nada foi feito",
+    for t in ("a entrega voltou vazia", "zero turnos", "a Sprint não começou", "nada foi feito",
               "a mesma mensagem pode ser reenviada"):  # fmt: skip
         assert t in est["motivo"], (t, est["motivo"])
     assert "continuação" not in est["motivo"]
@@ -510,8 +510,8 @@ def test_andamento_e_proximo_da_execucao_vazia(repo):
     resp = json.loads(servidor.andamento())
     assert resp["execucao"]["estado"] == ponte.ESPERANDO and resp["execucao"]["vazia"] is True
     texto = resp["proximo"]
-    for t in ("voltou vazia", "nada foi feito", "Conte ao dono", "não é uma pergunta do Claude Code",
-              "a mesma mensagem", "ponte_teste_responder", "só com o sim do dono", "nunca reenvia sozinha"):  # fmt: skip
+    for t in ("voltou vazia", "nada foi feito", "Conte ao Product Owner", "não é uma pergunta do Claude Code",
+              "a mesma mensagem", "ponte_teste_responder", "só com o sim do Product Owner", "nunca reenvia sozinha"):  # fmt: skip
         assert t in texto, (t, texto)
     assert "bilhete parcial" not in texto
     _sem_nome_de_agendar(texto)
@@ -708,7 +708,7 @@ def test_proximo_da_entrega_e_da_resposta_manda_agendar_a_volta(repo, monkeypatc
         fim = texto.index("ponte_teste_bilhete")
         sem = texto.index('"terminou"')
         assert agendar < volta < fim < sem, texto  # nesta ordem
-        assert "daqui a 10 minutos" in texto and "diga a hora ao dono" in texto
+        assert "daqui a 10 minutos" in texto and "diga a hora ao Product Owner" in texto
         assert "sem esperar a pergunta" in texto and "observa" in texto
         _sem_nome_de_agendar(texto)
 
@@ -720,7 +720,7 @@ def test_proximo_da_entrega_diz_que_a_volta_so_confere(repo, monkeypatch):
     for texto in (json.loads(servidor.entregar("lote"))["proximo"],
                   json.loads(servidor.responder("segue"))["proximo"]):  # fmt: skip
         assert "só conferir e contar o resultado" in texto, texto
-        for t in ("não entrega outro lote", "não junta branch", "não publica", "mesmo com um sim dado antes",
+        for t in ("não entrega outra Sprint", "não junta branch", "não publica", "mesmo com um sim dado antes",
                   "à espera da resposta dele"):  # fmt: skip
             assert t in texto, (t, texto)
         assert texto.index("não publica") < texto.index('"terminou"'), texto
@@ -728,7 +728,7 @@ def test_proximo_da_entrega_diz_que_a_volta_so_confere(repo, monkeypatch):
 
 def test_proximo_do_andamento_terminado_diz_que_a_volta_so_confere(repo):
     resp = _andamento_no_estado(repo, ponte.TERMINADO)
-    for t in ("não entregue outro lote", "não junte branch", "não publique"):
+    for t in ("não entregue outra Sprint", "não junte branch", "não publique"):
         assert t in resp["proximo"], (t, resp["proximo"])
 
 
@@ -748,11 +748,11 @@ def _andamento_no_estado(repo, estado: str | None, lancador=lambda p: os.getpid(
 @pytest.mark.parametrize(
     ("estado", "trechos"),
     [
-        (ponte.RODANDO, ("agende outra volta", "10 minutos", "diga a hora ao dono")),
+        (ponte.RODANDO, ("agende outra volta", "10 minutos", "diga a hora ao Product Owner")),
         (ponte.TERMINADO, ("ponte_teste_bilhete", "confira", "sem esperar a pergunta", "Voltar não é aprovar")),
-        (ponte.ESPERANDO, ("ponte_teste_bilhete", "explique", "o que o dono decide", "ponte_teste_responder")),
-        (ponte.PARADO, ("interrompido", "explique", "o que o dono decide")),
-        (ponte.ERRO, ("erro", "explique", "o que o dono decide")),
+        (ponte.ESPERANDO, ("ponte_teste_bilhete", "explique", "o que o Product Owner decide", "ponte_teste_responder")),
+        (ponte.PARADO, ("interrompida", "explique", "o que o Product Owner decide")),
+        (ponte.ERRO, ("erro", "explique", "o que o Product Owner decide")),
     ],
 )
 def test_proximo_do_andamento_em_cada_estado(repo, estado, trechos):
@@ -766,7 +766,7 @@ def test_proximo_do_andamento_em_cada_estado(repo, estado, trechos):
 def test_proximo_do_andamento_com_parou(repo):
     resp = _andamento_no_estado(repo, None, lancador=lambda p: 999_999_999)
     assert "PAROU" in resp and resp["proximo"].startswith("PAROU")
-    assert "explique" in resp["proximo"].lower() and "o que o dono decide" in resp["proximo"]
+    assert "explique" in resp["proximo"].lower() and "o que o Product Owner decide" in resp["proximo"]
 
 
 def _parou_de_mentira(repo) -> tuple[Path, dict]:
@@ -844,18 +844,18 @@ def test_autonomia_false_ou_ausente_devolve_false_e_os_textos_de_hoje(repo, monk
 def test_os_textos_de_hoje_nao_mudaram():
     """Os textos com false são os de antes deste lote (trechos que só existiam neles)."""
     assert servidor.PROXIMO_ENTREGA.startswith("Agende agora, nesta mesma resposta, uma volta a esta conversa para daqui a 10 "
-                                               "minutos e diga a hora ao dono; a mensagem agendada pede só conferir e contar o resultado.")  # fmt: skip
-    assert "Na volta, o chat não entrega outro lote, não junta branch e não publica, mesmo com um sim dado antes" in servidor.PROXIMO_ENTREGA
+                                               "minutos e diga a hora ao Product Owner; a mensagem agendada pede só conferir e contar o resultado.")  # fmt: skip
+    assert "Na volta, o chat não entrega outra Sprint, não junta branch e não publica, mesmo com um sim dado antes" in servidor.PROXIMO_ENTREGA
     assert servidor.PROXIMO_ANDAMENTO[ponte.TERMINADO].endswith(
-        "Voltar não é aprovar: não entregue outro lote, não junte branch e não publique; o que depende do dono fica "
+        "Voltar não é aprovar: não entregue outra Sprint, não junte branch e não publique; o que depende do Product Owner fica "
         "preparado, à espera da resposta dele.")  # fmt: skip
     assert servidor.PROXIMO_ANDAMENTO[ponte.RODANDO] == (
-        "Ainda rodando: diga ao dono, em uma linha, em que item está, agende outra volta a esta conversa para daqui a "
-        "10 minutos e diga a hora ao dono.")  # fmt: skip
+        "Ainda rodando: diga ao Product Owner, em uma linha, em que tarefa está, agende outra volta a esta conversa para daqui a "
+        "10 minutos e diga a hora ao Product Owner.")  # fmt: skip
 
 
 NUNCA_COM_AUTONOMIA = ("publicar no GitHub público", "reiniciar programa", "aprovar pedido de permissão",
-                       "contornar passo barrado", "seguir lote parado, com erro, vazio ou esperando")  # fmt: skip
+                       "contornar passo barrado", "seguir Sprint parada, com erro, vazia ou esperando")  # fmt: skip
 
 
 @pytest.mark.parametrize("linha", ["autonomia: true\n", "autonomia: TRUE\n"])
@@ -866,13 +866,13 @@ def test_autonomia_true_na_entrega_e_na_resposta_pede_revisar_e_seguir_a_fila(re
         assert r["autonomia"] is True and texto == servidor.PROXIMO_ENTREGA_AUTONOMIA
         assert "a mensagem agendada pede conferir, revisar e, passando em todos os critérios, seguir a fila" in texto
         for t in ("revise pelos critérios do trabalho.md §9", "grave a revisão (bridge-notes/revisoes/<id da execução>.json)",
-                  "leve o card a Entregue", "entregue o próximo lote da fila aprovada pelo dono, com a junção no item 1",
-                  "conte ao dono o que aprovou, por quê, e o que vale ele olhar",
-                  "Falhando um, ou sem próximo lote na fila, pare e conte ao dono", *NUNCA_COM_AUTONOMIA):  # fmt: skip
+                  "leve o Item do Backlog a Entregue", "entregue a próxima Sprint da fila aprovada pelo Product Owner, com a junção na tarefa 1",
+                  "conte ao Product Owner o que aprovou, por quê, e o que vale ele olhar",
+                  "Falhando um, ou sem próxima Sprint na fila, pare e conte ao Product Owner", *NUNCA_COM_AUTONOMIA):  # fmt: skip
             assert t in texto, (t, texto)
         ordem = [texto.index(x) for x in ("Agende agora", "ponte_teste_andamento", "ponte_teste_bilhete", "Nunca,", '"terminou"')]
         assert ordem == sorted(ordem), texto
-        assert "só conferir e contar" not in texto and "não entrega outro lote" not in texto
+        assert "só conferir e contar" not in texto and "não entrega outra Sprint" not in texto
         _sem_nome_de_agendar(texto)
 
 
@@ -889,7 +889,7 @@ def test_autonomia_true_no_andamento_muda_so_rodando_e_terminado(repo):
         time.sleep(1.1)  # id novo (data e hora no nome)
     terminado = servidor.PROXIMO_ANDAMENTO_AUTONOMIA[ponte.TERMINADO]
     assert terminado.startswith("Terminado: leia o bilhete com ponte_teste_bilhete")
-    for t in ("revise pelos critérios do trabalho.md §9", "leve o card a Entregue", "fila aprovada pelo dono", *NUNCA_COM_AUTONOMIA):
+    for t in ("revise pelos critérios do trabalho.md §9", "leve o Item do Backlog a Entregue", "fila aprovada pelo Product Owner", *NUNCA_COM_AUTONOMIA):
         assert t in terminado, t
     assert servidor.PROXIMO_ANDAMENTO_AUTONOMIA[ponte.RODANDO].endswith(
         "seguir a fila.") and "10 minutos" in servidor.PROXIMO_ANDAMENTO_AUTONOMIA[ponte.RODANDO]  # fmt: skip
@@ -974,6 +974,11 @@ def test_executor_destacado_roda_e_registra(repo, monkeypatch):
     est = _esperar(_exec() / r["id"], ponte.ESTADOS_FINAIS)
     assert est["estado"] == ponte.ESPERANDO  # o cliente falso não grava bilhete
     assert est["sessao"] == "sessao-falsa" and est["pid"] != os.getpid()
+    lanc = est["lancamento"]  # a execução de mentira completa, pelo caminho de verdade
+    assert est["pid_inicio"] and lanc["pid_inicio"]
+    if sys.platform == "win32":  # fora do grupo do Claude Desktop (abaixo dele, conferido; no terminal, nada a deixar)
+        assert lanc["caminho"] == ponte.CAMINHO_NOVO and lanc["conferencia"] in ("fora", "sem grupo", "acabou"), lanc
+        assert "aviso_atualizacao" not in r and r["caminho"] == ponte.CAMINHO_NOVO
 
 
 def test_executor_destacado_para_pela_acao_parar(repo, monkeypatch):
@@ -1431,6 +1436,23 @@ def test_fase_e_lote_lidos_do_bilhete(repo):
     assert ponte.etapa_e_lote_do_pedido() == {"etapa": "Fase 2", "lote": "1"}
 
 
+@pytest.mark.parametrize(("linha", "etapa"), [("Fase: 10 · Sprint: 43\n", "Fase 10"), ("Release: 1 · Sprint: 43\n", "Onda 1"),
+                                              ("Onda: 1 · Sprint: 43\n", "Onda 1"), ("Release: 1 · Lote: 43\n", "Onda 1")])  # fmt: skip
+def test_bilhete_com_sprint_entregue_com_o_numero_certo(repo, linha, etapa):
+    """A linha fixa com Sprint (e Release no lugar de Onda) grava a mesma etapa e o mesmo lote no pedido.json e no
+    estado.json; antes, o pedido ficava com "?"."""
+    _bilhete_do_chat(repo, linha)
+    r = ponte.entregar("execute a sprint 43", lancador=_lancador_vivo)
+    for arq in ("pedido.json", "estado.json"):
+        dados = ponte.ler_json(_exec() / r["id"] / arq)
+        assert (dados["etapa"], dados["lote"]) == (etapa, "43"), arq
+
+
+def test_bilhete_que_so_cita_sprint_no_meio_da_frase_fica_interrogacao(repo):
+    _bilhete_do_chat(repo, "Este pedido cita Fase: 10 · Sprint: 43 no meio de uma frase.\n")
+    assert ponte.etapa_e_lote_do_pedido() == {"etapa": "?", "lote": "?"}
+
+
 def test_sem_a_linha_fica_interrogacao(repo):
     _bilhete_do_chat(repo, "")  # bilhete sem a linha fixa: nunca adivinhar pelo "Lote: 16"
     assert ponte.etapa_e_lote_do_pedido() == {"etapa": "?", "lote": "?"}
@@ -1651,7 +1673,7 @@ def test_tool_placar_devolve_o_placar_do_ensaio(repo):
 
 def test_tool_placar_sem_placar_diz_o_comando(repo):
     r = json.loads(servidor.placar())
-    assert "nenhum placar" in r["aviso"].lower() and "placar.py" in r["comando"]
+    assert "nenhuma métrica" in r["aviso"].lower() and "placar.py" in r["comando"]
     pasta = _exec() / ponte.entregar("x", lancador=_lancador_vivo)["id"]
     r = json.loads(servidor.placar(pasta.name))
     assert pasta.name in r["aviso"] and f"--execucao {pasta.name}" in r["comando"]
@@ -1731,7 +1753,7 @@ def test_checar_devolve_as_tres_checagens_e_so_le(repo):
     det = repo / caminho_det.replace("\\", "/")
     # a etapa e o lote do último bilhete da amostra ("Fase: N · Lote: M" vira "Fase N · Lote M")
     linha_lote = [li for li in AMOSTRA_BILHETES.read_text(encoding="utf-8").splitlines() if li.startswith("Fase:")][-1]
-    etapa_lote = " · ".join(p.replace(":", "") for p in linha_lote.split(" · ")[:2])
+    etapa_lote = " · ".join(p.replace(":", "") for p in linha_lote.split(" · ")[:2]).replace(" · Lote ", " · Sprint ")  # o nome da tela
     det.parent.mkdir(parents=True)
     shutil.copyfile(AMOSTRA_BILHETES.parent / "det_amostra.md", det)
     (repo / "codigo.py").write_text("x = 1\n# shortcut: provisório\n", encoding="utf-8")
@@ -2136,6 +2158,18 @@ def test_pagina_com_o_endereco_quando_o_start_da_certo(tmp_path):
 
 
 @so_windows
+def test_pagina_com_o_aviso_do_start_que_nao_impede(tmp_path):
+    """O start que avisa e sai com 0 (a rede salva que só vale ao reiniciar): a página volta, com o aviso junto."""
+    arq = _start_falso(tmp_path, "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n"  # como o start.ps1 de verdade
+                       "[Console]::Out.WriteLine('AVISO  a rede está ligada no bridge.yaml: falta reiniciar.')\n"
+                       "[Console]::Out.WriteLine('O observa já está no ar (pid 1, desde 08:00): não subi outro.')\n"
+                       "[Console]::Out.WriteLine('   neste computador: http://127.0.0.1:8799/')\n"
+                       "[Console]::Out.WriteLine('   navegador: não abri (já está aberta)')\nexit 0\n")  # fmt: skip
+    assert ABRIR_PAGINA_DE_VERDADE(arq) == ("http://127.0.0.1:8799/ · navegador: não abri (já está aberta) · "
+                                            "AVISO  a rede está ligada no bridge.yaml: falta reiniciar.")  # fmt: skip
+
+
+@so_windows
 def test_pagina_com_o_motivo_quando_o_start_falha(tmp_path):
     arq = _start_falso(tmp_path, "Write-Output 'ERRO  porta 8701 ocupada por x (pid 7). Nada foi encerrado.'\n"
                        "Write-Output '   -> troque a porta'\nexit 1\n")  # fmt: skip
@@ -2332,12 +2366,12 @@ def lote3(repo, monkeypatch):
 
 def test_pedido_antes_da_primeira_ferramenta(lote3):
     est, pasta, resp = _com_roteiro(
-        [("ferramenta", None), ("item", 1), ("bilhete", "1 parcial: parado pelo operador no fim do item 1"), ("ferramenta", None)],
+        [("ferramenta", None), ("item", 1), ("bilhete", "1 parcial: parado pelo operador no fim da tarefa 1"), ("ferramenta", None)],
         antes=lambda p: ponte.pedir_parada_no_item(p.name),
     )
     assert _recados(resp) == [True, False]
     assert resp[0]["hookSpecificOutput"] == {"hookEventName": "PostToolUse", "additionalContext": executor.RECADO_PARADA}
-    assert est["estado"] == ponte.PARADO and est["motivo"] == "parado pelo operador no fim do item 1"
+    assert est["estado"] == ponte.PARADO and est["motivo"] == "parado pelo operador no fim da tarefa 1"
     assert est["parado_em"] and est["recado_entregue_em"] and est["primeiro_pendente"].startswith("2/3")
     tipos = [e["tipo"] for e in ponte.ler_eventos(pasta, ultimos=50)]
     assert tipos.count("recado_entregue") == 1 and tipos.count("parar") == 1
@@ -2347,7 +2381,7 @@ def test_pedido_durante_o_lote_vale_na_ferramenta_seguinte(lote3):
     est, pasta, resp = _com_roteiro([("ferramenta", None), ("item", 1), ("ferramenta", None), ("pedido",),
                                      ("ferramenta", None), ("item", 2), ("bilhete", "1 parcial: falta o item 3")])  # fmt: skip
     assert _recados(resp) == [False, False, True]
-    assert est["estado"] == ponte.PARADO and est["motivo"] == "parado pelo operador no fim do item 2"
+    assert est["estado"] == ponte.PARADO and est["motivo"] == "parado pelo operador no fim da tarefa 2"
 
 
 def test_pedido_repetido_nao_muda_nada(lote3):
@@ -2356,7 +2390,7 @@ def test_pedido_repetido_nao_muda_nada(lote3):
     assert _recados(resp) == [True, False, False]
     eventos = ponte.ler_eventos(pasta, ultimos=50)
     assert [e["tipo"] for e in eventos].count("parar") == 1
-    assert est["motivo"] == "parado pelo operador no fim do item"  # nenhum [x] no andamento: sem o número
+    assert est["motivo"] == "parado pelo operador no fim da tarefa"  # nenhum [x] no andamento: sem o número
 
 
 def test_pedido_com_subagente_em_curso_espera_o_principal(lote3):
@@ -2389,7 +2423,7 @@ def test_pedido_sem_ferramenta_depois_nao_entrega_recado(lote3):
 
 def test_bilhete_completo_com_item_sem_x_fica_parado(lote3):
     est, pasta, resp = _com_roteiro([("pedido",), ("ferramenta", None), ("item", 1), ("bilhete", "1 completo")])
-    assert est["estado"] == ponte.PARADO and est["motivo"].endswith("item 1")
+    assert est["estado"] == ponte.PARADO and est["motivo"].endswith("tarefa 1")
 
 
 def test_parar_agora_depois_do_pedido(lote3):
@@ -2582,11 +2616,11 @@ def test_chega_no_limite_e_para_no_fim_do_item_pelo_mesmo_caminho_do_botao(auto)
     _parada(auto, "1")
     est, pasta, resp = _com_custo([("ferramenta", None), ("custo", 0.5), ("item", 1), ("ferramenta", None),
                                    ("custo", 1.2), ("ferramenta", None), ("ferramenta", None), ("item", 2),
-                                   ("bilhete", "1 parcial: parado pelo limite de US$ 1 no fim do item 2")])  # fmt: skip
+                                   ("bilhete", "1 parcial: parado pelo limite de US$ 1 no fim da tarefa 2")])  # fmt: skip
     assert _recados(resp) == [False, False, True, False]
     recado = resp[2]["hookSpecificOutput"]["additionalContext"]
-    assert "limite de US$ 1" in recado and "parado pelo limite de US$ 1 no fim do item k" in recado
-    assert est["estado"] == ponte.PARADO and est["motivo"] == "parado pelo limite de US$ 1 no fim do item 2"
+    assert "limite de US$ 1" in recado and "parado pelo limite de US$ 1 no fim da tarefa k" in recado
+    assert est["estado"] == ponte.PARADO and est["motivo"] == "parado pelo limite de US$ 1 no fim da tarefa 2"
     assert est["parada_origem"] == "limite" and est["limite_custo_usd"] == 1.2 and est["limite_atingido_em"]
     assert (pasta / ponte.ARQUIVO_PARAR_NO_ITEM).read_text(encoding="utf-8") == est["limite_atingido_em"]
     (parar,) = _eventos(pasta, "parar")
@@ -2599,7 +2633,7 @@ def test_chega_no_limite_e_para_no_fim_do_item_pelo_mesmo_caminho_do_botao(auto)
 def test_igual_ao_limite_ja_conta_e_valor_com_centavos_no_texto(auto):
     _parada(auto, "2.5")
     est, pasta, resp = _com_custo([("custo", 2.5), ("ferramenta", None), ("item", 1), ("bilhete", "1 parcial")])
-    assert est["motivo"] == "parado pelo limite de US$ 2,50 no fim do item 1"
+    assert est["motivo"] == "parado pelo limite de US$ 2,50 no fim da tarefa 1"
 
 
 def test_nao_chega_no_limite_termina_como_sempre(auto):
@@ -2625,7 +2659,7 @@ def test_pedido_do_operador_antes_vale_o_dele_e_um_recado_so(auto):
                                    ("pedido",), ("item", 1), ("bilhete", "1 parcial")])  # fmt: skip
     assert _recados(resp) == [True, False]
     assert resp[0]["hookSpecificOutput"]["additionalContext"] == executor.RECADO_PARADA
-    assert est["motivo"] == "parado pelo operador no fim do item 1" and est["parada_origem"] == "operador"
+    assert est["motivo"] == "parado pelo operador no fim da tarefa 1" and est["parada_origem"] == "operador"
     (parar,) = _eventos(pasta, "parar")
     assert parar["origem"] == "operador"
     assert "limite_atingido_em" not in est
@@ -2657,7 +2691,7 @@ def test_parar_agora_segue_valendo_depois_do_pedido_automatico(auto):
 def test_continuacao_recomeca_a_conta(auto):
     _parada(auto, "1")
     est, pasta, resp = _com_custo([("custo", 1.2), ("ferramenta", None), ("item", 1), ("bilhete", "1 parcial")])
-    assert est["motivo"] == "parado pelo limite de US$ 1 no fim do item 1"
+    assert est["motivo"] == "parado pelo limite de US$ 1 no fim da tarefa 1"
     time.sleep(1.1)
     est2, pasta2, resp2 = _com_custo([("custo", 0.6), ("ferramenta", None), ("item", 2), ("item", 3),
                                       ("bilhete", "1 completo")], responder="continue do item 2")  # fmt: skip
@@ -2681,7 +2715,7 @@ def test_valor_invalido_vira_aviso_e_o_lote_segue_sem_parada(auto, linha, valor,
     assert est["estado"] == ponte.TERMINADO and est["limites_lote"] == {"teto_lote_usd": 8, "parada_lote_usd": None}
     (aviso,) = _eventos(pasta, "aviso")
     assert aviso["campo"] == "custo.parada_lote_usd" and aviso["valor"] == valor and aviso["motivo"] == motivo
-    assert aviso["texto"].startswith("lote sem parada automática") and "null para lote sem parada automática" in aviso["texto"]
+    assert aviso["texto"].startswith("Sprint sem parada automática") and "null para Sprint sem parada automática" in aviso["texto"]
     assert not _eventos(pasta, "parar")
 
 
@@ -2692,7 +2726,7 @@ def test_sem_contador_avisa_logo_e_segue_sem_parada(auto, monkeypatch):
     assert est["estado"] == ponte.TERMINADO
     assert est["parada_inativa_motivo"] == executor.SEM_CONTADOR_NO_COMMIT
     (aviso,) = [a for a in _eventos(pasta, "aviso") if "parada automática" in a["texto"]]
-    assert aviso["texto"].startswith("a parada automática não vai funcionar neste lote: ")
+    assert aviso["texto"].startswith("a parada automática não vai funcionar nesta Sprint: ")
     assert not _eventos(pasta, "parar")
 
 
@@ -2740,9 +2774,9 @@ def test_nunca_max_budget_usd_com_a_parada_ligada(auto):
 
 
 def test_motivo_da_parada_e_dinheiro():
-    assert executor.motivo_da_parada("limite", 3, "2") == "parado pelo limite de US$ 3 no fim do item 2"
-    assert executor.motivo_da_parada("operador", 3, None) == "parado pelo operador no fim do item"
-    assert executor.motivo_da_parada(None, None, "1") == "parado pelo operador no fim do item 1"
+    assert executor.motivo_da_parada("limite", 3, "2") == "parado pelo limite de US$ 3 no fim da tarefa 2"
+    assert executor.motivo_da_parada("operador", 3, None) == "parado pelo operador no fim da tarefa"
+    assert executor.motivo_da_parada(None, None, "1") == "parado pelo operador no fim da tarefa 1"
     assert configuracao.dinheiro(12) == "US$ 12" and configuracao.dinheiro(0.5) == "US$ 0,50"
 
 

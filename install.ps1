@@ -902,7 +902,7 @@ function Invoke-InstalacaoProjeto($V) {
 
     $outros = @(Get-OutrosProjetos $copia)
     foreach ($o in $outros) {
-        if ($o.rodando) { Add-Aviso "há um lote rodando na ponte $($o.servidor) ($($o.raiz), execução $($o.rodando))" 'não reinicie o Claude Desktop até esse lote terminar' }
+        if ($o.rodando) { Add-Aviso "há uma Sprint rodando na ponte $($o.servidor) ($($o.raiz), execução $($o.rodando))" 'não reinicie o Claude Desktop até essa Sprint terminar' }
     }
 
     # 4. git init

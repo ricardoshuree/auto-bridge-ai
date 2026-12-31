@@ -158,7 +158,7 @@ SCRIPTS = [
                 "                 raiz é achado e usado onde está, com ou sem esta opção",
                 "--porta-observa  porta do observa do projeto, ou auto (a primeira livre a partir",
                 "                 da 8702 que nenhum outro projeto registrado usa)",
-                "--pelo-install   a lista final só com o que é do dono (o install.ps1 faz o resto)",
+                "--pelo-install   a lista final só com o que é do Product Owner (o install.ps1 faz o resto)",
                 "--sem-perguntas  não pergunta: campo obrigatório faltando vira erro",
             ]),
             ("ATENÇÃO", [
@@ -189,7 +189,7 @@ SCRIPTS = [
             ]),
             ("DEPOIS", [
                 "Reinicie o Claude Desktop pela bandeja (Sair, e abra de novo). Antes, confira se",
-                "nenhuma ponte tem lote rodando: o reinício derruba a execução.",
+                "nenhuma ponte tem Sprint rodando: o reinício derruba a execução.",
                 "Para tirar o método de um projeto inteiro, use o uninstall.ps1 (python ajuda.py",
                 "uninstall): ele faz o --remover, as linhas e a pasta, com cópia de segurança.",
             ]),
@@ -222,7 +222,7 @@ SCRIPTS = [
                 "(a) cópia de segurança em x_backup\\uninstall\\<projeto>.<data>\\ do modelo, conferida;",
                 "(b) para o observa da cópia; (c) tira o registro da ponte; (d) tira as linhas da",
                 "instalação do CLAUDE.md e do .gitignore; (e) git rm e um commit só disso, sem envio;",
-                "(f) apaga o que sobrou. Recusa, sem mudar nada, com lote rodando, merge pela metade",
+                "(f) apaga o que sobrou. Recusa, sem mudar nada, com Sprint rodando, merge pela metade",
                 "ou mudança por guardar no CLAUDE.md, no .gitignore ou na auto-bridge.",
             ]),
             ("ATENÇÃO", [
@@ -262,7 +262,7 @@ SCRIPTS = [
                 "por guardar ficam fora). Falhou um passo: volta ao branch e aos arquivos de antes.",
             ]),
             ("ATENÇÃO", [
-                "Recusa, sem mudar nada, com lote rodando, fora do git ou de um branch, merge pela",
+                "Recusa, sem mudar nada, com Sprint rodando, fora do git ou de um branch, merge pela",
                 "metade, mudança por guardar na base da cópia ou branch novo que já existe. A ponte",
                 "nova só vale depois do reinício do Claude Desktop. Campos novos chegam desligados.",
             ]),
@@ -279,7 +279,7 @@ SCRIPTS = [
             ("PARA QUE SERVE", [
                 "Sobe o observa sem janela (fica no ar com o terminal fechado) e abre a página",
                 "Ao vivo. A ponte já chama o start sozinha na entrega do bilhete: lance à mão para",
-                "ver a página fora de um lote, parar o observa ou ligar a rede.",
+                "ver a página fora de uma Sprint, parar o observa ou ligar a rede.",
             ]),
             ("COMO LANÇAR", [
                 "Subir e abrir a página (se já está no ar, não sobe outro):",
@@ -289,17 +289,19 @@ SCRIPTS = [
                 "$ " + _PS + r".\start.ps1 stop",
                 "$ " + _PS + r".\start.ps1 restart",
                 "$ " + _PS + r".\start.ps1 logs -n 80",
-                "Para ver de outro aparelho da mesma rede (celular, outro computador):",
+                "Para ver de outro aparelho da mesma rede (celular, outro computador): marque",
+                "\"Permitir abrir pela rede\" na aba Configurações e reinicie; só nesta subida:",
                 "$ " + _PS + r".\start.ps1 restart --rede",
                 "Subir sem abrir o navegador:",
                 "$ " + _PS + r".\start.ps1 start --sem-navegador",
             ]),
             ("PORTA", [
                 "execucao.porta_observa do bridge.yaml (null ou ausente: 8701). Porta com outro",
-                "programa ou com o observa de outro projeto: erro com o dono, e nada é encerrado.",
+                "programa ou com o observa de outro projeto: erro com o programa que ocupa a porta,",
+                "e nada é encerrado.",
             ]),
             ("ATENÇÃO", [
-                "Com --rede, quem estiver na mesma rede vê a tela (só leitura, sem senha; de outro aparelho a aba Configurações não salva). O start",
+                "Com a rede ligada, quem estiver na mesma rede vê a tela (só leitura, sem senha; de outro aparelho a aba Configurações não salva). O start",
                 "lê o firewall e, sem regra, mostra o comando de administrador: quem decide é você.",
                 "Se a página já está aberta, não abre outra: a aba se destaca sozinha.",
             ]),
@@ -311,21 +313,21 @@ SCRIPTS = [
         "apelido": "observa",
         "arquivo": "tools-bridge/observa/observa.py",
         "grupo": ACOMPANHAR,
-        "resumo": "Página no navegador: abas Ao vivo, Ciclo, Trilha, Placar, Backlog e Configurações (só esta grava: o aviso de custo e a parada automática do bridge.yaml, neste computador); na Ao vivo, o custo correndo e o botão Parar",
+        "resumo": "Página no navegador: abas Ao vivo, Ciclo, Trilha, Métricas, Backlog e Configurações (só esta grava: o aviso de custo e a parada automática do bridge.yaml, neste computador); na Ao vivo, o custo correndo e o botão Parar",
         "detalhe": [
             ("PARA QUE SERVE", [
-                "Mostra o lote ao vivo, em que ponto está o ciclo, as execuções com as durações",
-                "medidas e o placar de cada lote. O jeito de todo dia é o start.ps1",
+                "Mostra a Sprint ao vivo, em que ponto está o ciclo, as execuções com as durações",
+                "medidas e as Métricas de cada Sprint. O jeito de todo dia é o start.ps1",
                 "(python ajuda.py start), que sobe o observa sem janela.",
-                "Na aba Ao vivo, o painel do lote mostra o custo correndo (o aviso muda a cor;",
-                "só para sozinho com a parada automática ligada, no fim do item) e o botão",
-                "Parar, só neste computador: no fim do item atual (recomendado) ou agora.",
-                "Na aba Backlog, o quadro do projeto (só leitura): colunas, busca e, por card,",
-                "o bilhete, o custo medido e os testes do último lote que o cita.",
-                "Na aba Configurações, muda o aviso de custo por lote e a parada automática",
+                "Na aba Ao vivo, o painel da Sprint mostra o custo correndo (o aviso muda a cor;",
+                "só para sozinho com a parada automática ligada, no fim da tarefa) e o botão",
+                "Parar, só neste computador: no fim da tarefa atual (recomendado) ou agora.",
+                "Na aba Backlog, o quadro do projeto (só leitura): colunas, busca e, por Item,",
+                "o bilhete, o custo medido e os testes da última Sprint que o cita.",
+                "Na aba Configurações, muda o aviso de custo por Sprint e a parada automática",
                 "(desligada ou ligada, com o limite) no bridge.yaml (backup em",
                 "x_backup\\observa\\). Só salva quem abre a página neste computador;",
-                "vale a partir da próxima entrega; o commit do bridge.yaml entra no lote seguinte.",
+                "vale a partir da próxima entrega; o commit do bridge.yaml entra na Sprint seguinte.",
                 "No fim da aba Configurações, Conferir instalação: o doctor.ps1 por um botão",
                 "(POST /api/doctor), só ao clicar e só neste computador; só lê, sem modelo.",
             ]),
@@ -364,7 +366,7 @@ SCRIPTS = [
                 "Uma execução específica (o id é o nome da pasta em bridge-notes\\execucoes\\):",
                 "$ " + _PS + r".\tools-bridge\ponte\acompanhar.ps1 -Id <id>",
             ]),
-            ("ATENÇÃO", ["Fechar a janela não para o lote: a execução segue sozinha."]),
+            ("ATENÇÃO", ["Fechar a janela não para a Sprint: a execução segue sozinha."]),
         ],
     },
     {
@@ -447,14 +449,14 @@ SCRIPTS = [
         "resumo": "Grava custo, tempo, itens e testes de uma execução",
         "detalhe": [
             ("PARA QUE SERVE", [
-                "Grava bridge-notes\\placares\\<id>.json. A ponte já faz isso no fim de todo lote:",
-                "lance à mão só para gravar um placar que faltou.",
+                "Grava bridge-notes\\placares\\<id>.json. A ponte já faz isso no fim de toda Sprint:",
+                "lance à mão só para gravar as Métricas que faltaram.",
             ]),
             ("COMO LANÇAR", ["$ " + _UV + r"tools-bridge\placar\placar.py --execucao <id>"]),
             ("ATENÇÃO", [
-                "Grava por cima do placar que existir, e o teto de custo sai vazio.",
+                "Grava por cima das Métricas que existirem, e o teto de custo sai vazio.",
                 "Sem --execucao, regrava o da última execução.",
-                "Para só ver um placar, abra o observa.",
+                "Para só ver as Métricas, abra o observa.",
             ]),
         ],
     },
@@ -466,7 +468,7 @@ SCRIPTS = [
         "detalhe": [
             ("PARA QUE SERVE", [
                 "O tester: um programa que roda os testes numa cópia (git worktree), fora do projeto.",
-                "Com tester: true no bridge.yaml, a ponte o sobe a cada lote e ele testa cada commit.",
+                "Com tester: true no bridge.yaml, a ponte o sobe a cada Sprint e ele testa cada commit.",
                 "À mão: testa um commit e mostra cada parte, o tempo e o veredicto.",
             ]),
             ("COMO LANÇAR", [
@@ -477,7 +479,7 @@ SCRIPTS = [
             ("OPÇÕES", [
                 "testar [<commit>]   de fábrica, o HEAD; vale também com o tester desligado",
                 "--partes-juntas N   quantas partes rodam ao mesmo tempo (de fábrica, o do bridge.yaml)",
-                "--esperar           o veredicto do último commit de código do lote em curso",
+                "--esperar           o veredicto do último commit de código da Sprint em curso",
             ]),
             ("SAÍDA", ["0 passou; 1 falhou; 2 ainda testando (--esperar); 3 não rodou ou sem veredicto."]),
         ],
@@ -518,11 +520,11 @@ SCRIPTS = [
         "resumo": "Roda o Claude Code com o bilhete entregue",
         "detalhe": [
             ("PARA QUE SERVE", [
-                "A ponte o inicia a cada entrega. Roda o lote em separado, registra os eventos e",
-                "o custo correndo (custo.json) e grava o placar no fim.",
+                "A ponte o inicia a cada entrega. Roda a Sprint em separado, registra os eventos e",
+                "o custo correndo (custo.json) e grava as Métricas no fim.",
             ]),
             ("COMO LANÇAR", [
-                "Não lance à mão: rodaria o lote de novo, fora do controle da ponte. Entregue o",
+                "Não lance à mão: rodaria a Sprint de novo, fora do controle da ponte. Entregue o",
                 "bilhete pelo chat.",
             ]),
         ],
@@ -578,9 +580,11 @@ NAO_SE_LANCA = {
     "tools-bridge/observa/terminal.py": "só cálculo da aba Terminal; o observa.py o importa",
     "tools-bridge/ponte/comum.py": "o que o iniciar.py e o diagnostico.py usam igual; os dois o importam",
     "tools-bridge/ponte/configuracao.py": "lê o bridge.yaml; a ponte, o observa e o doctor o importam",
-    "tools-bridge/ponte/contador.py": "o contador do custo correndo (custo.json); o executor.py o abre a cada lote",
-    "tools-bridge/revisor/revisor.py": "o revisor, outro Claude que só lê; o executor.py o chama no fim do lote, com revisor: true",
-    "tools-bridge/ponte/fila.py": "a fila de bilhetes; o executor.py a chama no fim do lote, com fila: true e bilhetes em bridge-notes\\fila\\",
+    "tools-bridge/ponte/contador.py": "o contador do custo correndo (custo.json); o executor.py o abre a cada Sprint",
+    "tools-bridge/ponte/grupo.py": "inicia a Sprint fora do grupo de processos do Claude Desktop; a ponte e o doctor o importam (o Python de base o roda só para ler a lista do grupo)",
+    "tools-bridge/ponte/linha_fixa.py": "a regra única das duas palavras (Lote ou Sprint) na linha fixa do bilhete e no andamento; a ponte, as checagens e o observa o importam",
+    "tools-bridge/revisor/revisor.py": "o revisor, outro Claude que só lê; o executor.py o chama no fim da Sprint, com revisor: true",
+    "tools-bridge/ponte/fila.py": "a fila de bilhetes; o executor.py a chama no fim da Sprint, com fila: true e bilhetes em bridge-notes\\fila\\",
     "tools-bridge/ponte/ponte.py": "as ações da ponte; o servidor.py (MCP) o importa",
 }
 

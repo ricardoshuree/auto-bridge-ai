@@ -213,7 +213,7 @@ def test_parada_invalida_nao_derruba_o_carregamento_e_levanta_so_ao_ler(tmp_path
     with pytest.raises(configuracao.LimiteInvalido) as e:
         configuracao.parada_do_lote(configuracao.ler_dados(arq), arq)
     assert e.value.campo == "custo.parada_lote_usd" and e.value.motivo == motivo
-    assert "null para lote sem parada automática" in str(e.value)
+    assert "null para Sprint sem parada automática" in str(e.value)
     assert configuracao.teto_do_lote(configuracao.ler_dados(arq), arq) == 8
 
 
@@ -222,7 +222,8 @@ def test_modelo_e_template_com_a_parada_desligada():
     raiz = PASTA_PONTE.parents[1]
     for arq in (raiz / "bridge.yaml", raiz / "templates" / "bridge.yaml"):
         linha = next(x for x in arq.read_text(encoding="utf-8").splitlines() if "parada_lote_usd:" in x)
-        assert linha.startswith("  parada_lote_usd: null") and "#" in linha and "fim do item" in linha, arq
+        # o comentário do modelo da instalação já diz "tarefa" (os nomes do Scrum); o da oficina ainda diz "item"
+        assert linha.startswith("  parada_lote_usd: null") and "#" in linha and ("fim do item" in linha or "fim da tarefa" in linha), arq
         assert configuracao.parada_do_lote(configuracao.ler_dados(arq), arq) is None
 
 
@@ -401,7 +402,7 @@ def test_autonomia_no_modelo_e_no_template_logo_depois_do_bloco_projeto():
         linhas = arq.read_bytes().decode("utf-8").split("\r\n")
         k = next(i for i, x in enumerate(linhas) if x.startswith("autonomia:"))
         assert linhas[k].startswith("autonomia: true ") and "# true:" in linhas[k] and "Entregue" in linhas[k], arq
-        assert linhas[k + 1].lstrip().startswith("# false:") and "esperam o dono" in linhas[k + 1], arq
+        assert linhas[k + 1].lstrip().startswith("# false:") and ("esperam o dono" in linhas[k + 1] or "esperam o Product Owner" in linhas[k + 1]), arq
         assert linhas[k + 1].index("#") == linhas[k].index("#"), arq
         assert linhas[k - 1].startswith("  "), arq  # a última linha do bloco projeto
         assert b"\n" not in arq.read_bytes().replace(b"\r\n", b""), arq

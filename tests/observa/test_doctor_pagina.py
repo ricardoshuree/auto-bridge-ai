@@ -4,7 +4,7 @@ Teste por risco: o observa de verdade (http.server) numa porta livre e um doctor
 imprime no formato do doctor.ps1, demora, trava, sai ilegível, traz HTML ou consulta o /api/saude do próprio
 observa enquanto roda). As portas (as mesmas do POST de /api/configuracoes), o 409 de uma conferência por vez,
 o tempo esgotado (com o processo filho encerrado), a saída ilegível, nada gravado e, com o doctor.ps1 de
-verdade, o mesmo resultado do terminal. Na página (Edge sem janela, com o arranjo do
+verdade, o mesmo resultado do terminal. Na página (navegador sem janela, com o arranjo do
 test_configuracoes_pagina): nada roda ao abrir a aba; "Conferindo…" com o botão parado; o resumo, os
 problemas e as atenções primeiro, com "O que fazer" e Copiar; os certos recolhidos; todo texto escapado; o
 erro visível; de outro aparelho sem o botão, com o motivo; claro e escuro, 1280 e 600.
@@ -305,11 +305,11 @@ def test_o_doctor_ps1_de_verdade_da_o_mesmo_resultado_do_terminal(tmp_path):
     assert any(x["nivel"] == "ok" and x["texto"].startswith("a ponte responde pelo stdio: 7 ferramentas") for x in d["linhas"]), d["linhas"]
 
 
-# ── A página (Edge sem janela) ───────────────────────────────────────────────
+# ── A página (navegador sem janela) ───────────────────────────────────────────────
 
-from test_configuracoes_pagina import EDGE, NODE, TEXTO, _avaliar, cdp, esperar, js, pagina  # noqa: E402,F401
+from test_configuracoes_pagina import NAVEGADOR, NODE, TEXTO, _avaliar, cdp, esperar, js, pagina  # noqa: E402,F401
 
-sem_edge = pytest.mark.skipif(EDGE is None or NODE is None, reason="sem Edge ou sem Node nesta máquina")
+sem_navegador = pytest.mark.skipif(NAVEGADOR is None or NODE is None, reason="sem Brave, Chrome nem Edge, ou sem Node, nesta máquina")
 
 
 @pytest.fixture()
@@ -327,7 +327,7 @@ def _modo(p: dict, modo: str) -> None:
     p["ob"].comando_doctor = [sys.executable, str(p["falso"]), modo]
 
 
-@sem_edge
+@sem_navegador
 def test_nada_roda_ao_abrir_a_aba_e_o_clique_mostra_conferindo_e_o_resultado(tela, monkeypatch):
     p = tela
     monkeypatch.setenv("DOCTOR_FALSO_ESPERA", "2")
@@ -359,7 +359,7 @@ def test_nada_roda_ao_abrir_a_aba_e_o_clique_mostra_conferindo_e_o_resultado(tel
     assert r["botao"] is False and r["estado"] == ""
 
 
-@sem_edge
+@sem_navegador
 def test_todo_texto_do_doctor_e_escapado(tela):
     p = tela
     _modo(p, "html")
@@ -372,7 +372,7 @@ def test_todo_texto_do_doctor_e_escapado(tela):
     assert "<script>window.XSS=2</script>" in r["texto"]
 
 
-@sem_edge
+@sem_navegador
 @pytest.mark.parametrize(("modo", "trecho"), [("ilegivel", "sem a linha"), ("trava", "não respondeu em 2 s")])
 def test_erro_da_conferencia_fica_visivel(tela, tmp_path, monkeypatch, modo, trecho):
     p = tela
@@ -385,7 +385,7 @@ def test_erro_da_conferencia_fica_visivel(tela, tmp_path, monkeypatch, modo, tre
     assert js(p, 'document.getElementById("dr-botao").disabled') is False
 
 
-@sem_edge
+@sem_navegador
 def test_de_outro_aparelho_sem_o_botao_com_o_motivo(tela, monkeypatch):
     p = tela
     monkeypatch.setattr(observa, "cliente_deste_computador", lambda c: False)
@@ -395,7 +395,7 @@ def test_de_outro_aparelho_sem_o_botao_com_o_motivo(tela, monkeypatch):
     assert js(p, 'getComputedStyle(document.getElementById("dr-botao")).display==="none"||document.getElementById("dr-acao").style.display==="none"') is True
 
 
-@sem_edge
+@sem_navegador
 @pytest.mark.parametrize("tema", ["light", "dark"])
 @pytest.mark.parametrize("largura", [1280, 600])
 def test_claro_e_escuro_em_1280_e_600(tela, tema, largura):

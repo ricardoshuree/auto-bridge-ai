@@ -99,9 +99,9 @@ _RX_ITEM = re.compile(r"\bitem (\d+)/(\d+)\b", re.IGNORECASE)
 _RX_RESULTADO_TESTE = re.compile(r"passed|failed|error", re.IGNORECASE)
 
 FONTE_TETO = "bridge.yaml (custo.teto_lote_usd)"
-FONTE_TETO_DO_INICIO = "estado.json (limites_lote: custo.teto_lote_usd no início do lote)"
+FONTE_TETO_DO_INICIO = "estado.json (limites_lote: custo.teto_lote_usd no início da Sprint)"
 FONTE_TETO_LINHA_DE_COMANDO = (
-    "null: placar regravado pela linha de comando (o teto da época da execução não é conhecido)"
+    "null: Métricas regravadas pela linha de comando (o teto da época da execução não é conhecido)"
 )
 
 
@@ -418,7 +418,7 @@ def custo_por_item(itens: list[dict] | None, eventos: list[dict], contador: dict
 
 
 FONTE_TESTER = "tester.json, tester_esperas.jsonl e estado.json da execução"
-SEM_TESTER = "tester desligado neste lote, ou execução de antes do tester"
+SEM_TESTER = "tester desligado nesta Sprint, ou execução de antes do tester"
 
 
 def _hora(iso):
@@ -467,7 +467,7 @@ def bloco_do_tester(pasta: Path, estado: dict) -> tuple[dict | None, str]:
 
 
 FONTE_REVISOR = "revisor\\parecer.json e estado.json da execução"
-SEM_REVISOR = "revisor desligado neste lote, ou execução de antes do revisor"
+SEM_REVISOR = "revisor desligado nesta Sprint, ou execução de antes do revisor"
 
 
 def bloco_do_revisor(pasta: Path, estado: dict) -> tuple[dict | None, str]:
@@ -506,7 +506,7 @@ def bloco_do_revisor(pasta: Path, estado: dict) -> tuple[dict | None, str]:
 
 
 FONTE_FILA = "fila.json e o campo fila do estado.json da execução"
-SEM_FILA = "lote fora da fila de bilhetes"
+SEM_FILA = "Sprint fora da fila de bilhetes"
 
 
 def bloco_da_fila(pasta: Path, estado: dict) -> tuple[dict | None, str]:
@@ -645,7 +645,7 @@ def main(argv: list[str]) -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except (AttributeError, ValueError):
         pass
-    p = argparse.ArgumentParser(prog="placar.py", description="Grava o placar de uma execução.")
+    p = argparse.ArgumentParser(prog="placar.py", description="Grava as Métricas de uma execução (bridge-notes/placares/<id>.json).")
     p.add_argument("--execucao", help="id da execução (padrão: a última)")
     p.add_argument("--bridge-yaml", help="bridge.yaml (padrão: o da raiz do auto-bridge)")
     args = p.parse_args(argv)
@@ -656,7 +656,7 @@ def main(argv: list[str]) -> int:
     except (configuracao.ErroConfiguracao, ErroPlacar, OSError) as e:
         print(f"ERRO  {e}")
         return 1
-    print(f"OK    placar gravado em {alvo}")
+    print(f"OK    Métricas gravadas em {alvo}")
     return 0
 
 

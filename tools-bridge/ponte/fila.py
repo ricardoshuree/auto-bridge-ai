@@ -50,7 +50,7 @@ gancho placar do decidir); o id da execução nova, que só se sabe depois, fica
 seguinte (anterior), sem regravar.
 
 A fila que ainda não começou (situacao): bilhete esperando com a última execução já encerrada é "aguardando"
-("N bilhete(s) esperando; a fila começa quando o primeiro lote for entregue"), sem mudar o próximo passo do chat,
+("N bilhete(s) esperando; a fila começa quando a primeira Sprint for entregue"), sem mudar o próximo passo do chat,
 a não ser que essa execução tenha passado pela fila. Passou pela fila a execução que tem fila.json (veio da fila),
 a decisão gravada (campo fila) ou o campo fila_vista: o executor grava fila_vista (a hora e os nomes) na primeira
 vez que vê bilhete esperando durante o lote (no começo, a cada volta da vigia do Parar e no fim, antes do placar).
@@ -72,6 +72,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import configuracao
+import linha_fixa
 import ponte
 
 CAMPO = "fila"  # bridge.yaml, primeiro nível, depois do revisor
@@ -84,7 +85,7 @@ PASTAS_DO_METODO = ("placares", "revisoes", PASTA)  # o que o método deixa fora
 CAMPO_VISTA = "fila_vista"  # estado.json: o executor viu bilhete esperando durante o lote (hora e nomes)
 CAMPO_DECIDIDA = "fila_decidida_em"  # estado.json: a decisão rodou e não havia bilhete esperando nem fila
 PEDIDOS_DE_PARAR = ((ponte.ARQUIVO_PARAR, "Parar (agora)", "agora"),
-                    (ponte.ARQUIVO_PARAR_NO_ITEM, "Parar no fim do item", "item"))  # fmt: skip
+                    (ponte.ARQUIVO_PARAR_NO_ITEM, "Parar no fim da tarefa", "item"))  # fmt: skip
 
 SEGUIU = "seguiu"
 PAROU = "parou"
@@ -196,11 +197,11 @@ def conferir_proximo(texto: str, atual: dict) -> list[str]:
         motivos.append("fora do molde: " + "; ".join(str(a) for a in achados[:5]) + (" …" if len(achados) > 5 else ""))
     d = descrever_bilhete(texto)
     if d["branch"] != atual.get("branch"):
-        motivos.append(f"branch {d['branch'] or '(sem linha Branch)'}, e o lote atual é do {atual.get('branch') or '(sem linha Branch)'}")
+        motivos.append(f"branch {d['branch'] or '(sem linha Branch)'}, e a Sprint atual é do {atual.get('branch') or '(sem linha Branch)'}")
     if d["card"] != atual.get("card"):
-        motivos.append(f"primeiro card {d['card'] or '(sem linha Card)'}, e o do lote atual é {atual.get('card') or '(sem linha Card)'}")
+        motivos.append(f"primeiro Item do Backlog {d['card'] or '(sem linha Card)'}, e o da Sprint atual é {atual.get('card') or '(sem linha Card)'}")
     if d["lote"] is not None and d["lote"] == atual.get("lote"):
-        motivos.append(f"o mesmo número de lote do atual ({d['lote']})")
+        motivos.append(f"o mesmo número de Sprint da atual ({d['lote']})")
     return motivos
 
 
@@ -216,7 +217,7 @@ def status_da_volta(texto_ponte: str) -> list[str]:
         return ["não há bilhete do chat no ponte.md"]
     volta = cruzada.volta_do_lote(molde.bilhetes(texto_ponte), chat)
     if volta is None:
-        return ["não há bilhete de volta deste lote no ponte.md"]
+        return ["não há bilhete de volta desta Sprint no ponte.md"]
     m = len(molde.itens(chat))
     trecho = molde.trecho_da_secao(volta, "STATUS POR ITEM")
     if trecho is None:
@@ -271,13 +272,13 @@ def conferir_lote(pasta: Path, est: dict, elo: dict) -> list[str]:
     cfg = ponte.config()
     motivos = []
     if est.get("estado") != ponte.TERMINADO:
-        motivos.append(f"o lote terminou em \"{est.get('estado')}\"" + (f" ({est.get('motivo') or est.get('erro')})" if est.get("motivo") or est.get("erro") else ""))
+        motivos.append(f"a Sprint terminou em \"{est.get('estado')}\"" + (f" ({est.get('motivo') or est.get('erro')})" if est.get("motivo") or est.get("erro") else ""))
     pedido = ponte.ler_json(pasta / "pedido.json")
     if pedido.get("resume"):
-        motivos.append("a execução é uma continuação (responder): a fila só anda de um lote que terminou sem parar")
+        motivos.append("a execução é uma continuação (responder): a fila só anda de uma Sprint que terminou sem parar")
     for arquivo, quem, _ in PEDIDOS_DE_PARAR:
         if (pasta / arquivo).exists():
-            motivos.append(f"{quem} foi pedido neste lote")
+            motivos.append(f"{quem} foi pedido nesta Sprint")
     try:
         texto = cfg.ponte_md.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as e:
@@ -285,7 +286,7 @@ def conferir_lote(pasta: Path, est: dict, elo: dict) -> list[str]:
     motivos += status_da_volta(texto)
     pendente = ponte.itens_marcados()["primeiro_pendente"]
     if pendente:
-        motivos.append(f"o andamento tem item aberto: {pendente}")
+        motivos.append(f"o andamento tem tarefa aberta: {pendente}")
     try:
         _, cruzada, _ = _checagens()
         achados = cruzada.conferir_texto(texto, cfg.raiz_projeto, cfg.kanban_pasta)["achados"]
@@ -333,12 +334,12 @@ def conferir_revisor(pasta: Path, est: dict) -> list[str]:
 
 
 MENSAGEM = (
-    'Leia o último bilhete no fim de {ponte_md} ({linha}, termina com "FIM DO BILHETE") e execute o lote. Confirme '
+    'Leia o último bilhete no fim de {ponte_md} ({linha}, termina com "FIM DO BILHETE") e execute a Sprint. Confirme '
     "que recebeu a linha FIM DO BILHETE antes de começar.\n\n"
-    "Este lote veio da fila de bilhetes: é o lote {k} de {n}, entregue pela ponte logo depois do lote anterior "
-    "(execução {anterior}), sem o chat no meio. No item 1, grave no git o que o lote anterior deixou (o placar dele "
-    "e o bilhete que a fila pôs no fim do ponte.md), no mesmo branch ({branch}). Não há junção à main neste lote, e "
-    "nenhum card vai a Entregue: o chat revisa todos os lotes da fila no fim."
+    "Esta Sprint veio da fila de bilhetes: é a Sprint {k} de {n}, entregue pela ponte logo depois da Sprint anterior "
+    "(execução {anterior}), sem o chat no meio. Na tarefa 1, grave no git o que a Sprint anterior deixou (as Métricas "
+    "dela e o bilhete que a fila pôs no fim do ponte.md), no mesmo branch ({branch}). Não há junção à main nesta "
+    "Sprint, e nenhum Item do Backlog vai a Entregue: o chat revisa todas as Sprints da fila no fim."
 )
 
 
@@ -363,7 +364,7 @@ def _placar(placar, pasta: Path) -> None:
     try:
         placar(pasta)
     except Exception as e:  # noqa: BLE001
-        ponte.registrar_evento(pasta, "aviso", f"placar não regravado pela fila: {type(e).__name__}: {e}")
+        ponte.registrar_evento(pasta, "aviso", f"Métricas não regravadas pela fila: {type(e).__name__}: {e}")
 
 
 def _parar(pasta: Path, base: dict, motivos: list[str], placar=None) -> dict:
@@ -414,11 +415,11 @@ def _decidir(pasta: Path, lancador, placar=None) -> dict | None:
         return _parar(pasta, base, [c.avisos[0] if c.avisos else f"o campo {CAMPO} do bridge.yaml está desligado"], placar)
     motivos = []
     if len(arquivos) > MAXIMO_ESPERANDO and k == 1:
-        motivos.append(f"{len(arquivos)} bilhetes esperando: o máximo é {MAXIMO_ESPERANDO} (com o primeiro, {MAXIMO_LOTES} lotes)")
+        motivos.append(f"{len(arquivos)} bilhetes esperando: o máximo é {MAXIMO_ESPERANDO} (com a primeira, {MAXIMO_LOTES} Sprints)")
     if k >= MAXIMO_LOTES:
-        motivos.append(f"a fila já rodou {k} lotes, o máximo")
+        motivos.append(f"a fila já rodou {k} Sprints, o máximo")
     elif k + len(arquivos) > MAXIMO_LOTES and k > 1:
-        motivos.append(f"com {len(arquivos)} bilhete(s) esperando, a fila passaria de {MAXIMO_LOTES} lotes")
+        motivos.append(f"com {len(arquivos)} bilhete(s) esperando, a fila passaria de {MAXIMO_LOTES} Sprints")
     try:
         configuracao.carregar(cfg.arquivo)
     except configuracao.ErroConfiguracao as e:
@@ -497,7 +498,7 @@ def repassar_parada(pasta: Path, nova: Path) -> list[str]:
         _, criado = ponte.gravar_pedido(Path(nova), arq)
         if criado:
             ponte.registrar_evento(Path(nova), "parar", f"{quem} pedido durante a passagem da fila, na execução {Path(pasta).name}: "
-                                   "vale para este lote", modo=modo, origem="operador")  # fmt: skip
+                                   "vale para esta Sprint", modo=modo, origem="operador")  # fmt: skip
             feitos.append(arq)
     return feitos
 
@@ -538,11 +539,11 @@ def passar(pasta: Path, arquivo: Path, texto: str, proximo: dict, base: dict, la
         mover(arquivo, destino)
     except OSError as e:
         return _parar(pasta, base, [f"o bilhete {arquivo.name} já está no fim do ponte.md, mas não saiu da fila "
-                                    f"({type(e).__name__}: {e}); o lote não começou; tire o arquivo da fila antes de "
+                                    f"({type(e).__name__}: {e}); a Sprint não começou; tire o arquivo da fila antes de "
                                     "seguir, para ele não entrar duas vezes"], placar)  # fmt: skip
     restam = {**base, "esperando": base["esperando"] - 1}
     onde = (f"o bilhete {arquivo.name} está no fim do ponte.md e em {ENTREGUES}\\{destino.name}, e não volta para a fila; "
-            f"o lote {proximo.get('lote')} não começou; o chat ou o dono decide se entrega (com a mensagem de sempre)")  # fmt: skip
+            f"a Sprint {proximo.get('lote')} não começou; o chat ou o Product Owner decide se entrega (com a mensagem de sempre)")  # fmt: skip
     pedido = pedido_de_parar(pasta)
     if pedido:
         return _parar(pasta, restam, [f"{pedido}; {onde}"], placar)
@@ -551,25 +552,25 @@ def passar(pasta: Path, arquivo: Path, texto: str, proximo: dict, base: dict, la
            "assunto": proximo.get("assunto"), "branch": proximo.get("branch"), "hora": ponte.agora()}  # fmt: skip
     lancar = lancador or ponte.lancar_executor
     seguiu = {**restam, "situacao": SEGUIU, "motivo": None, "proxima_execucao": None, "bilhete": elo["bilhete"],
-              "passo": f"o bilhete está no fim do ponte.md e em {ENTREGUES}\\{destino.name}; começando o lote"}  # fmt: skip
+              "passo": f"o bilhete está no fim do ponte.md e em {ENTREGUES}\\{destino.name}; começando a Sprint"}  # fmt: skip
     _gravar(pasta, seguiu)
     _placar(placar, pasta)  # o placar deste lote, com o bloco fila, antes de o próximo começar
 
     def lancador_com_elo(nova: Path) -> int:
         ponte.gravar_json(nova / ARQUIVO_ELO, elo)  # antes do executor: ele já nasce sabendo a posição
-        ponte.registrar_evento(nova, "fila", f"lote {k} de {n} da fila, entregue pela execução {pasta.name}",
+        ponte.registrar_evento(nova, "fila", f"Sprint {k} de {n} da fila, entregue pela execução {pasta.name}",
                                posicao=k, total=n, anterior=pasta.name)  # fmt: skip
         repassar_parada(pasta, nova)  # o Parar pedido até aqui: o executor já nasce com ele e não roda nada
         return lancar(nova)
 
     try:
         r = ponte.entregar(mensagem_da_fila(proximo, k, n, pasta.name), lancador=lancador_com_elo,
-                           paginador=lambda: "não aberta: lote da fila (a página Ao vivo segue a execução nova)")  # fmt: skip
+                           paginador=lambda: "não aberta: Sprint da fila (a página Ao vivo segue a execução nova)")  # fmt: skip
     except Exception as e:  # noqa: BLE001
-        return _parar(pasta, restam, [f"o lote {proximo.get('lote')} não começou ({type(e).__name__}: {e}); o bilhete está no fim do "
-                                      f"ponte.md e em {ENTREGUES}\\{destino.name}, e não volta para a fila; o chat ou o dono decide se "
+        return _parar(pasta, restam, [f"a Sprint {proximo.get('lote')} não começou ({type(e).__name__}: {e}); o bilhete está no fim do "
+                                      f"ponte.md e em {ENTREGUES}\\{destino.name}, e não volta para a fila; o chat ou o Product Owner decide se "
                                       "entrega (com a mensagem de sempre)"], placar)  # fmt: skip
-    ponte.registrar_evento(pasta, "fila", f"a fila seguiu: lote {k} de {n} ({proximo.get('etapa')} · Lote {proximo.get('lote')}) "
+    ponte.registrar_evento(pasta, "fila", f"a fila seguiu: Sprint {k} de {n} ({linha_fixa.nome_na_tela(proximo.get('etapa'), proximo.get('lote'))}) "
                            f"na execução {r['id']}", situacao=SEGUIU, proxima_execucao=r["id"])  # fmt: skip
     dados = _gravar(pasta, {**seguiu, "passo": None, "proxima_execucao": r["id"]})
     nova = cfg.execucoes / r["id"]
@@ -597,7 +598,7 @@ def _proximo_para_mostrar(arquivos: list[Path]) -> dict | None:
         return {"arquivo": arquivos[0].name, "erro": f"{type(e).__name__}: {e}"}
 
 
-AGUARDANDO_TEXTO = "{n} bilhete(s) esperando; a fila começa quando o primeiro lote for entregue"
+AGUARDANDO_TEXTO = "{n} bilhete(s) esperando; a fila começa quando a primeira Sprint for entregue"
 
 
 def situacao_da_fila(est: dict, elo: dict, rodando: bool, vivo: bool, n_esperando: int) -> tuple[str, str | None, bool]:
@@ -625,7 +626,7 @@ def situacao_da_fila(est: dict, elo: dict, rodando: bool, vivo: bool, n_esperand
     viu = bool(est.get(CAMPO_VISTA)) and not est.get(CAMPO_DECIDIDA)
     if elo or viu:
         caiu = bool(est.get("parou")) or est.get("estado") == ponte.RODANDO
-        quem = "o lote da fila" if elo else "o lote, com bilhete já esperando durante ele,"
+        quem = "a Sprint da fila" if elo else "a Sprint, com bilhete já esperando durante ela,"
         return PAROU, f"{quem} terminou em \"{est.get('estado')}\" sem a decisão da fila" + (" (o processo caiu)" if caiu else ""), True
     return AGUARDANDO, AGUARDANDO_TEXTO.format(n=n_esperando), False
 
@@ -649,7 +650,7 @@ def para_o_andamento(pasta: Path | None, est: dict) -> dict | None:
             lotes = [*(elo.get("ids") or []), pasta.name]
         else:
             lotes = []
-        vivo = ponte.processo_vivo(est.get("pid"))
+        vivo = ponte.vivo_do_estado(est)
         situacao, motivo, comecou = situacao_da_fila(est, elo, est.get("estado") == ponte.RODANDO, vivo, len(arquivos))
         total = (dec or {}).get("total") or elo.get("total") or k + len(arquivos)
         return {"ligada": c.ligado, "aviso": c.avisos[0] if c.avisos else None, "esperando": len(arquivos),
@@ -668,7 +669,7 @@ def decidindo(base: Path | None = None) -> Path | None:
     if ultima is None:
         return None
     est = ponte.ler_json(ultima / "estado.json")
-    if est.get("estado") == ponte.RODANDO or not ponte.processo_vivo(est.get("pid")):
+    if est.get("estado") == ponte.RODANDO or not ponte.vivo_do_estado(est):
         return None
     dec = est.get(CAMPO) if isinstance(est.get(CAMPO), dict) else None
     if dec:
@@ -699,7 +700,7 @@ def situacao_da_ultima(execucoes: Path, n_esperando: int) -> tuple[str, str | No
     if ultima is None:
         return situacao_da_fila({}, {}, False, False, n_esperando)
     est = ponte.ler_json(ultima / "estado.json")
-    vivo = ponte.processo_vivo(est.get("pid"))
+    vivo = ponte.vivo_do_estado(est)
     return situacao_da_fila(est, ponte.ler_json(ultima / ARQUIVO_ELO), est.get("estado") == ponte.RODANDO and vivo, vivo, n_esperando)
 
 

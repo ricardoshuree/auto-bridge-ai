@@ -465,7 +465,7 @@ def test_partes_mudadas_no_commit_avisam_sem_mudar_as_do_lote(tmp_path):
     pm = tester.ler_json(tmp_path / "e" / "tester.json")["partes_mudadas"]
     assert pm["commit"] == c and pm["entraram"] == ["pytest tests/c"] and pm["sairam"] == ["pytest tests/b"]
     assert pm["texto"] == (f"o commit {c[:7]} mudou as partes do tester no bridge.yaml (entraram 1: pytest tests/c · "
-                           "saíram 1: pytest tests/b): este lote segue com as 2 partes do começo; as novas valem no próximo lote")  # fmt: skip
+                           "saíram 1: pytest tests/b): esta Sprint segue com as 2 partes do começo; as novas valem na próxima Sprint")  # fmt: skip
     assert t.cfg.partes == ["pytest tests/a", "pytest tests/b"]
     volta = _commit(raiz, "bridge.yaml", _yaml_partes("pytest tests/a", "pytest tests/b"), "Fase 1 · Lote 1 · item 2/3: volta")
     t.conferir_partes(volta)
@@ -578,3 +578,21 @@ def test_vigiar_avisa_as_partes_mudadas_no_esperar(tmp_path, base_copias):
         (pasta / tester.ARQUIVO_PARAR).write_text("x")
         th.join(60)
     assert _copias(raiz) == []
+
+
+def test_execucao_rodando_e_o_executor_vivo_conferem_a_hora_de_inicio(tmp_path):
+    """O pid vivo de outro programa (a hora de início não bate) não é o executor; sem a hora (execução antiga), só o pid."""
+    import psutil
+
+    pasta = tmp_path / "exec"
+    pasta.mkdir()
+    inicio = psutil.Process().create_time()
+    (pasta / "estado.json").write_text(json.dumps({"estado": "rodando", "pid": os.getpid()}), encoding="utf-8")
+    assert tester.execucao_rodando(pasta)
+    (pasta / "estado.json").write_text(json.dumps({"estado": "rodando", "pid": os.getpid(), "pid_inicio": inicio - 100}),
+                                       encoding="utf-8")  # fmt: skip
+    assert not tester.execucao_rodando(pasta)
+    (pasta / "estado.json").write_text(json.dumps({"estado": "rodando", "pid": os.getpid(), "pid_inicio": inicio}),
+                                       encoding="utf-8")  # fmt: skip
+    assert tester.execucao_rodando(pasta)
+    assert tester.processo_vivo(os.getpid(), inicio) and not tester.processo_vivo(os.getpid(), inicio - 100)

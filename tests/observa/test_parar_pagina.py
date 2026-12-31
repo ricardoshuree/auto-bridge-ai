@@ -2,12 +2,12 @@
 
 Teste por risco: o observa de verdade (http.server) numa porta livre, sobre uma pasta de notas temporária com uma
 execução simulada (estado.json, eventos.jsonl e custo.json escritos pelo teste; o processo "vivo" é o do próprio
-teste), e o Edge sem janela dirigido pelo protocolo de depuração (Node). Cada estado do desenho aprovado:
+teste), e o navegador sem janela dirigido pelo protocolo de depuração (Node). Cada estado do desenho aprovado:
 rodando; passou do aviso (o lote continua); clique em Parar (no fim do
 item, agora, não parar); pedida; recado entregue; parado, com o item e o que falta; de outro aparelho; sem custo;
 sem aviso. A atualização a cada 2 s não fecha a escolha aberta nem dispara nada; um clique manda um pedido só, também
 no clique duplo; recusa e falha de rede deixam a mensagem e o botão volta. Claro e escuro; 1280 e 600 de largura.
-Sem Edge ou sem Node, o teste é pulado (com o motivo).
+Sem Brave, Chrome nem Edge, ou sem Node, o teste é pulado (com o motivo).
 """
 
 from __future__ import annotations
@@ -30,12 +30,17 @@ sys.path.insert(0, str(RAIZ / "tools-bridge" / "observa"))
 
 import observa  # noqa: E402
 
-EDGE = next((p for p in (Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
-                         Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")) if p.is_file()), None)  # fmt: skip
+# o navegador dos testes de página, sem janela e com um perfil temporário próprio (--user-data-dir): o Brave, o
+# Chrome ou o Edge, o primeiro que houver (quem baixa o método pode ter só um deles)
+_PASTAS = [os.environ.get(v) or d for v, d in (("ProgramFiles", r"C:\Program Files"), ("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                                               ("LOCALAPPDATA", ""))]  # fmt: skip
+NAVEGADOR = next((p for exe in (r"BraveSoftware\Brave-Browser\Application\brave.exe", r"Google\Chrome\Application\chrome.exe",
+                              r"Microsoft\Edge\Application\msedge.exe")
+                  for p in (Path(pasta, exe) for pasta in _PASTAS if pasta) if p.is_file()), None)  # fmt: skip
 NODE = shutil.which("node")
 CDP = Path(__file__).resolve().parent / "cdp_avaliar.mjs"
 
-pytestmark = pytest.mark.skipif(EDGE is None or NODE is None, reason="sem Edge ou sem Node nesta máquina")
+pytestmark = pytest.mark.skipif(NAVEGADOR is None or NODE is None, reason="sem Brave, Chrome nem Edge, ou sem Node, nesta máquina")
 
 ID = "20261224-000000-abc123"
 ANDAMENTO = """# Andamento
@@ -87,19 +92,19 @@ def pagina(tmp_path, monkeypatch):
     threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
     perfil = tmp_path / "edge"
     url = f"http://127.0.0.1:{srv.server_port}/#ao-vivo"
-    saida_edge = tmp_path / "edge-saida.txt"  # a saída inteira do Edge, para o relatório se o preparo falhar
+    saida_edge = tmp_path / "edge-saida.txt"  # a saída inteira do navegador, para o relatório se o preparo falhar
     t0 = time.monotonic()
     with open(saida_edge, "wb") as saida:
-        edge = subprocess.Popen([str(EDGE), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
+        edge = subprocess.Popen([str(NAVEGADOR), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
                                  "--no-first-run", "--disable-extensions", "--window-size=1280,900", url],
                                 stdout=saida, stderr=subprocess.STDOUT)  # fmt: skip
-    etapa = "a porta de depuração do Edge (DevToolsActivePort)"
+    etapa = "a porta de depuração do navegador (DevToolsActivePort)"
     try:
         try:
             porta = None
             for _ in range(150):
                 arq_porta = perfil / "DevToolsActivePort"
-                try:  # o Edge pode estar gravando o arquivo (PermissionError no Windows): tenta de novo
+                try:  # o navegador pode estar gravando o arquivo (PermissionError no Windows): tenta de novo
                     texto_porta = arq_porta.read_text() if arq_porta.is_file() else ""
                 except OSError:
                     texto_porta = ""
@@ -107,8 +112,8 @@ def pagina(tmp_path, monkeypatch):
                     porta = int(texto_porta.split()[0])
                     break
                 time.sleep(0.1)
-            assert porta, "o Edge não abriu a porta de depuração"
-            etapa = "a aba do observa no Edge (/json/list)"
+            assert porta, "o navegador não abriu a porta de depuração"
+            etapa = "a aba do observa no navegador (/json/list)"
             ws = None
             for _ in range(100):
                 with urllib.request.urlopen(f"http://127.0.0.1:{porta}/json/list", timeout=5) as r:
@@ -117,7 +122,7 @@ def pagina(tmp_path, monkeypatch):
                     ws = abas[0]["webSocketDebuggerUrl"]
                     break
                 time.sleep(0.1)
-            assert ws, "a aba do observa não apareceu no Edge"
+            assert ws, "a aba do observa não apareceu no navegador"
             p.update(srv=srv, ws=ws, ob=ob)
             etapa = "a página do observa carregada"
             # o endereço aparece na lista antes de a página carregar: até lá, a aba é o documento vazio inicial (onde o
@@ -132,21 +137,21 @@ def pagina(tmp_path, monkeypatch):
         edge.kill()
         try:
             edge.wait(timeout=40)
-        except subprocess.TimeoutExpired:  # o Edge sem janela às vezes demora a sair; o perfil é temporário
+        except subprocess.TimeoutExpired:  # o navegador sem janela às vezes demora a sair; o perfil é temporário
             pass
         srv.shutdown()
         srv.server_close()
 
 
 def relatorio_do_preparo(etapa: str, esperou_s: float, erro: BaseException, edge, saida_edge: Path, srv, log: list) -> str:
-    """A mensagem do preparo que falhou: a etapa, quanto esperou, o erro, o Edge (se ainda roda e a saída inteira
+    """A mensagem do preparo que falhou: a etapa, quanto esperou, o erro, o navegador (se ainda roda e a saída inteira
     dele) e o servidor do observa (se responde e o log inteiro). A causa dos erros de preparo vistos uma vez é
     desconhecida: o que se quer é ver a causa, não esconder a falha."""
     codigo = edge.poll()
     try:
         saida = saida_edge.read_bytes().decode("utf-8", errors="replace")
     except OSError as e:
-        saida = f"(não li a saída do Edge: {type(e).__name__}: {e})"
+        saida = f"(não li a saída do navegador: {type(e).__name__}: {e})"
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_port}/api/ao-vivo", timeout=5) as r:
             servidor = f"respondeu {r.status} em /api/ao-vivo"
@@ -155,7 +160,7 @@ def relatorio_do_preparo(etapa: str, esperou_s: float, erro: BaseException, edge
     return "\n".join([
         f"o preparo da página não subiu: {etapa}, depois de {esperou_s:.1f} s",
         f"erro: {type(erro).__name__}: {erro}",
-        f"Edge: {'ainda rodando' if codigo is None else f'saiu com o código {codigo}'}; saída inteira ({len(saida)} caracteres):",
+        f"navegador: {'ainda rodando' if codigo is None else f'saiu com o código {codigo}'}; saída inteira ({len(saida)} caracteres):",
         saida if saida.strip() else "(vazia)",
         f"servidor do observa (porta {srv.server_port}): {servidor}; log inteiro ({len(log)} linhas):",
         "\n".join(log) if log else "(vazio)",
@@ -163,26 +168,26 @@ def relatorio_do_preparo(etapa: str, esperou_s: float, erro: BaseException, edge
 
 
 def test_relatorio_do_preparo_traz_a_saida_inteira_e_quanto_esperou(tmp_path):
-    """Sem subir nada: o Edge que saiu, a saída dele num arquivo e um servidor que não responde."""
+    """Sem subir nada: o navegador que saiu, a saída dele num arquivo e um servidor que não responde."""
     import socket
 
     with socket.socket() as s:  # uma porta livre, fechada logo depois: ninguém responde nela
         s.bind(("127.0.0.1", 0))
         porta = s.getsockname()[1]
     saida = tmp_path / "edge-saida.txt"
-    texto = "".join(f"[{k}] linha do Edge {k}\n" for k in range(300)) + "ERROR:gpu_init.cc falhou\n"
-    saida.write_bytes(texto.encode("utf-8"))  # os bytes como o Edge grava
-    edge = type("Edge", (), {"poll": lambda self: 21})()
+    texto = "".join(f"[{k}] linha do navegador {k}\n" for k in range(300)) + "ERROR:gpu_init.cc falhou\n"
+    saida.write_bytes(texto.encode("utf-8"))  # os bytes como o navegador grava
+    edge = type("Navegador", (), {"poll": lambda self: 21})()
     srv = type("Srv", (), {"server_port": porta})()
-    msg = relatorio_do_preparo("a aba do observa no Edge (/json/list)", 12.34, AssertionError("a aba não apareceu"),
+    msg = relatorio_do_preparo("a aba do observa no navegador (/json/list)", 12.34, AssertionError("a aba não apareceu"),
                                edge, saida, srv, ["GET / 200", "GET /api/ao-vivo 200"])  # fmt: skip
-    assert msg.startswith("o preparo da página não subiu: a aba do observa no Edge (/json/list), depois de 12.3 s")
-    assert "erro: AssertionError: a aba não apareceu" in msg and "Edge: saiu com o código 21" in msg
+    assert msg.startswith("o preparo da página não subiu: a aba do observa no navegador (/json/list), depois de 12.3 s")
+    assert "erro: AssertionError: a aba não apareceu" in msg and "navegador: saiu com o código 21" in msg
     assert texto in msg  # a saída inteira, sem corte
     assert f"servidor do observa (porta {porta}): não respondeu em /api/ao-vivo" in msg
     assert msg.endswith("log inteiro (2 linhas):\nGET / 200\nGET /api/ao-vivo 200")
     saida.unlink()
-    assert "(não li a saída do Edge" in relatorio_do_preparo("x", 0.0, OSError("y"), edge, saida, srv, [])
+    assert "(não li a saída do navegador" in relatorio_do_preparo("x", 0.0, OSError("y"), edge, saida, srv, [])
 
 
 def _estado(p: dict, **extra) -> None:
@@ -247,7 +252,7 @@ def test_passou_do_aviso_fica_ambar_avisa_uma_vez_e_o_lote_continua(pagina):
     assert "passou do aviso de US$ 8,00 e continua rodando" in al and "Você decide" in al
     assert js(p, "document.title").startswith("⚠ Passou do aviso · US$ 8,37")
     time.sleep(4.5)  # duas atualizações: a notificação não se repete
-    assert js(p, "window.__n") == ["Passou do aviso · Fase 9 · Lote 2"]
+    assert js(p, "window.__n") == ["Passou do aviso · Fase 9 · Sprint 2"]
     assert js(p, 'getComputedStyle(document.querySelector("#pn .ptrilho i")).backgroundColor') == "rgb(201, 138, 20)"
     assert not (p["pasta"] / "parar").exists() and not (p["pasta"] / "parar_no_item").exists() and _pedidos(p) == []
     assert js(p, 'document.querySelector("#pn-bt .parar").disabled') is False
@@ -287,8 +292,8 @@ def test_escolha_aberta_sobrevive_a_atualizacao_e_nao_dispara_nada(pagina):
     p = pagina
     js(p, f'{CLICA}("#pn-bt .parar")')
     x = js(p, f'{TEXTO}("pn-x")')
-    assert "Como você quer parar?" in x and "No fim do item atual (recomendado)" in x and "Termina o item 2" in x
-    assert "Agora" in x and "Não parar, continuar o lote" in x
+    assert "Como você quer parar?" in x and "No fim da tarefa atual (recomendado)" in x and "Termina a tarefa 2" in x
+    assert "Agora" in x and "Não parar, continuar a Sprint" in x
     assert js(p, 'document.activeElement.dataset.acao') == "item"
     js(p, 'window.__marca=document.querySelector("#pn-x .pconf");true')
     _custo(p, 5.9, 75)
@@ -305,9 +310,9 @@ def test_no_fim_do_item_um_pedido_so_e_depois_parar_agora(pagina):
     p = pagina
     js(p, f'{CLICA}("#pn-bt .parar")')
     js(p, '(()=>{const b=document.querySelector("[data-acao=item]");b.click();b.click();b.dispatchEvent(new MouseEvent("dblclick",{bubbles:true}));return true})()')
-    x = esperar(p, f'{TEXTO}("pn-x").includes("Pedido de parar no fim do item")&&{TEXTO}("pn-x")')
+    x = esperar(p, f'{TEXTO}("pn-x").includes("Pedido de parar no fim da tarefa")&&{TEXTO}("pn-x")')
     # sem o número: na virada de um item, o andamento já pode marcar o seguinte (visto num ensaio real)
-    assert "Esperando a próxima ferramenta" in x and "termina o item em curso" in x and "item 3" not in x
+    assert "Esperando a próxima ferramenta" in x and "termina a tarefa em curso" in x and "tarefa 3" not in x
     assert len(_pedidos(p)) == 1 and "modo item" in _pedidos(p)[0]
     assert (p["pasta"] / "parar_no_item").exists() and not (p["pasta"] / "parar").exists()
     assert js(p, 'document.querySelector("#pn-bt .parar").textContent') == "Parando…"
@@ -315,7 +320,7 @@ def test_no_fim_do_item_um_pedido_so_e_depois_parar_agora(pagina):
     # o executor entrega o recado
     _estado(p, recado_entregue_em=_iso(datetime.now().astimezone()))
     x = esperar(p, f'{TEXTO}("pn-x").includes("Recado entregue")&&{TEXTO}("pn-x")')
-    assert "termina o item em curso (sem começar outro)" in x
+    assert "termina a tarefa em curso (sem começar outra)" in x
     js(p, f'{CLICA}("#pn-x [data-acao=agora]")')
     esperar(p, f'{TEXTO}("pn-x").includes("Pedido de parar agora")')
     assert (p["pasta"] / "parar").exists() and len(_pedidos(p)) == 2 and "modo agora" in _pedidos(p)[1]
@@ -327,12 +332,12 @@ def test_parado_no_fim_do_item_com_o_que_falta_e_a_conferencia(pagina):
     (p["notas"] / "andamento.md").write_text(ANDAMENTO.replace("- [ ] 2/3 · O freio sai", "- [x] 2/3 · O freio sai · 00:20"), encoding="utf-8")
     fim = datetime.now().astimezone()
     _estado(p, estado="parado", fim=_iso(fim), parado_em=_iso(fim), custo_usd=0.25,
-            motivo="parado pelo operador no fim do item 2")  # fmt: skip
+            motivo="parado pelo operador no fim da tarefa 2")  # fmt: skip
     comp = {"contador_usd": 0.25, "custo_sdk_usd": 0.25, "custo_sdk_proprio_usd": 0.25, "diferenca_usd": 0.0,
             "continuacao": False, "motivo": None}  # fmt: skip
     _custo(p, 0.25, 9, comparacao=comp)
     x = esperar(p, f'{TEXTO}("pn-x").includes("Parado por você")&&{TEXTO}("pn-x")')
-    assert "no fim do item 2" in x and "2 de 3 itens prontos" in x and "Falta: 3. O painel" in x and "do item 3" in x
+    assert "no fim da tarefa 2" in x and "2 de 3 tarefas prontas" in x and "Falta: 3. O painel" in x and "da tarefa 3" in x
     assert "custo final" in js(p, f'{TEXTO}("pn-v")') and "0,25" in js(p, f'{TEXTO}("pn-v")')
     assert "Conferido" in js(p, f'{TEXTO}("pn-t")') and js(p, '!document.querySelector("#pn .parar")') is True
     _custo(p, 0.2512, 9, comparacao={**comp, "contador_usd": 0.2512, "diferenca_usd": 0.0012})
@@ -434,7 +439,7 @@ def test_borda_ambar_em_todos_os_estados_e_fundo_so_ao_passar_do_aviso(pagina, t
     r = medir(f'{TEXTO}("pn-v").includes("custo final")&&{TEXTO}("pn-v").includes("6,00")')
     assert r["borda"] == ambar and r["fundo"] == card and "passou" not in r["cls"], r
     # parado pelo operador: borda âmbar; a faixa verde e o alerta vermelho continuam (decisão do dono)
-    _estado(p, estado="parado", fim=_iso(fim), parado_em=_iso(fim), custo_usd=0.25, motivo="parado pelo operador no fim do item 2")
+    _estado(p, estado="parado", fim=_iso(fim), parado_em=_iso(fim), custo_usd=0.25, motivo="parado pelo operador no fim da tarefa 2")
     _custo(p, 0.25, 9)
     r = medir(f'{TEXTO}("pn-x").includes("Parado por você")')
     assert r["borda"] == ambar and r["fundo"] == card, r
@@ -479,7 +484,7 @@ def test_aba_placar_mostra_o_custo_de_cada_item_e_o_do_fechamento(pagina):
     esperar(p, '!document.getElementById("tab").innerText.includes("%")')
     linhas = js(p, '[...document.querySelectorAll("#tab tr")].map(r=>r.cells[r.cells.length-1].innerText.trim())')
     assert linhas == ["—"] * 5
-    assert js(p, 'document.querySelectorAll("#tab tr")[0].cells[6].title') == "placar de antes do custo por item"
+    assert js(p, 'document.querySelectorAll("#tab tr")[0].cells[6].title') == "Métricas de antes do custo por tarefa"
 
 
 # ── Parada automática no painel ──────────────────────────────────────────────
@@ -509,7 +514,7 @@ def test_chegou_ao_limite_mostra_a_faixa_com_parar_agora(pagina):
     (p["pasta"] / "parar_no_item").write_text(_iso(agora), encoding="utf-8")
     _ligada(p, parada_origem="limite", limite_atingido_em=_iso(agora), limite_custo_usd=10.2)
     x = esperar(p, f'{TEXTO}("pn-x").includes("Chegou ao limite")&&{TEXTO}("pn-x")')
-    assert f"Chegou ao limite de US$ 10,00 às {agora:%H:%M}." in x and "O Claude Code termina o item em curso e para." in x
+    assert f"Chegou ao limite de US$ 10,00 às {agora:%H:%M}." in x and "O Claude Code termina a tarefa em curso e para." in x
     assert js(p, '!!document.querySelector("#pn-x [data-acao=agora]")') is True
     assert js(p, 'document.querySelector("#pn-bt .parar").textContent') == "Parando…"
     _ligada(p, parada_origem="limite", limite_atingido_em=_iso(agora), recado_entregue_em=_iso(agora))
@@ -525,20 +530,20 @@ def test_parado_pelo_limite_com_o_que_falta_e_como_continuar(pagina):
     (p["notas"] / "andamento.md").write_text(ANDAMENTO.replace("- [ ] 2/3 · O freio sai", "- [x] 2/3 · O freio sai · 00:20"), encoding="utf-8")
     fim = datetime.now().astimezone()
     _ligada(p, estado="parado", fim=_iso(fim), parado_em=_iso(fim), custo_usd=10.4, parada_origem="limite",
-            motivo="parado pelo limite de US$ 10 no fim do item 2")  # fmt: skip
+            motivo="parado pelo limite de US$ 10 no fim da tarefa 2")  # fmt: skip
     _custo(p, 10.4, 140)
     x = esperar(p, f'{TEXTO}("pn-x").includes("Parado pelo limite")&&{TEXTO}("pn-x")')
-    assert f"Parado pelo limite de US$ 10,00, no fim do item 2 às {fim:%H:%M}." in x
-    assert "2 de 3 itens prontos" in x and "Falta: 3. O painel" in x and "do item 3" in x and "recomeça" in x
+    assert f"Parado pelo limite de US$ 10,00, no fim da tarefa 2 às {fim:%H:%M}." in x
+    assert "2 de 3 tarefas prontas" in x and "Falta: 3. O painel" in x and "da tarefa 3" in x and "recomeça" in x
     assert "Parado por você" not in x and js(p, '!document.querySelector("#pn .parar")') is True
 
 
 def test_ligada_sem_numero_avisa_que_nao_vai_funcionar(pagina):
     p = pagina
     _custo(p, None, 0, motivo="nenhum evento api_request recebido ainda")
-    _ligada(p, parada_inativa_motivo="lote sem contador de custo")
+    _ligada(p, parada_inativa_motivo="Sprint sem contador de custo")
     w = esperar(p, f'{TEXTO}("pn-x").includes("não vai funcionar")&&{TEXTO}("pn-x")')
-    assert "A parada automática não vai funcionar neste lote." in w and "lote sem contador de custo" in w
+    assert "A parada automática não vai funcionar nesta Sprint." in w and "Sprint sem contador de custo" in w
     assert js(p, 'document.querySelector("#pn-bt .parar").textContent') == "Parar"
 
 

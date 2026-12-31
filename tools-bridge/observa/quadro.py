@@ -71,10 +71,10 @@ def ler_card(arquivo: Path) -> dict:
     try:
         cabecalho, corpo = configuracao.ler_card(arquivo.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, configuracao.ErroConfiguracao) as e:
-        return {**base, "erro": f"card ilegível: {e}"}
+        return {**base, "erro": f"item ilegível: {e}"}
     id_ = cabecalho.get("id")
     if id_ in (None, ""):
-        return {**base, "titulo": cabecalho.get("title"), "erro": "card sem o campo id"}
+        return {**base, "titulo": cabecalho.get("title"), "erro": "item sem o campo id"}
     ordinal = cabecalho.get("ordinal")
     return {
         **base,
@@ -144,12 +144,12 @@ def ler_quadro(pasta: Path | None, raiz: Path | None = None) -> dict:
     config = config_permitida(pasta, raiz)
     nomes: list[str] = []
     if config is None:
-        aviso = "quadro sem configuração (config.yml): as colunas vêm dos cards"
+        aviso = "quadro sem configuração (config.yml): as colunas vêm dos itens"
     else:
         try:
             nomes = configuracao.colunas_do_quadro(config)
         except configuracao.ErroConfiguracao as e:
-            aviso = f"{e}: as colunas vêm dos cards"
+            aviso = f"{e}: as colunas vêm dos itens"
     cards = [ler_card(a) for a in configuracao.arquivos_de_cards(pasta)]
     colunas = [{"nome": n, "conhecida": True} for n in nomes]
     vistas = {n for n in nomes}
@@ -230,23 +230,23 @@ def custo_do_card(card: str, bilhete: dict, do_lote: list[tuple[str, dict]],
                   proprios: dict[str, tuple[float | None, str | None]]) -> tuple[float | None, str | None]:  # fmt: skip
     """(custo, motivo) do card naquele bilhete, pela regra do módulo; sem dado, (None, o motivo)."""
     if not do_lote:
-        return None, "o lote ainda não tem placar"
+        return None, "a Sprint ainda não tem Métricas gravadas"
     itens = bilhete["itens_do_card"]
     if itens:
         soma = 0.0
         for k in itens:
             commits = [i for _id, p in do_lote for i in (p.get("itens") or []) if isinstance(i, dict) and i.get("item") == k]
             if not commits:
-                return None, f"o item {k} não tem commit no placar"
+                return None, f"a tarefa {k} não tem commit nas Métricas"
             for i in commits:
                 if not _numero(i.get("custo_usd")):
-                    return None, f"o item {k} sem custo no placar ({i.get('custo_motivo') or 'sem motivo gravado'})"
+                    return None, f"a tarefa {k} sem custo nas Métricas ({i.get('custo_motivo') or 'sem motivo gravado'})"
                 soma += i["custo_usd"]
         return round(soma, 6), None
     if bilhete["cita_por_item"]:
-        return None, "o bilhete cita cards por item e nenhum item cita este"
+        return None, "o bilhete cita os Itens do Backlog por tarefa e nenhuma tarefa cita este"
     if bilhete["cards_do_cabecalho"] != [card]:
-        return None, "o bilhete cita mais de um card e os itens não dizem qual é de cada"
+        return None, "o bilhete cita mais de um Item do Backlog e as tarefas não dizem qual é de cada"
     soma = 0.0
     for id_, _p in do_lote:
         custo, motivo = proprios.get(id_, (None, "execução sem custo gravado"))

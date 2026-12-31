@@ -27,6 +27,13 @@ import json
 AGENTES = ("desenvolvedor", "revisor")
 AGENTE_REVISOR = "revisor"  # o campo agente dos eventos do revisor
 
+def ponte_pid(estado: dict) -> tuple:
+    """(pid,) ou (pid, pid_inicio): a mesma regra do ponte.pid_do_estado (este módulo não importa a ponte). Com a hora
+    de início guardada, um pid reaproveitado por outro programa não conta como a execução viva."""
+    inicio = estado.get("pid_inicio")
+    return (estado.get("pid"),) if not isinstance(inicio, int | float) else (estado.get("pid"), float(inicio))
+
+
 MAX_EVENTOS = 2000  # eventos por resposta: um lote longo vem em algumas respostas seguidas (campo mais)
 TETO_TEXTO = 20000  # caracteres de uma linha na resposta (a fala inteira já vem com teto do executor)
 
@@ -167,7 +174,7 @@ def calcular(id_: str | None, estado: dict | None, dados: bytes | None, desde: i
         return base
     est = estado.get("estado")
     rev = estado.get("revisor") if isinstance(estado.get("revisor"), dict) else {}
-    base.update(estado=est, parou=est == "rodando" and not vivo(estado.get("pid")), etapa=estado.get("etapa"),
+    base.update(estado=est, parou=est == "rodando" and not vivo(*ponte_pid(estado)), etapa=estado.get("etapa"),
                 lote=estado.get("lote"), inicio=estado.get("inicio"), fim=estado.get("fim"),
                 revisor={"ligado": bool(rev.get("ligado")), "situacao": rev.get("situacao"), "inicio": rev.get("inicio"),
                          "fim": rev.get("fim")})  # fmt: skip

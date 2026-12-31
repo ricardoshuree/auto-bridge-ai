@@ -2,17 +2,19 @@
 automática, opcional, num combo "desligado" e "ligado").
 
 Teste por risco: o observa de verdade (http.server) numa porta livre, sobre um bridge.yaml temporário
-(cópia do modelo; nunca o real), e o Edge sem janela dirigido pelo protocolo de depuração (Node, com o
+(cópia do modelo; nunca o real), e o navegador sem janela dirigido pelo protocolo de depuração (Node, com o
 cdp_avaliar.mjs). Os quatro estados do desenho: neste computador; com lote rodando; de outro aparelho
 (sem os botões); arquivo mudou por fora. Falha de rede e recusa: a mensagem na tela e o digitado fica.
 A atualização não apaga o que está sendo digitado. Parada automática: ligar, desligar, valor vazio e
 inválido, menor ou igual ao aviso (diz e deixa salvar), a linha no gráfico, com teclado, claro e escuro,
-1280 e 600. Sem Edge ou sem Node, o teste é pulado (com o motivo).
+1280 e 600. Sem Brave, Chrome nem Edge, ou sem Node, o teste é pulado (com o motivo).
 """
 
 from __future__ import annotations
 
+import base64
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -29,22 +31,29 @@ RAIZ = Path(__file__).resolve().parents[2]
 
 
 def _bridge_yaml_amostra() -> bytes:
-    """O bridge.yaml do modelo como amostra, com o aviso em 8 e a porta 8701 fixados: o teste não
-    depende do valor que esta pasta traz (o repositório público sai com o aviso null e outra porta)."""
+    """O bridge.yaml do modelo como amostra, com o aviso em 8 e a porta 8701 fixados e sem a linha da rede: o teste
+    não depende do valor que esta pasta traz (o repositório público sai com o aviso null e outra porta; a oficina pode
+    ter a rede ligada pela aba Configurações)."""
     b = (RAIZ / "bridge.yaml").read_bytes()
+    b = re.sub(rb"(?m)^  rede_observa:[^\r\n]*\r?\n", b"", b)
     b = re.sub(rb"(?m)^(  teto_lote_usd:)[^\r\n]*", rb"\1 8              # aviso de custo do lote, em US$", b, count=1)
     return re.sub(rb"(?m)^(  porta_observa:)[^\r\n]*", rb"\1 8701           # porta do observa", b, count=1)
 sys.path.insert(0, str(RAIZ / "tools-bridge" / "observa"))
 
 import observa  # noqa: E402
 
-EDGE = next((p for p in (Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
-                         Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")) if p.is_file()), None)  # fmt: skip
+# o navegador dos testes de página, sem janela e com um perfil temporário próprio (--user-data-dir): o Brave, o
+# Chrome ou o Edge, o primeiro que houver (quem baixa o método pode ter só um deles)
+_PASTAS = [os.environ.get(v) or d for v, d in (("ProgramFiles", r"C:\Program Files"), ("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                                               ("LOCALAPPDATA", ""))]  # fmt: skip
+NAVEGADOR = next((p for exe in (r"BraveSoftware\Brave-Browser\Application\brave.exe", r"Google\Chrome\Application\chrome.exe",
+                              r"Microsoft\Edge\Application\msedge.exe")
+                  for p in (Path(pasta, exe) for pasta in _PASTAS if pasta) if p.is_file()), None)  # fmt: skip
 NODE = shutil.which("node")
 CDP = Path(__file__).resolve().parent / "cdp_avaliar.mjs"
 DADOS = Path(__file__).resolve().parent / "dados"
 
-pytestmark = pytest.mark.skipif(EDGE is None or NODE is None, reason="sem Edge ou sem Node nesta máquina")
+pytestmark = pytest.mark.skipif(NAVEGADOR is None or NODE is None, reason="sem Brave, Chrome nem Edge, ou sem Node, nesta máquina")
 
 
 @pytest.fixture()
@@ -64,14 +73,14 @@ def pagina(tmp_path):
     threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
     perfil = tmp_path / "edge"
     url = f"http://127.0.0.1:{srv.server_port}/#config"
-    edge = subprocess.Popen([str(EDGE), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
+    edge = subprocess.Popen([str(NAVEGADOR), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
                              "--no-first-run", "--disable-extensions", "--window-size=1280,900", url],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
     try:
         porta = None
         for _ in range(150):
             arq_porta = perfil / "DevToolsActivePort"
-            try:  # o Edge pode estar gravando o arquivo (PermissionError no Windows): tenta de novo
+            try:  # o navegador pode estar gravando o arquivo (PermissionError no Windows): tenta de novo
                 texto_porta = arq_porta.read_text() if arq_porta.is_file() else ""
             except OSError:
                 texto_porta = ""
@@ -79,7 +88,7 @@ def pagina(tmp_path):
                 porta = int(texto_porta.split()[0])
                 break
             time.sleep(0.1)
-        assert porta, "o Edge não abriu a porta de depuração"
+        assert porta, "o navegador não abriu a porta de depuração"
         ws = None
         for _ in range(100):
             with urllib.request.urlopen(f"http://127.0.0.1:{porta}/json/list", timeout=5) as r:
@@ -88,7 +97,7 @@ def pagina(tmp_path):
                 ws = abas[0]["webSocketDebuggerUrl"]
                 break
             time.sleep(0.1)
-        assert ws, "a aba do observa não apareceu no Edge"
+        assert ws, "a aba do observa não apareceu no navegador"
         p = {"srv": srv, "arq": arq, "ws": ws, "notas": notas, "ob": ob}
         # o endereço aparece na lista antes de a página carregar: até lá, a aba é o documento vazio inicial (onde o
         # localStorage é negado); espera a página do observa carregar, como no test_onde_pagina
@@ -98,7 +107,7 @@ def pagina(tmp_path):
         edge.kill()
         try:
             edge.wait(timeout=40)
-        except subprocess.TimeoutExpired:  # o Edge sem janela às vezes demora a sair; o perfil é temporário
+        except subprocess.TimeoutExpired:  # o navegador sem janela às vezes demora a sair; o perfil é temporário
             pass
         srv.shutdown()
         srv.server_close()
@@ -147,7 +156,7 @@ def test_neste_computador_salva_e_a_atualizacao_nao_apaga_o_digitado(pagina):
     esperar(p, 'document.getElementById("cf-aviso").value==="8"')
     assert js(p, '!document.getElementById("cf-freio") && !document.getElementById("cf-l-freio")') is True
     parada = js(p, f'{TEXTO}("cf-parada")')
-    assert "Parada automática" in parada and "Quem para o lote é você, no botão Parar da aba Ao vivo." in parada
+    assert "Parada automática" in parada and "Quem para a Sprint é você, no botão Parar da aba Ao vivo." in parada
     assert js(p, 'document.getElementById("cf-modo").value') == "desligado"  # nasce desligada
     assert js(p, 'document.getElementById("cf-p-campo").hidden') is True
     assert "freio" not in js(p, f'{TEXTO}("aba-config")').lower()
@@ -292,13 +301,13 @@ def test_com_lote_rodando_vale_para_o_proximo(pagina):
     (pasta / "estado.json").write_text(json.dumps(estado), encoding="utf-8")
     p["ob"].vivo = lambda pid: True
     js(p, "window.cfAbre(true)")
-    topo = esperar(p, f'{TEXTO}("cf-topo").includes("lote rodando")&&{TEXTO}("cf-topo")')
+    topo = esperar(p, f'{TEXTO}("cf-topo").includes("Sprint rodando")&&{TEXTO}("cf-topo")')
     assert "limites lidos quando começou: aviso US$ 8,00, parada automática desligada." in topo
     assert "vale para o próximo" in topo and "freio" not in topo.lower()
     js(p, f'{DIGITA}("cf-aviso","20")')
     js(p, 'document.getElementById("cf-salvar").click()')
     topo = esperar(p, f'{TEXTO}("cf-topo").includes("Salvo às")&&{TEXTO}("cf-topo")')
-    assert "o lote que está rodando não muda" in topo
+    assert "a Sprint que está rodando não muda" in topo
 
     estado["limites_lote"] = {"teto_lote_usd": 8, "parada_lote_usd": 10}
     (pasta / "estado.json").write_text(json.dumps(estado), encoding="utf-8")
@@ -316,7 +325,7 @@ def test_ligar_digitar_salvar_e_desligar(pagina):
     esperar(p, 'document.getElementById("cf-aviso").value==="8"')
     js(p, f'{MODO}("ligado")')
     parada = js(p, f'{TEXTO}("cf-parada")')
-    assert "Ao chegar no limite, o Claude Code termina o item em curso, grava no git, escreve o bilhete e para." in parada
+    assert "Ao chegar no limite, o Claude Code termina a tarefa em curso, grava no git, escreve o bilhete e para." in parada
     assert js(p, '!document.getElementById("cf-p-campo").hidden && document.getElementById("cf-p-valor").value===""')
     assert "Digite o limite" in js(p, f'{TEXTO}("cf-e-parada")')  # vazio até o dono digitar: não salva
     assert js(p, 'document.getElementById("cf-salvar").disabled') is True
@@ -341,7 +350,7 @@ def test_ligar_digitar_salvar_e_desligar(pagina):
     assert js(p, 'document.getElementById("cf-p-valor").value') == "12"
     js(p, f'{MODO}("desligado")')
     assert js(p, 'document.getElementById("cf-p-campo").hidden') is True
-    assert "Quem para o lote é você" in js(p, f'{TEXTO}("cf-parada")')
+    assert "Quem para a Sprint é você" in js(p, f'{TEXTO}("cf-parada")')
     js(p, 'document.getElementById("cf-salvar").click()')
     esperar(p, f'{TEXTO}("cf-res")==="Nenhuma mudança."')
     assert p["arq"].read_bytes() == _bridge_yaml_amostra()  # de volta ao arquivo de antes
@@ -440,3 +449,302 @@ def test_tema_e_largura_com_a_parada_ligada(pagina, tema, largura):
     assert (r["fundo"] == "rgb(20, 23, 29)") is escuro, r
     assert r["barra"] == "rgb(207, 59, 59)" and r["linha"] == "rgb(207, 59, 59)", r  # --err nos dois temas
     assert r["texto"] == ("rgb(154, 161, 177)" if escuro else r["texto"]), r
+
+
+# ── O nome do projeto em âmbar no alto ───────────────────────────────────────────
+
+NOME_COMPRIDO = "nome_de_projeto_bem_comprido_sem_espaco_nem_hifen_para_quebrar_em_lugar_algum_2026"
+ALTO = """new Promise(ok=>setTimeout(()=>{const n=document.getElementById("nome"),p=document.getElementById("proj"),
+  h=document.querySelector("header"),cn=getComputedStyle(n);
+  ok({nome:cn.color,peso:cn.fontWeight,porta:getComputedStyle(p).color,fundo:getComputedStyle(h).backgroundColor,
+      texto:p.innerText,so_o_nome:p.childElementCount===1&&p.firstElementChild===n,titulo:document.title,
+      sobra:document.documentElement.scrollWidth-document.documentElement.clientWidth,largura:innerWidth,
+      direita:Math.round(p.getBoundingClientRect().right)})},300))"""
+
+
+def _rgb(texto: str) -> tuple[int, int, int]:
+    r, g, b = (int(x) for x in texto[texto.index("(") + 1:texto.index(")")].split(",")[:3])
+    return r, g, b
+
+
+def _contraste(a: str, b: str) -> float:
+    def lum(c: tuple[int, int, int]) -> float:
+        v = [x / 255 for x in c]
+        v = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+
+    la, lb = sorted((lum(_rgb(a)), lum(_rgb(b))), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+@pytest.mark.parametrize("tema", ["light", "dark"])
+def test_o_nome_do_projeto_em_ambar_e_a_porta_em_cinza(pagina, tema):
+    """Só o nome fica âmbar e em negrito leve (#8f5a00 no claro, #f0b429 no escuro, os do desenho); o " · porta N"
+    segue cinza (--mut); o contraste do nome com o fundo do alto, medido, passa de 4,5; o título da aba não muda.
+    Com a variável AB_FOTOS (uma pasta), grava a foto do alto nos dois temas. Antes, o nome era cinza como a porta."""
+    p = pagina
+    esperar(p, 'document.getElementById("proj").innerText.includes("porta")')
+    r = cdp(p, [["Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": tema}]}],
+                ["Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 900, "deviceScaleFactor": 1, "mobile": False}],
+                _avaliar(ALTO), ["Page.captureScreenshot", {"format": "png", "clip": {"x": 0, "y": 0, "width": 1280, "height": 120, "scale": 1}}]])  # fmt: skip
+    a = r[2]["result"]["value"]
+    escuro = tema == "dark"
+    assert a["nome"] == ("rgb(240, 180, 41)" if escuro else "rgb(143, 90, 0)"), a
+    assert a["peso"] == "600", a
+    assert a["porta"] == ("rgb(154, 161, 177)" if escuro else "rgb(107, 115, 133)"), a  # --mut, como hoje
+    assert a["fundo"] == ("rgb(28, 32, 40)" if escuro else "rgb(255, 255, 255)"), a  # --card, o fundo do alto
+    assert _contraste(a["nome"], a["fundo"]) >= 4.5, (a, _contraste(a["nome"], a["fundo"]))
+    assert a["texto"] == f"teste · porta {p['srv'].server_port}" and a["so_o_nome"], a
+    assert a["titulo"] == "observa · teste", a
+    pasta = os.environ.get("AB_FOTOS")
+    if pasta:
+        (Path(pasta) / f"alto-{tema}.png").write_bytes(base64.b64decode(r[3]["data"]))
+
+
+@pytest.mark.parametrize("tema", ["light", "dark"])
+def test_nome_comprido_em_390_px_nao_faz_a_pagina_rolar_para_o_lado(pagina, tema):
+    """Um nome comprido, sem espaço nem hífen, a 390 px: a página não rola para o lado (o nome quebra dentro do alto) e a porta
+    continua logo depois dele. Antes, o nome comprido empurrava a página para a direita."""
+    p = pagina
+    esperar(p, 'document.getElementById("proj").innerText.includes("porta")')
+    js(p, f'document.getElementById("nome").textContent={json.dumps(NOME_COMPRIDO)};true')
+    r = cdp(p, [["Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": tema}]}],
+                ["Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": False}],
+                _avaliar(ALTO), ["Page.captureScreenshot", {"format": "png", "clip": {"x": 0, "y": 0, "width": 390, "height": 200, "scale": 1}}]])  # fmt: skip
+    a = r[2]["result"]["value"]
+    assert a["largura"] == 390 and a["sobra"] <= 0 and a["direita"] <= 390, a
+    assert a["texto"].replace("\n", "") == f"{NOME_COMPRIDO} · porta {p['srv'].server_port}", a
+    pasta = os.environ.get("AB_FOTOS")
+    if pasta:
+        (Path(pasta) / f"alto-390-{tema}.png").write_bytes(base64.b64decode(r[3]["data"]))
+
+
+# ── Quem trabalha em cada Sprint ────────────────────────────────────────────
+
+AG = 'document.querySelector("#ag [data-c=%s]")'
+ET = '(c=>document.querySelector(`#ag [data-c=${c}]`).closest("label").querySelector(".et").textContent)'
+
+
+def test_ajudantes_desligar_avisar_descartar_e_salvar(pagina):
+    p = pagina
+    esperar(p, f'{AG % "tester"}.checked&&{AG % "autonomia"}.checked&&{TEXTO}("ag-cmd").includes("Comando:")')
+    assert js(p, f'["tester","revisor","fila","autonomia"].map({ET}).join()') == "ligado,ligado,ligada,ligada"
+    # a Fila diz que, desligada no meio de uma Sprint, a próxima já não começa sozinha (a fila decide no fim dela)
+    assert "Desligada no meio de uma Sprint, a próxima já não começa sozinha." in js(p, f'{AG % "fila"}.closest("label").textContent')
+    assert js(p, 'document.getElementById("ag-salvar").disabled') is True
+    js(p, f'{AG % "tester"}.click();true')
+    assert js(p, f'{ET}("tester")') == "desligado"
+    assert js(p, f'{TEXTO}("ag-res")') == "Mudança ainda não salva"
+    assert "A fila fica parada: ela só anda com o Tester e o Revisor ligados." in js(p, f'{TEXTO}("ag-al")')
+    js(p, 'document.getElementById("ag-desc").click();true')  # Descartar volta ao que está salvo
+    assert js(p, f'{AG % "tester"}.checked') is True and js(p, f'{TEXTO}("ag-al")') == ""
+    antes = p["arq"].read_bytes()
+    js(p, f'{AG % "revisor"}.click();document.getElementById("ag-salvar").click();true')
+    esperar(p, f'{TEXTO}("ag-res").startsWith("Salvo no bridge.yaml, com cópia de segurança.")')
+    depois = p["arq"].read_bytes()
+    assert re.search(rb"(?m)^revisor: false ", depois) and depois.replace(b"revisor: false", b"revisor: true ", 1) == antes
+    assert yaml.safe_load(depois)["custo"] == yaml.safe_load(antes)["custo"]  # o custo não mudou
+    time.sleep(5.5)  # uma volta da atualização: o salvo fica, e o custo não acusa mudança por fora
+    assert js(p, f'{AG % "revisor"}.checked') is False and "mudou depois" not in js(p, f'{TEXTO}("cf-topo")')
+    assert js(p, f'{TEXTO}("ag-al")').startswith("A fila fica parada")  # a fila ligada sem o revisor
+
+
+def test_ajudantes_sem_comando_de_testes_o_tester_nao_liga(pagina):
+    p = pagina
+    b = p["arq"].read_bytes()
+    b = re.sub(rb"(?m)^  comando_testes:[^\n]*\n", b"", b, count=1)
+    b = re.sub(rb"(?m)^  partes_testes:[^\n]*\n(?:    - [^\n]*\n)*", b"", b, count=1)
+    p["arq"].write_bytes(b)
+    js(p, "location.reload();true")
+    esperar(p, f'{AG % "tester"}.disabled&&{TEXTO}("ag-cmd").length>10', 20000)
+    assert js(p, f'{TEXTO}("ag-cmd")') == "Não dá para ligar ainda: falta o comando de testes no bridge.yaml. Peça ao chat para preencher."
+    assert js(p, f'{AG % "tester"}.checked') is False and js(p, f'{ET}("tester")') == "desligado"
+    assert js(p, f'{AG % "revisor"}.disabled') is False
+
+
+def test_ajudantes_de_outro_aparelho_mostra_e_nao_muda(pagina, monkeypatch):
+    p = pagina
+    esperar(p, f'{AG % "tester"}.checked')
+    monkeypatch.setattr(observa, "cliente_deste_computador", lambda c: False)
+    js(p, "window.cfAbre(true)")
+    esperar(p, f'{TEXTO}("cf-topo").includes("outro aparelho")')
+    esperar(p, 'document.getElementById("ag-acao").hidden')
+    assert js(p, '[...document.querySelectorAll("#ag [data-c]")].every(c=>c.disabled&&c.checked)') is True
+
+
+def test_ajudantes_valor_invalido_no_arquivo_mostra_o_erro_sem_salvar(pagina):
+    p = pagina
+    p["arq"].write_bytes(re.sub(rb"(?m)^fila: true", b"fila: sim", p["arq"].read_bytes(), count=1))
+    js(p, "location.reload();true")
+    erro = esperar(p, f'{TEXTO}("ag-erro").length>10&&{TEXTO}("ag-erro")', 20000)
+    assert "O bridge.yaml tem um valor inválido neste bloco." in erro and "fila inválido no bridge.yaml: 'sim'" in erro
+    assert js(p, 'document.getElementById("ag-acao").hidden') is True
+    assert js(p, '[...document.querySelectorAll("#ag [data-c]")].every(c=>c.disabled)') is True
+    assert js(p, 'document.getElementById("cf-aviso").value') == "8"  # o custo segue
+
+
+# ── A atualização, o Copiar e o acesso pela rede ────────────────────────────
+
+# troca a área de transferência por um espião: o texto que o Copiar entrega fica em window.__copiado
+ESPIAO_CLIPBOARD = """(()=>{window.__copiado=null;Object.defineProperty(navigator,"clipboard",{configurable:true,
+  value:{writeText:t=>{window.__copiado=t;return Promise.resolve()}}});return true})()"""
+# como em http pelo IP: sem área de transferência; o execCommand("copy") falha (devolve false) ou copia (true)
+SEM_CLIPBOARD = """(ok=>{window.__selecionado=null;Object.defineProperty(navigator,"clipboard",{configurable:true,value:undefined});
+  document.execCommand=c=>{window.__selecionado=getSelection().toString();return ok};return true})"""
+
+
+def _como_copia_instalada(p: dict) -> str:
+    b = re.sub(rb'(?m)^  pasta: "\."', b'  pasta: ".."', p["arq"].read_bytes(), count=1)
+    p["arq"].write_bytes(b)
+    js(p, "location.reload();true")
+    esperar(p, '!document.getElementById("up").hidden', 20000)
+    return yaml.safe_load(b)["versao_metodo"]
+
+
+def test_atualizar_nao_aparece_na_oficina(pagina):
+    p = pagina
+    esperar(p, f'{AG % "tester"}.checked')
+    assert js(p, 'document.getElementById("up").hidden') is True
+
+
+def test_atualizar_numa_copia_mostra_a_versao_e_o_copiar_entrega_o_comando(pagina):
+    p = pagina
+    versao = _como_copia_instalada(p)
+    assert js(p, f'{TEXTO}("up-v")') == str(versao)
+    pasta = str(p["arq"].parent.resolve())
+    esperado = f"cd '{pasta}'\npowershell -NoProfile -ExecutionPolicy Bypass -File .\\update.ps1\n#pronto"
+    assert js(p, 'document.getElementById("up-cmd").textContent') == esperado
+    js(p, ESPIAO_CLIPBOARD)
+    js(p, 'document.querySelector("[data-copia=up-cmd]").click();true')
+    assert esperar(p, "window.__copiado") == esperado + "\n"  # com a quebra no fim: o #pronto também roda
+    assert js(p, 'document.querySelector("[data-copia=up-cmd]").textContent') == "Copiado"
+
+
+@pytest.mark.parametrize(("copiou", "botao"), [(False, "Selecionado: use Ctrl+C"), (True, "Copiado")])
+def test_copiar_sem_area_de_transferencia_deixa_o_texto_selecionado(pagina, copiou, botao):
+    """Em http pelo IP, o navegador não libera a área de transferência: o texto fica selecionado e, se nem o
+    execCommand copiou, a tela diz para usar Ctrl+C."""
+    p = pagina
+    _como_copia_instalada(p)
+    js(p, f"{SEM_CLIPBOARD}({json.dumps(copiou)})")
+    js(p, 'document.querySelector("[data-copia=up-cmd]").click();true')
+    esperar(p, f'document.querySelector("[data-copia=up-cmd]").textContent==={json.dumps(botao)}')
+    assert js(p, "window.__selecionado") == js(p, 'document.getElementById("up-cmd").textContent')
+    if not copiou:
+        assert js(p, "getSelection().toString()") == js(p, 'document.getElementById("up-cmd").textContent')
+        assert js(p, f'{TEXTO}("cf-so")') == "O texto está selecionado: use Ctrl+C para copiar"
+
+
+def test_rede_desligada_ligar_salvar_e_o_comando_de_reinicio(pagina):
+    p = pagina
+    esperar(p, 'document.getElementById("rd-fw").innerText.includes("libera")', 20000)  # a leitura terminou
+    assert js(p, 'document.getElementById("rd-op").checked') is False
+    assert js(p, f'{TEXTO}("rd-agora")') == "Agora: esta tela só abre neste computador."
+    assert js(p, f'{TEXTO}("rd-end")') == "Com a rede ligada, os endereços para abrir no celular aparecem aqui."
+    assert js(p, f'{TEXTO}("rd-fw")') == "✓ O firewall do Windows já libera esta porta."  # o simulado (conftest)
+    assert js(p, f'{TEXTO}("rd-dif")') == ""
+    js(p, 'document.getElementById("rd-op").click();document.getElementById("rd-salvar").click();true')
+    esperar(p, f'{TEXTO}("rd-res").startsWith("Salvo no bridge.yaml, com cópia de segurança. Vale quando o observa reiniciar.")')
+    assert re.search(rb"(?m)^  rede_observa: true\r?$", p["arq"].read_bytes())
+    dif = esperar(p, f'{TEXTO}("rd-dif").length>10&&{TEXTO}("rd-dif")')
+    assert "A opção está salva, mas o observa ainda não reiniciou" in dif
+    cmd = js(p, 'document.getElementById("rd-cmd").textContent')
+    assert cmd == f"cd '{p['arq'].parent.resolve()}'\npowershell -NoProfile -ExecutionPolicy Bypass -File .\\start.ps1 restart\n#pronto"
+    js(p, ESPIAO_CLIPBOARD)
+    js(p, 'document.querySelector("[data-copia=rd-cmd]").click();true')
+    assert esperar(p, "window.__copiado") == cmd + "\n"
+    time.sleep(5.5)  # uma volta da atualização: a opção salva fica e o custo não acusa mudança por fora
+    assert js(p, 'document.getElementById("rd-op").checked') is True and "mudou depois" not in js(p, f'{TEXTO}("cf-topo")')
+
+
+def test_rede_ligada_de_verdade_mostra_os_enderecos_e_copia(pagina, monkeypatch):
+    """Subiu com --rede (simulado: o servidor do teste ouve só em 127.0.0.1) e a opção guardada está desligada."""
+    p = pagina
+    monkeypatch.setattr(observa, "nome_da_maquina", lambda: "PC-TESTE")
+    monkeypatch.setattr(observa, "ip_da_rota_padrao", lambda: "192.0.2.10")
+    p["ob"].rede = True
+    js(p, "window.cfAbre(true)")
+    esperar(p, 'document.getElementById("rd-nome")', 20000)
+    porta = p["srv"].server_port
+    assert js(p, 'document.getElementById("rd-nome").textContent') == f"http://PC-TESTE:{porta}/"
+    assert js(p, 'document.getElementById("rd-ip").textContent') == f"http://192.0.2.10:{porta}/"
+    # o IP em cima (é o que abre no celular), o nome embaixo; a frase de que o IP pode mudar
+    rotulos = js(p, '[...document.querySelectorAll("#rd-end .cpt span")].map(e=>e.textContent)')
+    assert rotulos == ["Pelo IP (use este no celular)", "Pelo nome do computador, se o seu aparelho encontrar"], rotulos
+    assert "O IP pode mudar" in js(p, f'{TEXTO}("rd-end")') and "mostra sempre o atual" in js(p, f'{TEXTO}("rd-end")')
+    assert js(p, f'{TEXTO}("rd-agora")') == "Agora: esta tela abre também pela rede."
+    assert "subiu com --rede" in js(p, f'{TEXTO}("rd-dif")')
+    js(p, ESPIAO_CLIPBOARD)
+    js(p, 'document.querySelector("[data-copia=rd-ip]").click();true')
+    assert esperar(p, "window.__copiado") == f"http://192.0.2.10:{porta}/"  # endereço, sem quebra no fim
+    pasta = os.environ.get("AB_FOTOS")  # com a variável (uma pasta), grava a foto da tela com o bloco no meio
+    if pasta:
+        js(p, 'document.getElementById("rd").scrollIntoView({block:"center"});true')
+        time.sleep(0.5)
+        r = cdp(p, [["Page.captureScreenshot", {"format": "png", "captureBeyondViewport": False}]])
+        (Path(pasta) / "rede.png").write_bytes(base64.b64decode(r[0]["data"]))
+
+
+def test_firewall_bloqueado_mostra_o_comando_e_nao_mexe(pagina, monkeypatch):
+    p = pagina
+    lidos: list = []
+
+    def bloqueado(porta, pid):
+        lidos.append(porta)
+        return {"situacao": "bloqueado", "comando": observa.comando_liberar_firewall(porta)}
+
+    monkeypatch.setattr(observa, "ler_firewall", bloqueado)
+    p["ob"]._firewall, p["ob"]._firewall_em = None, 0.0
+    js(p, "window.cfAbre(true)")
+    fw = esperar(p, f'{TEXTO}("rd-fw").includes("não libera")&&{TEXTO}("rd-fw")', 20000)
+    porta = p["srv"].server_port
+    assert f"✗ O firewall do Windows não libera a porta {porta}" in fw and "Este programa nunca altera o firewall." in fw
+    assert js(p, 'document.getElementById("rd-fw-cmd").textContent') == observa.comando_liberar_firewall(porta)
+    assert lidos == [porta]
+
+
+def test_rede_de_outro_aparelho_so_mostra(pagina, monkeypatch):
+    p = pagina
+    esperar(p, 'document.getElementById("rd-fw").innerText.includes("firewall")', 20000)
+    monkeypatch.setattr(observa, "cliente_deste_computador", lambda c: False)
+    js(p, "window.cfAbre(true)")
+    esperar(p, 'document.getElementById("rd-acao").hidden&&document.getElementById("rd-op").disabled')
+    assert js(p, f'{TEXTO}("rd-fw")') == ""  # o firewall só se lê no computador do observa
+
+
+
+def aba_cheia(p: dict, monkeypatch) -> None:
+    """A aba no estado mais cheio: cópia instalada (o bloco da atualização), a rede ligada de verdade (simulada, com
+    nome e IP de documentação) e a opção desligada (a faixa e o comando de reinício), o firewall bloqueado (o comando
+    de administrador) e a fila sem o revisor (o aviso)."""
+    monkeypatch.setattr(observa, "nome_da_maquina", lambda: "PC-TESTE")
+    monkeypatch.setattr(observa, "ip_da_rota_padrao", lambda: "192.0.2.10")
+    monkeypatch.setattr(observa, "ler_firewall", lambda porta, pid: {"situacao": "bloqueado", "comando": observa.comando_liberar_firewall(porta)})
+    p["ob"].rede, p["ob"]._firewall, p["ob"]._firewall_em = True, None, 0.0
+    _como_copia_instalada(p)
+    esperar(p, 'document.getElementById("rd-nome")&&document.getElementById("rd-fw-cmd")&&document.getElementById("rd-cmd")', 20000)
+    js(p, f'{AG % "revisor"}.click();true')
+    esperar(p, f'{TEXTO}("ag-al").startsWith("A fila fica parada")')
+
+
+MEDE_ABA = r"""new Promise(ok=>setTimeout(()=>{const s=document.getElementById("aba-config"),W=document.documentElement.clientWidth,fora=[];
+  for(const e of s.querySelectorAll("*")){if(!e.offsetParent||e.closest("pre,table"))continue;const r=e.getBoundingClientRect();
+    if(r.width&&r.right>W+1&&e.childElementCount===0&&e.textContent.trim())fora.push(e.tagName+"#"+e.id+": "+e.textContent.trim().slice(0,40))}
+  const cols=getComputedStyle(document.querySelector("#ag .ajs")).gridTemplateColumns.split(" ").length;
+  ok({sobra:document.documentElement.scrollWidth-W,fora,cols,largura:innerWidth,fundo:getComputedStyle(document.body).backgroundColor,
+      aviso:getComputedStyle(document.querySelector("#ag-al .faixa")).color,et:getComputedStyle(document.querySelector("#ag .agi .et")).color,
+      pre:document.getElementById("up-cmd").scrollWidth>=document.getElementById("up-cmd").clientWidth})},300))"""
+
+
+@pytest.mark.parametrize("tema", ["light", "dark"])
+@pytest.mark.parametrize("largura", [1280, 390])
+def test_blocos_novos_nos_dois_temas_e_larguras_sem_rolar_para_o_lado(pagina, monkeypatch, tema, largura):
+    p = pagina
+    aba_cheia(p, monkeypatch)
+    r = cdp(p, [["Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": tema}]}],
+                ["Emulation.setDeviceMetricsOverride", {"width": largura, "height": 900, "deviceScaleFactor": 1, "mobile": False}],
+                _avaliar(MEDE_ABA)])[-1]["result"]["value"]  # fmt: skip
+    assert r["largura"] == largura and r["sobra"] <= 0 and r["fora"] == [], r  # os comandos longos rolam dentro da caixa
+    assert r["cols"] == (2 if largura == 1280 else 1), r  # os quatro ajudantes em duas colunas; no celular, em uma
+    assert (r["fundo"] == "rgb(20, 23, 29)") is (tema == "dark"), r
+    assert r["et"] == "rgb(47, 158, 91)", r  # "ligado" do Tester na cor --ok, nos dois temas

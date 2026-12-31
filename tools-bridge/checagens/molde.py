@@ -6,10 +6,12 @@ Só lê: nunca altera o bilhete, o ponte.md nem nada do projeto.
 Lê o último bilhete do chat do ponte.md (ou o de um arquivo dado; arquivo sem o cabeçalho da ponte
 é lido inteiro como um bilhete) e confere:
   - o cabeçalho real da ponte, "🟪 BILHETE · Claude do chat → Claude Code", na primeira linha;
-  - a linha "Fase: F · Lote: L" ou "Onda: N · Lote: L" logo abaixo (nas 5 primeiras linhas);
+  - a linha "Fase: F · Lote: L" ou "Onda: N · Lote: L" logo abaixo (nas 5 primeiras linhas); "Sprint" vale no
+    lugar de "Lote" e "Release" no de "Onda", também misturados (a regra do tools-bridge\ponte\linha_fixa.py);
   - as seções do molde, cada uma uma vez e na ordem: LEITURA, ITENS, ONDE PODE QUEBRAR, TETO DE
     CUSTO, CHECAGEM CRUZADA, REGRAS DO LOTE, REGRA DE PARADA, BILHETE DE VOLTA (seção fora da
-    lista é sobra; linha dentro de bloco de código, entre ```, nunca é seção);
+    lista é sobra; linha dentro de bloco de código, entre ```, nunca é seção); "REGRAS DA SPRINT" vale
+    como "REGRAS DO LOTE" (o nome que a tela usa desde o lote 44; os bilhetes antigos seguem passando);
   - ao menos um item numerado em ITENS ("1. ", "2. "… no começo da linha), em sequência, e o M do
     padrão de commit ("item k/M") igual ao número de itens;
   - "FIM DO BILHETE" como última linha (sem ela, o bilhete chegou cortado);
@@ -44,6 +46,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ponte"))
 
+import linha_fixa  # noqa: E402  (a regra única das duas palavras, Lote ou Sprint)
+
 CABECALHO_IDA = "🟪 BILHETE · Claude do chat → Claude Code"
 CABECALHO_VOLTA = "🟪 BILHETE · Claude Code → Claude do chat"
 INICIO_BILHETE = "🟪 BILHETE ·"
@@ -58,6 +62,8 @@ SECOES = (
     "REGRA DE PARADA",
     "BILHETE DE VOLTA",
 )
+# O outro nome de uma seção: lido como o nome do molde (os dois valem; o achado cita o do molde).
+SINONIMOS = {"REGRAS DA SPRINT": "REGRAS DO LOTE"}
 
 FALTA = "falta"
 SOBRA = "sobra"
@@ -70,7 +76,6 @@ _MAIUSCULAS = "A-ZÀ-ÖØ-Þ"
 _RX_SECAO = re.compile(
     rf"^([{_MAIUSCULAS}]{{2,}}(?: [{_MAIUSCULAS}]+(?=\s|$|\())*)(?=\s|$|\()"
 )
-_RX_ETAPA_LOTE = re.compile(r"^\s*(Fase|Onda):\s*(\S+)\s*·\s*Lote:\s*([^\s·]+)")
 _RX_ITEM = re.compile(r"^(\d+)\.\s+\S")
 _RX_PADRAO_COMMIT = re.compile(r"\bitem k/(\d+)\b")
 _ID_CARD = r"[A-Za-z][A-Za-z0-9]*-\d+"  # TASK-7, PROJ-12: o prefixo é o do quadro (task_prefix)
@@ -118,11 +123,12 @@ class Bilhete:
         return self.cabecalho.startswith(CABECALHO_VOLTA)
 
     def etapa_lote(self) -> tuple[str, str, int] | None:
-        """("Fase 3", "2", i) da linha Fase/Onda · Lote nas 5 primeiras linhas; sem ela, None."""
+        """("Fase 3", "2", i) da linha fixa nas 5 primeiras linhas (Fase, Onda ou Release · Lote ou Sprint, a regra
+        do linha_fixa.py; Release vira Onda); sem ela, None."""
         for i, texto in enumerate(self.linhas[1:6], start=1):
-            m = _RX_ETAPA_LOTE.match(texto)
-            if m:
-                return f"{m.group(1)} {m.group(2)}", m.group(3), i
+            lido = linha_fixa.ler_linha(texto)
+            if lido:
+                return lido[0], lido[1], i
         return None
 
 
@@ -178,7 +184,7 @@ def secoes(b: Bilhete) -> list[tuple[str, int]]:
             continue
         m = _RX_SECAO.match(texto)
         if m and m.group(1) != FIM:
-            achadas.append((m.group(1), i))
+            achadas.append((SINONIMOS.get(m.group(1), m.group(1)), i))
     return achadas
 
 
@@ -250,7 +256,7 @@ def conferir_branch(b: Bilhete) -> list[Achado]:
     if linha is None:
         primeira = (secoes(b) or [("", 1)])[0][1]
         return [Achado(AVISO, b.linha(max(primeira - 1, 1)),
-                       'linha "Branch: task-N-tema (sai de <branch>)" no cabeçalho (o branch do card deste bilhete; nunca impede a entrega)')]  # fmt: skip
+                       'linha "Branch: task-N-tema (sai de <branch>)" no cabeçalho (o branch do Item do Backlog deste bilhete; nunca impede a entrega)')]  # fmt: skip
     texto, i = linha
     achados = []
     m = _RX_BRANCH_PARTIDA.match(texto)
@@ -266,7 +272,7 @@ def conferir_branch(b: Bilhete) -> list[Achado]:
         citados += cards
     if citados and int(mn.group(1)) not in {int(c.rsplit("-", 1)[1]) for c in citados}:
         achados.append(Achado(FORA, b.linha(i),
-                              f"linha Branch: {nome} não é de um card citado ({', '.join(dict.fromkeys(citados))})"))  # fmt: skip
+                              f"linha Branch: {nome} não é de um Item do Backlog citado ({', '.join(dict.fromkeys(citados))})"))  # fmt: skip
     return achados
 
 
@@ -336,7 +342,7 @@ def conferir(b: Bilhete) -> list[Achado]:
     if b.ida and cards_do_cabecalho(b) is None:
         primeira = (secoes(b) or [("", 1)])[0][1]
         achados.append(Achado(AVISO, b.linha(max(primeira - 1, 1)),
-                              'linha "Card: TASK-N" no cabeçalho (o card do quadro deste bilhete; nunca impede a entrega)'))  # fmt: skip
+                              'linha "Card: TASK-N" no cabeçalho (o Item do Backlog do quadro deste bilhete; nunca impede a entrega)'))  # fmt: skip
     if b.ida:
         achados += conferir_branch(b)
 
@@ -361,7 +367,7 @@ def conferir_arquivo(arquivo: Path) -> tuple[Bilhete, list[Achado]]:
 
 def descrever(b: Bilhete) -> str:
     el = b.etapa_lote()
-    nome = f"{el[0]} · Lote {el[1]}" if el else "sem Fase/Lote"
+    nome = linha_fixa.nome_na_tela(el[0], el[1]) if el else "sem Fase/Sprint"
     return f"bilhete do chat ({nome}, linha {b.inicio})"
 
 

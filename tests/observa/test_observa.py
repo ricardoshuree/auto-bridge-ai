@@ -106,7 +106,7 @@ def test_id_fora_do_padrao_e_400(servidor, rota, id_):
 @pytest.mark.parametrize("rota", ["/api/placar/", "/api/etapas/"])
 def test_id_que_nao_existe_e_404(servidor, rota):
     status, _, corpo = pedir(servidor, "GET", rota + "20990101-000000-nada")
-    assert status == 404 and "nenhum placar" in json.loads(corpo)["erro"]
+    assert status == 404 and "nenhuma Métrica gravada" in json.loads(corpo)["erro"]
 
 
 @pytest.mark.parametrize("caminho", ["/api", "/api/placares/", "/observa.html", "/../bridge.yaml", "/x"])
@@ -317,9 +317,9 @@ def test_pagina_com_o_nome_do_projeto_escapado_e_as_quatro_abas(bridge_yaml):
     # a Ao vivo é a primeira aba e a que abre em "/" (sem #); as outras começam escondidas
     assert '<nav><a href="#ao-vivo" data-aba="ao-vivo">Ao vivo</a>' in pagina
     assert '<section class="aba" id="aba-ao-vivo">' in pagina and '(location.hash||"#ao-vivo")' in pagina
-    for aba in ("Ciclo", "Terminal", "Trilha", "Placar"):
-        assert f'data-aba="{aba.lower()}">{aba}</a>' in pagina
-        assert f'<section class="aba" id="aba-{aba.lower()}" hidden>' in pagina
+    for aba, nome in (("ciclo", "Ciclo"), ("terminal", "Terminal"), ("trilha", "Trilha"), ("placar", "Métricas")):
+        assert f'data-aba="{aba}">{nome}</a>' in pagina  # o endereço #placar segue; o nome na tela é Métricas (DN-9)
+        assert f'<section class="aba" id="aba-{aba}" hidden>' in pagina
     assert 'class="proto"' not in pagina and "Rascunho." not in pagina  # sem a barra do rascunho
     assert "construída no lote 2" not in pagina  # as três abas prontas, sem o aviso de aba em construção
     assert observa.porta_do_bridge_yaml(cfg) == 8799
@@ -401,7 +401,7 @@ def test_linha_de_comando_sobe_imprime_o_endereco_e_cai(bridge_yaml):
     try:
         primeira = proc.stdout.readline()
         endereco = proc.stdout.readline()
-        assert "grava só os limites de custo" in primeira and f"http://127.0.0.1:{porta}/" in endereco
+        assert "grava só o bridge.yaml (custo, ajudantes e rede)" in primeira and f"http://127.0.0.1:{porta}/" in endereco
         c = http.client.HTTPConnection(observa.HOST, porta, timeout=10)
         c.request("GET", "/api/placares")
         assert c.getresponse().status == 200
@@ -612,6 +612,23 @@ def test_ciclo_execucao_rodando_com_processo_morto_e_parou(notas_amostra):
     assert c["fases"][3]["cor"] == "err" and "PAROU" in c["fases"][3]["razao"]
 
 
+def test_ciclo_com_o_vivo_de_verdade_e_o_pid_reaproveitado_e_parou(notas_amostra):
+    """O vivo padrão do observa (ponte.processo_vivo) com o pid e a hora de início do estado.json: o pid vivo de
+    outro programa (a hora de início não bate) não é a execução; a execução antiga, sem a hora, segue pelo pid."""
+    import os
+
+    import psutil
+
+    _estado_json(notas_amostra, "20270310-100000-cccccc", "Fase 22", "2", "rodando", "2027-03-10T10:00:00-03:00",
+                 pid=os.getpid())  # fmt: skip
+    assert observa.Observa(notas_amostra, b"").ciclo()["fases"][3]["cor"] == "run"  # antiga: só o pid
+    arq = notas_amostra / "execucoes" / "20270310-100000-cccccc" / "estado.json"
+    dados = json.loads(arq.read_text(encoding="utf-8"))
+    arq.write_text(json.dumps({**dados, "pid_inicio": psutil.Process().create_time() - 100}), encoding="utf-8")
+    c = observa.Observa(notas_amostra, b"").ciclo()
+    assert c["fases"][3]["cor"] == "err" and "PAROU" in c["fases"][3]["razao"]
+
+
 def test_ciclo_agora_esperando_resposta_e_bilhete_de_volta(notas_amostra):
     _estado_json(notas_amostra, "20270310-100000-cccccc", "Fase 22", "2", "esperando resposta",
                  "2027-03-10T10:00:00-03:00", "2027-03-10T10:20:00-03:00")  # fmt: skip
@@ -627,7 +644,7 @@ def test_ciclo_agora_execucao_que_voltou_vazia_nao_e_bilhete_parcial(notas_amost
     arq.write_text(json.dumps({**json.loads(arq.read_text(encoding="utf-8")), "vazia": True, "turnos": 0, "custo_usd": 0}), encoding="utf-8")
     agora = _ciclo(notas_amostra)["agora"]
     assert agora["n"] == 4 and "bilhete parcial" not in agora["razao"]
-    assert agora["razao"] == f"a execução {id_} de Fase 22 · Lote 2 voltou vazia: nada foi feito (zero turnos, sem bilhete novo)"
+    assert agora["razao"] == f"a execução {id_} de Fase 22 · Sprint 2 voltou vazia: nada foi feito (zero turnos, sem bilhete novo)"
 
 
 def test_ciclo_agora_volta_sem_bilhete_mais_novo_e_revisar(notas):
@@ -681,7 +698,7 @@ def test_aprovado_card_em_entregue_da_portao_3_verde_e_agora_6(notas):
 def test_aprovado_card_em_teste_fica_na_5_com_o_motivo(notas):
     c = _ciclo_com_quadro(notas, "TASK-7", {"TASK-7": "Em teste"})
     assert c["agora"]["n"] == 5 and c["portoes"][2]["cor"] == "none" and c["fases"][5]["cor"] == "none"
-    assert 'o card TASK-7 está em "Em teste", não em "Entregue"' in c["portoes"][2]["razao"]
+    assert 'o item TASK-7 está em "Em teste", não em "Entregue"' in c["portoes"][2]["razao"]
 
 
 def test_aprovado_dois_cards_um_so_em_entregue(notas):
@@ -697,7 +714,7 @@ def test_aprovado_dois_cards_em_entregue(notas):
 
 def test_aprovado_card_nao_achado(notas):
     c = _ciclo_com_quadro(notas, "TASK-7", {"TASK-70": "Entregue"})  # task-70 não é task-7
-    assert c["agora"]["n"] == 5 and "o card TASK-7 não foi achado no quadro" in c["portoes"][2]["razao"]
+    assert c["agora"]["n"] == 5 and "o item TASK-7 não foi achado no quadro" in c["portoes"][2]["razao"]
 
 
 def test_aprovado_o_id_vale_pelo_campo_e_nao_pelo_nome_do_arquivo(notas):
@@ -821,7 +838,7 @@ def test_revisao_so_da_primeira_execucao_do_lote_nao_vale(notas):
     _placar_falso(notas, ID_FALSO4, "Fase 23", "1", "2027-03-10T12:00:00-03:00", "2027-03-10T12:20:00-03:00", 2.0)
     r = _ciclo_rev(notas)["revisao"]
     assert r["id"] == ID_FALSO4 and r["estado"] == "ausente" and r["valida"] is False
-    assert f"a de {ID_FALSO3} é de uma execução anterior do lote e não vale" in r["motivo"]
+    assert f"a de {ID_FALSO3} é de uma execução anterior da Sprint e não vale" in r["motivo"]
     _rev(notas, ID_FALSO4)
     assert _ciclo(notas)["revisao"]["valida"] is True
 
@@ -838,8 +855,8 @@ def test_revisao_so_da_primeira_execucao_do_lote_nao_vale(notas):
     (None, {"correcoes_obrigatorias": None}, "correcoes_obrigatorias não é um número inteiro (null)"),
     (None, {"correcoes_obrigatorias": _SEM}, "falta o campo correcoes_obrigatorias"),
     (None, {"hora": _SEM, "sugestoes": _SEM}, "faltam os campos hora, sugestoes"),
-    (None, {"etapa": "Fase 22"}, "a revisão é de Fase 22 · Lote 1, não de Fase 23 · Lote 1: não vale"),
-    (None, {"lote": "2"}, "não de Fase 23 · Lote 1: não vale"),
+    (None, {"etapa": "Fase 22"}, "a revisão é de Fase 22 · Sprint 1, não de Fase 23 · Sprint 1: não vale"),
+    (None, {"lote": "2"}, "não de Fase 23 · Sprint 1: não vale"),
     (None, {"hora": "ontem"}, "hora ilegível"),
     (None, {"hora": "2027-03-10T09:40:00"}, "hora ilegível"),  # sem fuso
     (None, {"nota": 7}, "nota não é texto"),
@@ -919,7 +936,7 @@ def test_o1_a_versao_da_linha_det_do_bilhete_do_chat(notas, ponte, versao, motiv
 def test_o1_sem_o_bilhete_do_lote_no_ponte_md(notas):
     """O placar de um lote cujo bilhete do chat não está no ponte.md: "—" com o motivo."""
     e = _etapas(notas, ID_LOTE2)
-    assert e["det"]["versao"] is None and "sem o bilhete do chat do lote" in e["det"]["motivo"]
+    assert e["det"]["versao"] is None and "sem o bilhete do chat da Sprint" in e["det"]["motivo"]
 
 
 @pytest.mark.parametrize(("campos", "cor", "resultado"), [
@@ -948,7 +965,7 @@ def test_o5_na_aba_placar_vale_a_execucao_mais_recente_do_lote(notas):
     _placar_falso(notas, ID_FALSO4, "Fase 23", "1", "2027-03-10T12:00:00-03:00", "2027-03-10T12:20:00-03:00", 2.0)
     e = _etapas(notas, ID_FALSO3)
     assert e["revisao"]["id"] == ID_FALSO4 and e["revisao"]["valida"] is False
-    assert "execução anterior do lote e não vale" in e["revisao"]["motivo"] and e["etapas"][5]["cor"] == "none"
+    assert "execução anterior da Sprint e não vale" in e["revisao"]["motivo"] and e["etapas"][5]["cor"] == "none"
 
 
 @pytest.mark.parametrize("campos", [{"correcoes_obrigatorias": True}, {"sugestoes": -2}, {"lote": "9"}])
@@ -999,9 +1016,14 @@ def test_status_por_lote_tem_todo_lote_com_bilhete_de_volta_na_ordem(notas):
         assert x["motivo"].startswith(f"bilhete de volta na linha {x['linha']} do ponte.md") and sem in x["motivo"]
 
 
-EDGE_TABELAS = next((p for p in (Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
-                                 Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")) if p.is_file()), None)  # fmt: skip
-if EDGE_TABELAS is not None and shutil.which("node"):
+# o navegador dos testes de página, sem janela e com um perfil temporário próprio (--user-data-dir): o Brave, o
+# Chrome ou o Edge, o primeiro que houver (quem baixa o método pode ter só um deles)
+_PASTAS = [os.environ.get(v) or d for v, d in (("ProgramFiles", r"C:\Program Files"), ("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                                               ("LOCALAPPDATA", ""))]  # fmt: skip
+NAVEGADOR_TABELAS = next((p for exe in (r"BraveSoftware\Brave-Browser\Application\brave.exe", r"Google\Chrome\Application\chrome.exe",
+                              r"Microsoft\Edge\Application\msedge.exe")
+                  for p in (Path(pasta, exe) for pasta in _PASTAS if pasta) if p.is_file()), None)  # fmt: skip
+if NAVEGADOR_TABELAS is not None and shutil.which("node"):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from test_configuracoes_pagina import _avaliar, cdp, esperar, js, pagina  # noqa: E402, F401 (a página servida de verdade)
 
@@ -1015,7 +1037,7 @@ MEDIR_TABELAS = """(()=>{const r={};for(const nome of ["ciclo","trilha","placar"
   function na_coluna(tr,i){let c=0;for(const td of tr.children){if(c===i&&td.colSpan===1)return td;c+=td.colSpan;if(c>i)return null}return null}})()"""
 
 
-@pytest.mark.skipif(EDGE_TABELAS is None or shutil.which("node") is None, reason="sem Edge ou sem Node nesta máquina")
+@pytest.mark.skipif(NAVEGADOR_TABELAS is None or shutil.which("node") is None, reason="sem Brave, Chrome nem Edge, ou sem Node, nesta máquina")
 @pytest.mark.parametrize("tema", ["light", "dark"])
 def test_titulo_e_valor_no_centro_nas_colunas_de_numero(pagina, tema):
     """Pelo estilo calculado no navegador, nas abas Ciclo, Trilha e Placar: o título de cada coluna de número
@@ -1041,7 +1063,7 @@ def test_titulo_e_valor_no_centro_nas_colunas_de_numero(pagina, tema):
             assert c["a"] in ("left", "start") and set(c["tds"]) <= {"left", "start"}, (aba, c)
     # a tabela de status: os lotes sem STATUS POR ITEM com "—" e o motivo no título
     linhas = js(p, '[...document.querySelectorAll("#tab-status tr")].map(tr=>[tr.children[0].textContent,tr.children[1].textContent,tr.title])')
-    assert [x[0] for x in linhas] == ["Fase 22 · 1", "Fase 22 · 2", "Fase 22 · 3"], linhas
+    assert [x[0] for x in linhas] == ["Fase 22 · Sprint 1", "Fase 22 · Sprint 2", "Fase 22 · Sprint 3"], linhas
     assert linhas[0][1] == "1" and linhas[1][1] == "—" and "sem a seção STATUS POR ITEM" in linhas[1][2]
 
 def test_ciclo_sem_ponte_md_nem_execucao(tmp_path):
@@ -1125,13 +1147,13 @@ def test_bilhete_fora_do_molde_no_fim_do_arquivo_e_com_linha_de_tracos_dentro(no
 def test_bilhete_sem_o_bilhete_vazio_com_o_motivo(notas, tmp_path):
     b = _ciclo(notas)["bilhete"]  # ponte.md sem bilhete; placares da amostra (Fase 22 · Lote 2)
     assert (b["etapa"], b["itens"], b["cards"], b["assunto"]) == (None, [], [], None)
-    assert b["motivo"] == "o ponte.md não tem o bilhete do chat de Fase 22 · Lote 2"
+    assert b["motivo"] == "o ponte.md não tem o bilhete do chat de Fase 22 · Sprint 2"
     (notas / "ponte.md").unlink()
     assert _ciclo(notas)["bilhete"]["motivo"] == "ponte.md não encontrado"
     vazio = tmp_path / "vazio"
     vazio.mkdir()
     (vazio / "ponte.md").write_text("# ponte\n", encoding="utf-8")
-    assert observa.Observa(vazio, b"").ciclo()["bilhete"]["motivo"] == "o ponte.md não tem bilhete do chat com a linha Fase/Onda · Lote"
+    assert observa.Observa(vazio, b"").ciclo()["bilhete"]["motivo"] == "o ponte.md não tem bilhete do chat com a linha Fase · Sprint"
 
 
 def test_bilhete_resumo_igual_nas_abas_ciclo_e_ao_vivo(notas_amostra):
@@ -1182,7 +1204,7 @@ def test_rota_api_bilhete_nao_aceita_caminho(servidor, notas, caminho):
 
 def test_rota_api_bilhete_recusas_claras(servidor, notas):
     status, _, corpo = pedir(servidor, "GET", "/api/bilhete")  # ponte.md sem bilhete
-    assert status == 404 and json.loads(corpo)["erro"] == "o ponte.md não tem o bilhete do chat de Fase 22 · Lote 2"
+    assert status == 404 and json.loads(corpo)["erro"] == "o ponte.md não tem o bilhete do chat de Fase 22 · Sprint 2"
     (notas / "ponte.md").write_bytes(f"{BIL_IDA}\nFase: 1 · Lote: 1\n".encode() + b"\xff\xfe quebrado\n")
     status, _, corpo = pedir(servidor, "GET", "/api/bilhete")  # ilegível (UTF-8 quebrado)
     assert status == 503 and "não li o ponte.md agora (UnicodeDecodeError)" in json.loads(corpo)["erro"]
@@ -1199,7 +1221,7 @@ def test_rota_api_bilhete_so_get(servidor):
 
 def test_pagina_tem_a_aba_ciclo_do_rascunho():
     pagina = observa.PAGINA.read_text(encoding="utf-8")
-    for marca in ('id="fluxo"', 'id="tab-lotes"', 'id="tab-status"', 'class="aqui-tag"', "Portão ", 'api("/api/ciclo")'):
+    for marca in ('id="fluxo"', 'id="tab-lotes"', 'id="tab-status"', 'class="aqui-tag"', "Gate ", 'api("/api/ciclo")'):
         assert marca in pagina, marca
 
 
@@ -1240,8 +1262,8 @@ def test_trilha_com_cinco_duracoes(notas):
     assert t["projecao"] == {"mediana_s": 1085, "min_s": 668, "max_s": 1146, "horario": None}
     # intervalo entre lotes: fim de um → início do seguinte, nunca projetado
     assert [(i["de"], i["para"], i["segundos"]) for i in t["intervalos"]] == [
-        ("Fase 21 · 2", "Fase 21 · 3", 934), ("Fase 21 · 3", "Fase 22 · 1", 42020),
-        ("Fase 22 · 1", "Fase 22 · 2", 7950), ("Fase 22 · 2", "Fase 23 · 1", 48288)]  # fmt: skip
+        ("Fase 21 · Sprint 2", "Fase 21 · Sprint 3", 934), ("Fase 21 · Sprint 3", "Fase 22 · Sprint 1", 42020),
+        ("Fase 22 · Sprint 1", "Fase 22 · Sprint 2", 7950), ("Fase 22 · Sprint 2", "Fase 23 · Sprint 1", 48288)]  # fmt: skip
     assert all(set(i) == {"de", "para", "segundos"} for i in t["intervalos"])
     assert t["escala_s"] >= 1146 and t["escala_s"] % 300 == 0
 
@@ -1283,7 +1305,7 @@ def test_trilha_execucao_sem_fim_fica_sem_duracao(notas):
     x = t["execucoes"][-1]
     assert x["duracao_s"] is None and x["hora_fim"] is None
     assert t["medidas"]["n"] == 5 and t["em_curso"] is None
-    assert t["intervalos"][-1] == {"de": "Fase 23 · 1", "para": "Fase 23 · 2", "segundos": 4315}
+    assert t["intervalos"][-1] == {"de": "Fase 23 · Sprint 1", "para": "Fase 23 · Sprint 2", "segundos": 4315}
 
 
 def test_trilha_rodando_com_processo_morto_e_parou_sem_projecao(notas):
@@ -1324,7 +1346,7 @@ def test_rota_api_trilha(servidor, notas):
 
 def test_pagina_tem_a_aba_trilha_do_rascunho():
     pagina = observa.PAGINA.read_text(encoding="utf-8")
-    for marca in ('id="tkpi"', 'id="tlinhas"', 'id="teixo"', 'id="tab-intervalos"', 'api("/api/trilha")', "Intervalo entre lotes"):
+    for marca in ('id="tkpi"', 'id="tlinhas"', 'id="teixo"', 'id="tab-intervalos"', 'api("/api/trilha")', "Intervalo entre Sprints"):
         assert marca in pagina, marca
     assert "construída no lote 2" not in pagina
 
@@ -1448,13 +1470,13 @@ def test_rotas_novas_nada_gravado_no_bridge_notes_do_modelo():
 @pytest.mark.skipif(NODE is None, reason="node não encontrado")
 @pytest.mark.parametrize(
     ("teto", "acima", "fonte", "esperado"),
-    [(8, False, "bridge.yaml (custo.teto_lote_usd)", "teto do lote: US$ 8,00 (bridge.yaml, gravado no placar)"),
-     (8, True, "bridge.yaml (custo.teto_lote_usd)", "teto do lote: US$ 8,00 (bridge.yaml, gravado no placar) · acima do teto"),
+    [(8, False, "bridge.yaml (custo.teto_lote_usd)", "teto da Sprint: US$ 8,00 (bridge.yaml, gravado nas Métricas)"),
+     (8, True, "bridge.yaml (custo.teto_lote_usd)", "teto da Sprint: US$ 8,00 (bridge.yaml, gravado nas Métricas) · acima do teto"),
      (None, None, "null: placar regravado pela linha de comando (o teto da época da execução não é conhecido)",
-      "teto do lote: — (placar regravado pela linha de comando (o teto da época da execução não é conhecido))"),
+      "teto da Sprint: — (placar regravado pela linha de comando (o teto da época da execução não é conhecido))"),
      (None, None, "bridge.yaml (custo.teto_lote_usd)",
-      "teto do lote: — (o bridge.yaml não tinha teto quando o placar foi gravado)"),
-     (None, None, None, "teto do lote: — (o bridge.yaml não tinha teto quando o placar foi gravado)")],
+      "teto da Sprint: — (o bridge.yaml não tinha teto quando as Métricas foram gravadas)"),
+     (None, None, None, "teto da Sprint: — (o bridge.yaml não tinha teto quando as Métricas foram gravadas)")],
 )  # fmt: skip
 def test_texto_do_teto_com_null_mostra_o_motivo_gravado(teto, acima, fonte, esperado):
     codigo = "\n".join(_funcao_js(f) for f in ("num", "br", "textoTeto"))
@@ -1547,3 +1569,69 @@ def test_dono_da_porta_so_com_pid_de_algarismos_de_0_a_9(monkeypatch, pid, esper
     monkeypatch.setattr(observa.subprocess, "run", falso)
     assert observa.dono_da_porta(8799) == esperado
     assert chamados == (["netstat", "tasklist"] if esperado else ["netstat"])
+
+
+# ── As duas palavras: Sprint no lugar de Lote, Release no de Onda ─────────────────────
+
+
+def test_ciclo_com_bilhete_em_sprint_liga_o_placar_e_a_revisao(notas):
+    """O bilhete do chat e o de volta com Sprint: o Ciclo mostra o lote com o número certo, o resumo do bilhete, o
+    status da volta, e o placar e a revisão (gravados com etapa e lote, como sempre) se ligam a ele. Antes: sem lote."""
+    (notas / "ponte.md").write_text(VOLTA.format(status="DONE").replace("Fase: 23 · Lote: 1", "Fase: 23 · Sprint: 1"), encoding="utf-8")
+    _placar_falso(notas, ID_FALSO3, "Fase 23", "1", "2027-03-10T09:00:00-03:00", "2027-03-10T09:20:00-03:00", 1.0)
+    _rev(notas, ID_FALSO3)
+    c = _ciclo(notas)
+    assert c["lote"] == {"etapa": "Fase 23", "lote": "1"}
+    assert (c["bilhete"]["etapa"], c["bilhete"]["lote"], c["bilhete"]["motivo"]) == ("Fase 23", "1", None)
+    assert [(s["etapa"], s["lote"], s["DONE"]) for s in c["status_por_lote"]] == [("Fase 23", "1", 2)]
+    assert c["revisao"]["estado"] == "gravada" and c["revisao"]["valida"] is True and c["revisao"]["id"] == ID_FALSO3
+    assert [f["cor"] for f in c["fases"]][:5] == ["ok", "ok", "ok", "ok", "ok"]
+
+
+def test_revisao_de_release_vale_para_a_onda_do_placar(notas):
+    """Release é o nome novo de Onda: a revisão gravada com "Release 2" vale para o lote "Onda 2" do placar."""
+    (notas / "ponte.md").write_text(VOLTA.format(status="DONE").replace("Fase: 23 · Lote: 1", "Release: 2 · Sprint: 1"), encoding="utf-8")
+    _placar_falso(notas, ID_FALSO3, "Onda 2", "1", "2027-03-10T09:00:00-03:00", "2027-03-10T09:20:00-03:00", 1.0)
+    _rev(notas, ID_FALSO3, etapa="Release 2")
+    c = _ciclo(notas)
+    assert c["lote"] == {"etapa": "Onda 2", "lote": "1"} and c["revisao"]["valida"] is True
+    assert observa.defeito_da_revisao({**json.loads((notas / "revisoes" / f"{ID_FALSO3}.json").read_text(encoding="utf-8")),
+                                       "etapa": "Release 3"}, "Onda 2", "1").startswith("a revisão é de Release 3")  # fmt: skip
+
+
+def test_ciclo_com_os_dois_formatos_mantem_a_ordem_e_a_contagem(notas_amostra):
+    """A amostra com o lote do meio (Fase 22 · 1, o chat e a volta) em Sprint e uma linha colada em Release: as
+    mesmas contagens e a mesma ordem da amostra só com Lote."""
+    antes = _ciclo(notas_amostra)
+    ponte_md = notas_amostra / "ponte.md"
+    ponte_md.write_text(ponte_md.read_text(encoding="utf-8").replace("Fase: 22 · Lote: 1", "Fase: 22 · Sprint: 1"), encoding="utf-8")
+    assert "Fase: 22 · Sprint: 1 · completo" in ponte_md.read_text(encoding="utf-8")
+    depois = _ciclo(notas_amostra)
+    for chave in ("lote", "lotes_por_etapa", "status_por_lote", "agora"):
+        assert depois[chave] == antes[chave], chave
+    assert [x["etapa"] for x in depois["lotes_por_etapa"]] == ["Fase 20", "Fase 21", "Fase 22"]
+    assert observa.colados("| Release 2 | 4 | x | ✅ 09/03 (colado) |\n| Onda 2 | 5 | y | ✅ 09/03 (colado) |") == {("Onda 2", "4"), ("Onda 2", "5")}
+    assert sorted([("Onda 2", "1"), ("Release 1", "3"), ("Fase 3", "1")], key=observa._chave_lote) == [  # noqa: SLF001
+        ("Fase 3", "1"), ("Release 1", "3"), ("Onda 2", "1")]
+
+
+def test_a_pagina_tira_o_prefixo_do_commit_com_sprint_ou_lote():
+    """A página tira "Fase N · Lote M · " (ou com Sprint e Release) da mensagem de commit sem "item k/M": a mesma
+    expressão, tirada da página, nos dois formatos. Antes, só Lote."""
+    m = re.search(r'\.replace\(/(\^\(Fase[^/]*)/,""\)', observa.PAGINA.read_text(encoding="utf-8"))
+    assert m, "a página não tem a expressão do prefixo do commit"
+    rx = re.compile(m.group(1))
+    for msg in ("Fase 10 · Lote 43 · fim do lote", "Fase 10 · Sprint 44 · fim do lote", "Release 2 · Sprint 1 · fim do lote"):
+        assert rx.sub("", msg) == "fim do lote", msg
+
+
+def test_o_ambar_do_nome_so_no_alto_e_os_outros_ambares_iguais():
+    """Os dois tons do nome (os do desenho aprovado) aparecem uma vez cada, só na regra do nome no alto; o --warn, o âmbar do resto da
+    página, segue com os mesmos valores nos dois temas."""
+    pagina = observa.PAGINA.read_text(encoding="utf-8")
+    regra = "header .nm{color:#8f5a00;font-weight:600;overflow-wrap:anywhere}@media(prefers-color-scheme:dark){header .nm{color:#f0b429}}"
+    assert regra in pagina
+    assert pagina.lower().count("#8f5a00") == 1 and pagina.lower().count("#f0b429") == 1
+    assert "--warn:#c98a14" in pagina
+    assert '<span class="proj" id="proj"><span class="nm" id="nome">__PROJETO__</span></span>' in pagina
+    assert "<title>observa · __PROJETO__</title>" in pagina

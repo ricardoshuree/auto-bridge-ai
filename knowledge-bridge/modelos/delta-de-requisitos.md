@@ -6,7 +6,7 @@
 | Data | 21/12/2026 |
 | Fonte | `knowledge-bridge\origens\openspec.md` |
 | Origem | OpenSpec (requisitos em delta e passo de arquivar), sem o CLI |
-| Uso | Quando um DET muda a fonte de verdade dos requisitos do projeto. O delta vive dentro do DET (nenhum rito sem casa) e é arquivado no fechamento da onda. Copiar e trocar cada `<campo>`. |
+| Uso | Quando um DET muda a fonte de verdade dos requisitos do projeto. O delta vive dentro do DET (nenhum rito sem casa) e é arquivado no fechamento da Release. Copiar e trocar cada `<campo>`. |
 
 ---
 
@@ -30,7 +30,7 @@ Fonte de verdade: <caminho do documento de requisitos do projeto> · versão ant
 |---|---|---|---|---|
 | <R-N> | <texto atual> | — | <por quê> | DET-<NN> |
 
-### Arquivar (fechamento da onda)
+### Arquivar (fechamento da Release)
 - [ ] Cada linha acima aplicada à fonte de verdade, que passa à versão <vN+1>.
 - [ ] O requisito removido sai do texto vigente; o texto antigo fica no histórico do git (nada se apaga).
 - [ ] Este delta marcado como "arquivado em <dd/mm/aaaa>, commit <hash>".
@@ -44,4 +44,4 @@ Fonte de verdade: <caminho do documento de requisitos do projeto> · versão ant
 |---|---|
 | Acrescentado, Modificado, Removido | OpenSpec (delta) |
 | Texto antes e depois, motivo, DET de origem | Nosso método (rastro de decisão) |
-| Arquivar no fechamento da onda | OpenSpec (archive), na fase 6 do ciclo |
+| Arquivar no fechamento da Release | OpenSpec (archive), na etapa 6 do ciclo |

@@ -200,7 +200,7 @@ def test_linha_de_comando_regrava_a_indicada_ou_a_ultima(projeto, capsys):
     assert placar.main(["--bridge-yaml", arq, "--execucao", "../fora"]) == 1
     assert placar.main(["--bridge-yaml", arq, "--execucao", "20990101-000000-nada"]) == 1
     saida = capsys.readouterr().out
-    assert "OK    placar gravado" in saida and "inválido" in saida and "não encontrada" in saida
+    assert "OK    Métricas gravadas" in saida and "inválido" in saida and "não encontrada" in saida
     # pela linha de comando o teto da época não é conhecido (o bridge.yaml tem 1.0 e o custo é 3.21)
     p = json.loads(alvo.read_text(encoding="utf-8"))
     assert (p["lote"]["teto_lote_usd"], p["lote"]["acima_do_teto"]) == (None, None)
@@ -462,6 +462,11 @@ def test_commit_nos_eventos_git_indisponivel_e_placar_antigo_sem_o_campo(projeto
     _gravar(projeto["pasta"], "estado.json", ESTADO)
     p = placar.montar_placar(projeto["pasta"], tmp_path / "sem_git")
     assert p["itens"] is None  # sem itens, nada a marcar
-    antigos = sorted((RAIZ / "bridge-notes" / "placares").glob("*.json"))
-    sem_campo = [a for a in antigos if all("commit_nos_eventos" not in i for i in (json.loads(a.read_text(encoding="utf-8"))["itens"] or []))]
-    assert sem_campo  # os gravados antes do campo não o têm e não são regravados
+    # Métricas de mentira, gravadas antes do campo, numa pasta temporária (a vitrine não traz as da oficina)
+    antigo = projeto["raiz"] / "bridge-notes" / "placares" / "20261201-090000-antigo.json"
+    antigo.parent.mkdir(parents=True)
+    antigo.write_bytes(json.dumps({"id": "20261201-090000-antigo", "itens": [{"k": 1, "commit": "abc1234"}]}).encode("utf-8"))
+    antes = antigo.read_bytes()
+    placar.gravar_placar(projeto["pasta"], configuracao.carregar(projeto["raiz"] / "bridge.yaml"))
+    assert antigo.read_bytes() == antes  # os gravados antes do campo não o têm e não são regravados
+    assert all("commit_nos_eventos" not in i for i in json.loads(antes)["itens"])

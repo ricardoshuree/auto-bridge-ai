@@ -25,9 +25,11 @@ RAIZ = Path(__file__).resolve().parents[2]
 
 
 def _bridge_yaml_amostra() -> bytes:
-    """O bridge.yaml do modelo como amostra, com o aviso em 8 e a porta 8701 fixados: o teste não
-    depende do valor que esta pasta traz (o repositório público sai com o aviso null e outra porta)."""
+    """O bridge.yaml do modelo como amostra, com o aviso em 8 e a porta 8701 fixados e sem a linha da rede: o teste
+    não depende do valor que esta pasta traz (o repositório público sai com o aviso null e outra porta; a oficina pode
+    ter a rede ligada pela aba Configurações)."""
     b = (RAIZ / "bridge.yaml").read_bytes()
+    b = re.sub(rb"(?m)^  rede_observa:[^\r\n]*\r?\n", b"", b)
     b = re.sub(rb"(?m)^(  teto_lote_usd:)[^\r\n]*", rb"\1 8              # aviso de custo do lote, em US$", b, count=1)
     return re.sub(rb"(?m)^(  porta_observa:)[^\r\n]*", rb"\1 8701           # porta do observa", b, count=1)
 sys.path.insert(0, str(RAIZ / "tools-bridge" / "observa"))
@@ -512,7 +514,7 @@ def test_linha_ausente_entra_no_fim_da_secao_custo(tmp_path, quebra):
     linhas_a, linhas_b = original.split(quebra.encode()), novo.split(quebra.encode())
     assert len(linhas_b) == len(linhas_a) + 1
     i = linhas_b.index(b"  parada_lote_usd: 10")
-    assert linhas_b[i - 1].startswith(b"  teto_onda_usd:") and linhas_b[i + 1] == b"regras_do_dominio:              # a lista \"nunca se corta\" do projeto"
+    assert linhas_b[i - 1].startswith(b"  teto_onda_usd:") and linhas_b[i + 1] == b"regras_do_dominio:              # a lista \"nunca se corta\" do projeto, escrita pelo Product Owner"
     assert linhas_b[:i] + linhas_b[i + 1:] == linhas_a
     assert (b"\r" in novo) == (quebra == "\r\n")
 
@@ -582,3 +584,314 @@ def test_tamanho_com_algarismo_de_fora_e_413(srv, rota, tamanho):
         resposta = b"".join(iter(lambda: c.recv(4096), b"")).decode("utf-8", "replace")  # até o servidor fechar
     assert resposta.startswith("HTTP/1.0 413") and "sem tamanho" in resposta, resposta[:200]
     assert srv.arq.read_bytes() == MODELO
+
+
+# ── Os ajudantes: tester, revisor, fila e autonomia ─────────────────────────
+
+AJ = {"tester": True, "revisor": True, "fila": True, "autonomia": True}
+
+
+def _pedido_aj(arq: Path, **mudar) -> dict:
+    return {"sha256": _sha(arq.read_bytes()), **AJ, **mudar}
+
+
+def _linhas_diferentes(antes: bytes, depois: bytes) -> list[tuple[bytes, bytes]]:
+    a, d = antes.splitlines(keepends=True), depois.splitlines(keepends=True)
+    assert len(a) == len(d)
+    return [(x, y) for x, y in zip(a, d) if x != y]
+
+
+def test_ajudantes_lidos_do_modelo(tmp_path):
+    aj = ajustes.ler(_yaml_temp(tmp_path))["ajudantes"]
+    assert aj["valores"] == AJ and aj["ausentes"] == [] and aj["erro"] is None and aj["tester_nao_liga"] is None
+    assert aj["comando_testes"].endswith("partes (execucao.partes_testes)")
+
+
+@pytest.mark.parametrize("quebra", ["\r\n", "\n"])
+def test_desligar_troca_so_o_valor_e_o_comentario_fica(tmp_path, quebra):
+    base = MODELO.replace(b"\r\n", quebra.encode())
+    arq = _yaml_temp(tmp_path, base)
+    feito = ajustes.gravar(arq, _pedido_aj(arq, tester=False, fila=False))
+    depois = arq.read_bytes()
+    trocas = _linhas_diferentes(base, depois)
+    assert [x.split(b":")[0] for x, _ in trocas] == [b"tester", b"fila"]
+    for x, y in trocas:  # só o valor: o comentário na mesma coluna, o fim de linha igual
+        assert y.replace(b"false", b"true ", 1) == x
+    assert feito["de"] == AJ and feito["para"] == {**AJ, "tester": False, "fila": False}
+    assert feito["campos"] == {k: k for k in ajustes.AJUDANTES} and Path(feito["backup"]).read_bytes() == base
+    assert ajustes.ler(arq)["ajudantes"]["valores"] == {**AJ, "tester": False, "fila": False}
+    ajustes.gravar(arq, _pedido_aj(arq))  # ligar de novo volta ao arquivo de antes, byte a byte
+    assert arq.read_bytes() == base
+
+
+def test_nada_mudou_nada_gravado_e_sem_backup(tmp_path):
+    arq = _yaml_temp(tmp_path)
+    feito = ajustes.gravar(arq, _pedido_aj(arq))
+    assert feito["backup"] is None and arq.read_bytes() == MODELO and feito["sha256"] == _sha(MODELO)
+    assert not (arq.parent / "x_backup").exists()
+
+
+def _sem_ajudantes(base: bytes, *tirar: str) -> bytes:
+    """Uma cópia instalada antes: sem as linhas de alguns ajudantes (e as de comentário de baixo delas)."""
+    for campo in tirar:
+        base = re.sub(rb"(?m)^" + campo.encode() + rb":[^\n]*\n(?:[ \t]+#[^\n]*\n)*", b"", base, count=1)
+    return base
+
+
+@pytest.mark.parametrize("quebra", ["\r\n", "\n"])
+def test_campo_ausente_pedido_true_entra_no_lugar_do_modelo(tmp_path, quebra):
+    base = _sem_ajudantes(MODELO.replace(b"\r\n", quebra.encode()), "revisor", "fila")
+    arq = _yaml_temp(tmp_path, base)
+    aj = ajustes.ler(arq)["ajudantes"]
+    assert aj["ausentes"] == ["revisor", "fila"] and aj["valores"]["revisor"] is False and aj["valores"]["fila"] is False
+    ajustes.gravar(arq, _pedido_aj(arq, fila=False))  # revisor entra; fila ausente pedida false fica ausente
+    texto = arq.read_bytes().decode()
+    linhas = texto.split(quebra)
+    i = next(k for k, x in enumerate(linhas) if x.startswith("tester:"))
+    assert linhas[i + 1].lstrip().startswith("#") and linhas[i + 2] == "revisor: true"  # depois do comentário do tester
+    assert "\nfila:" not in texto and texto.replace(f"revisor: true{quebra}", "") == base.decode()
+    assert quebra == "\n" or "\r\n" in texto and texto.count("\n") == texto.count("\r\n")
+    ajustes.gravar(arq, _pedido_aj(arq))  # e a fila entra logo depois do revisor
+    linhas = arq.read_bytes().decode().split(quebra)
+    j = linhas.index("revisor: true")
+    assert linhas[j + 1] == "fila: true"
+    assert yaml.safe_load(arq.read_bytes())["kanban"] == yaml.safe_load(MODELO)["kanban"]
+
+
+def test_sem_nenhum_ajudante_entram_no_fim_da_secao_projeto(tmp_path):
+    base = b'projeto:\n  nome: "x"\n  pasta: "."\n\nmcp:\n  servidor: "p"\n'
+    arq = _yaml_temp(tmp_path, base)
+    ajustes.gravar(arq, {"sha256": _sha(base), "tester": False, "revisor": True, "fila": False, "autonomia": True})
+    assert arq.read_bytes() == b'projeto:\n  nome: "x"\n  pasta: "."\nautonomia: true\nrevisor: true\n\nmcp:\n  servidor: "p"\n'
+
+
+@pytest.mark.parametrize(("escrito", "trecho"), [
+    ('"true"', "é um texto"), ("sim", "é um texto"), ("1", "é um número"), ("", "está vazio"), ("null", "está vazio"),
+])  # fmt: skip
+def test_valor_invalido_a_mao_da_erro_no_bloco_e_recusa_com_o_campo(srv, escrito, trecho):
+    base = re.sub(rb"(?m)^fila: true", b"fila: " + escrito.encode(), MODELO, count=1)
+    srv.arq.write_bytes(base)
+    d = json.loads(_pedir(srv, "GET", "/api/configuracoes")[2])  # a aba abre; o custo segue
+    assert d["aviso"] == 8 and d["ajudantes"]["erro"].startswith("fila inválido no bridge.yaml") and trecho in d["ajudantes"]["erro"]
+    assert "este bloco não salva" in d["ajudantes"]["erro"]
+    status, _, corpo = _pedir(srv, "POST", "/api/configuracoes", json.dumps(_pedido_aj(srv.arq, fila=False)).encode(), _cab(srv))
+    assert status == 422 and "fila inválido" in json.loads(corpo)["erro"] and srv.arq.read_bytes() == base
+
+
+@pytest.mark.parametrize(("linha", "status"), [
+    (b"tester: yes", 422),  # o YAML lê true, mas o texto não é true nem false: troque à mão
+    (b"tester: true\r\ntester: true", 422),  # repetido
+    (b"tester : true", 422),  # fora do formato
+])  # fmt: skip
+def test_formato_que_nao_da_para_trocar_e_recusado_sem_gravar(tmp_path, linha, status):
+    base = re.sub(rb"(?m)^tester: true", linha, MODELO, count=1)
+    arq = _yaml_temp(tmp_path, base)
+    with pytest.raises(ajustes.ErroAjuste) as e:
+        ajustes.gravar(arq, _pedido_aj(arq, tester=False))
+    assert e.value.status == status and "troque à mão" in e.value.motivo and arq.read_bytes() == base
+
+
+def _sem_comando(base: bytes) -> bytes:
+    """Sem execucao.comando_testes nem partes_testes: o tester não tem o que rodar."""
+    base = re.sub(rb"(?m)^  comando_testes:[^\n]*\n", b"", base, count=1)
+    return re.sub(rb"(?m)^  partes_testes:[^\n]*\n(?:    - [^\n]*\n)*", b"", base, count=1)
+
+
+def test_sem_comando_de_testes_o_tester_nao_liga(tmp_path):
+    base = _sem_comando(re.sub(rb"(?m)^tester: true ", b"tester: false", MODELO, count=1))
+    arq = _yaml_temp(tmp_path, base)
+    aj = ajustes.ler(arq)["ajudantes"]
+    assert aj["tester_nao_liga"] == ajustes.TXT_SEM_COMANDO and aj["comando_testes"] is None
+    with pytest.raises(ajustes.ErroAjuste) as e:
+        ajustes.gravar(arq, _pedido_aj(arq))
+    assert e.value.status == 422 and "falta o comando de testes" in e.value.motivo and arq.read_bytes() == base
+    ajustes.gravar(arq, _pedido_aj(arq, tester=False, autonomia=False))  # o resto salva
+    assert ajustes.ler(arq)["ajudantes"]["valores"] == {**AJ, "tester": False, "autonomia": False}
+
+
+def test_um_true_que_ja_esta_no_arquivo_sem_comando_fica(tmp_path):
+    """Sem comando, o tester true do arquivo vale desligado na ponte (o doctor avisa); salvar outro ajudante não
+    mexe na linha dele."""
+    base = _sem_comando(MODELO)
+    arq = _yaml_temp(tmp_path, base)
+    assert ajustes.ler(arq)["ajudantes"]["tester_nao_liga"] == ajustes.TXT_SEM_COMANDO
+    ajustes.gravar(arq, _pedido_aj(arq, revisor=False))
+    assert [x.split(b":")[0] for x, _ in _linhas_diferentes(base, arq.read_bytes())] == [b"revisor"]
+
+
+@pytest.mark.parametrize("corpo", [
+    {"tester": 1, "revisor": True, "fila": True, "autonomia": True},
+    {"tester": None, "revisor": True, "fila": True, "autonomia": True},
+    {"tester": "true", "revisor": True, "fila": True, "autonomia": True},
+    {"tester": True, "revisor": True, "fila": True},
+    {"tester": True, "revisor": True, "fila": True, "autonomia": True, "aviso": 8},
+    {"rede": "sim"},
+    {"rede": True, "tester": True},
+])  # fmt: skip
+def test_corpo_dos_ajudantes_e_da_rede_invalido_e_400(corpo):
+    with pytest.raises(ajustes.ErroAjuste) as e:
+        ajustes.pedido_valido(json.dumps({"sha256": "a" * 64, **corpo}).encode())
+    assert e.value.status == 400
+
+
+def test_ajudantes_sha256_diferente_e_409_e_de_outro_aparelho_403(srv, monkeypatch):
+    corpo = json.dumps({**_pedido_aj(srv.arq, tester=False), "sha256": "0" * 64}).encode()
+    assert _pedir(srv, "POST", "/api/configuracoes", corpo, _cab(srv))[0] == 409
+    monkeypatch.setattr(observa, "cliente_deste_computador", lambda c: False)
+    d = json.loads(_pedir(srv, "GET", "/api/configuracoes")[2])
+    assert d["pode_salvar"] is False and d["ajudantes"]["valores"] == AJ  # os valores aparecem
+    status, _, _ = _pedir(srv, "POST", "/api/configuracoes", json.dumps(_pedido_aj(srv.arq, tester=False)).encode(), _cab(srv))
+    assert status == 403 and srv.arq.read_bytes() == MODELO  # e nada muda
+
+
+def test_post_dos_ajudantes_grava_e_vai_para_o_log(srv, capsys):
+    status, _, corpo = _pedir(srv, "POST", "/api/configuracoes", json.dumps(_pedido_aj(srv.arq, revisor=False)).encode(), _cab(srv))
+    assert status == 200 and json.loads(corpo)["para"]["revisor"] is False
+    assert "gravado revisor: de true para false" in capsys.readouterr().err
+    assert "revisor: false" in srv.arq.read_text(encoding="utf-8")
+
+
+def test_autonomia_vale_na_consulta_seguinte(tmp_path):
+    """A autonomia muda na hora: a regra da ponte (configuracao.autonomia) lê o arquivo a cada consulta."""
+    import configuracao
+
+    arq = _yaml_temp(tmp_path)
+    assert configuracao.autonomia(arq) == (True, None)
+    ajustes.gravar(arq, _pedido_aj(arq, autonomia=False))
+    assert configuracao.autonomia(arq) == (False, None)
+
+
+# ── O acesso pela rede (execucao.rede_observa) e a atualização ──────────────
+
+
+def _pedido_rede(arq: Path, rede: bool) -> dict:
+    return {"sha256": _sha(arq.read_bytes()), "rede": rede}
+
+
+def test_o_modelo_tem_a_rede_desligada():
+    modelo = yaml.safe_load((RAIZ / "templates" / "bridge.yaml").read_text(encoding="utf-8"))
+    assert modelo["execucao"]["rede_observa"] is False
+
+
+@pytest.mark.parametrize("quebra", ["\r\n", "\n"])
+def test_rede_ausente_e_desligada_e_ligar_entra_depois_da_porta(tmp_path, quebra):
+    base = MODELO.replace(b"\r\n", quebra.encode())
+    arq = _yaml_temp(tmp_path, base)
+    r = ajustes.ler(arq)["rede"]
+    assert r["guardada"] is False and r["ausente"] is True and r["erro"] is None
+    assert ajustes.gravar(arq, _pedido_rede(arq, False))["backup"] is None and arq.read_bytes() == base  # ausente já é false
+    feito = ajustes.gravar(arq, _pedido_rede(arq, True))
+    assert feito["de"] == {"rede": False} and feito["para"] == {"rede": True} and feito["campos"] == {"rede": "execucao.rede_observa"}
+    linhas = arq.read_bytes().decode().split(quebra)
+    i = next(k for k, x in enumerate(linhas) if x.startswith("  porta_observa:"))
+    assert linhas[i + 1] == "  rede_observa: true"
+    assert arq.read_bytes().decode().replace(f"  rede_observa: true{quebra}", "") == base.decode()
+    ajustes.gravar(arq, _pedido_rede(arq, False))  # desligar troca só o valor; a linha fica
+    assert f"  rede_observa: false{quebra}" in arq.read_bytes().decode()
+    assert ajustes.ler(arq)["rede"] == {**ajustes.ler(arq)["rede"], "guardada": False, "ausente": False}
+
+
+def test_rede_com_comentario_troca_so_o_valor(tmp_path):
+    base = MODELO.replace(b"  porta_observa: 8701 ", b"  rede_observa: false              # pela rede\r\n  porta_observa: 8701 ", 1)
+    arq = _yaml_temp(tmp_path, base)
+    ajustes.gravar(arq, _pedido_rede(arq, True))
+    assert _linhas_diferentes(base, arq.read_bytes()) == [(b"  rede_observa: false              # pela rede\r\n",
+                                                          b"  rede_observa: true               # pela rede\r\n")]  # fmt: skip
+
+
+@pytest.mark.parametrize("escrito", ["sim", '"true"', "1"])
+def test_rede_invalida_a_mao_da_erro_e_recusa(tmp_path, escrito):
+    base = MODELO.replace(b"  porta_observa: 8701 ", b"  rede_observa: " + escrito.encode() + b"\r\n  porta_observa: 8701 ", 1)
+    arq = _yaml_temp(tmp_path, base)
+    assert ajustes.ler(arq)["rede"]["erro"].startswith("execucao.rede_observa inválido no bridge.yaml")
+    with pytest.raises(ajustes.ErroAjuste) as e:
+        ajustes.gravar(arq, _pedido_rede(arq, True))
+    assert e.value.status == 422 and arq.read_bytes() == base
+
+
+def test_rede_sem_secao_execucao_e_recusada(tmp_path):
+    base = b'projeto:\n  nome: "x"\n  pasta: "."\n'
+    arq = _yaml_temp(tmp_path, base)
+    with pytest.raises(ajustes.ErroAjuste) as e:
+        ajustes.gravar(arq, {"sha256": _sha(base), "rede": True})
+    assert e.value.status == 422 and "seção execucao" in e.value.motivo and arq.read_bytes() == base
+
+
+def test_comando_na_pasta_entre_aspas_simples_com_a_aspa_dobrada(tmp_path):
+    pasta = tmp_path / "proj d'Ana" / "auto-bridge"
+    pasta.mkdir(parents=True)
+    cmd = ajustes.comando_na_pasta(pasta / "bridge.yaml", r".\update.ps1")
+    linhas = cmd.split("\n")
+    assert linhas[0] == "cd '" + str(pasta.resolve()).replace("'", "''") + "'" and "d''Ana" in linhas[0]
+    assert linhas[1:] == [r"powershell -NoProfile -ExecutionPolicy Bypass -File .\update.ps1", "#pronto"]
+
+
+@pytest.mark.parametrize(("pasta", "mostra"), [('"."', False), ('".."', True), ("..", True), ('"../x"', False)])
+def test_atualizar_so_numa_copia_instalada(tmp_path, pasta, mostra):
+    """A regra do update.ps1: projeto.pasta ".." é uma cópia instalada; "." é o modelo ou a oficina."""
+    base = re.sub(rb'(?m)^  pasta: "\."', b"  pasta: " + pasta.encode(), MODELO, count=1)
+    arq = _yaml_temp(tmp_path, base)
+    u = ajustes.ler(arq)["atualizar"]
+    assert u["mostrar"] is mostra and u["versao"] == str(yaml.safe_load(MODELO)["versao_metodo"])
+    assert u["comando"].endswith("-File .\\update.ps1\n#pronto")
+    assert ajustes.ler(arq)["rede"]["reinicio"].endswith("-File .\\start.ps1 restart\n#pronto")
+
+
+def test_o_update_ps1_reconhece_a_copia_pela_mesma_regra():
+    """A tela não tem outra regra: o update.ps1 recusa o que não tem projeto.pasta '..' (o modelo e a oficina)."""
+    texto = (RAIZ / "update.ps1").read_text(encoding="utf-8-sig")
+    assert "(Read-CampoYaml $yaml 'projeto' 'pasta') -ne '..'" in texto and "é um modelo ou a oficina" in texto
+
+
+def test_o_comando_do_firewall_e_o_mesmo_do_start_ps1():
+    texto = (RAIZ / "start.ps1").read_text(encoding="utf-8-sig")
+    linha = next(x.strip() for x in texto.splitlines() if "New-NetFirewallRule" in x and "Write-Linha" in x)
+    no_start = re.search(r'"\s*(New-NetFirewallRule[^"]*)"', linha)[1].replace("$Porta", "8701")
+    assert observa.comando_liberar_firewall(8701) == no_start
+
+
+def test_rede_de_agora_e_firewall_na_rota(srv, monkeypatch, firewall_simulado):
+    d = json.loads(_pedir(srv, "GET", "/api/configuracoes")[2])
+    assert d["rede_agora"] == {"ligada": False, "porta": srv.server_port, "pelo_nome": None, "pelo_ip": None}
+    assert d["firewall"]["situacao"] in ("lendo", "liberado")  # a leitura roda em outra thread
+    for _ in range(50):
+        d = json.loads(_pedir(srv, "GET", "/api/configuracoes")[2])
+        if d["firewall"]["situacao"] != "lendo":
+            break
+        threading.Event().wait(0.05)
+    assert d["firewall"] == {"situacao": "liberado", "por": "porta"} and firewall_simulado == [srv.server_port]
+    json.loads(_pedir(srv, "GET", "/api/configuracoes")[2])
+    assert firewall_simulado == [srv.server_port]  # o resultado vale um minuto: não lê de novo a cada pedido
+    monkeypatch.setattr(observa, "nome_da_maquina", lambda: "PC-TESTE")
+    monkeypatch.setattr(observa, "ip_da_rota_padrao", lambda: "192.0.2.10")
+    srv.observa.rede = True  # a rede ligada de verdade, simulada: o servidor segue ouvindo só em 127.0.0.1
+    d = json.loads(_pedir(srv, "GET", "/api/configuracoes")[2])
+    p = srv.server_port
+    assert d["rede_agora"] == {"ligada": True, "porta": p, "pelo_nome": f"http://PC-TESTE:{p}/", "pelo_ip": f"http://192.0.2.10:{p}/"}
+    monkeypatch.setattr(observa, "cliente_deste_computador", lambda c: False)
+    d = json.loads(_pedir(srv, "GET", "/api/configuracoes")[2])
+    assert d["firewall"] is None and d["rede_agora"]["ligada"] is True  # de outro aparelho: sem o firewall
+
+
+def test_firewall_que_nao_se_le_da_o_motivo(srv, monkeypatch):
+    def quebra(porta, pid):
+        raise OSError("sem PowerShell")
+
+    monkeypatch.setattr(observa, "ler_firewall", quebra)
+    fw = {"situacao": "lendo"}
+    for _ in range(50):
+        fw = json.loads(_pedir(srv, "GET", "/api/configuracoes")[2])["firewall"]
+        if fw["situacao"] != "lendo":
+            break
+        threading.Event().wait(0.05)
+    assert fw == {"situacao": "nao_li", "motivo": "OSError: sem PowerShell"}
+
+
+def test_post_da_rede_grava_e_de_outro_aparelho_e_403(srv, monkeypatch, capsys):
+    status, _, corpo = _pedir(srv, "POST", "/api/configuracoes", json.dumps(_pedido_rede(srv.arq, True)).encode(), _cab(srv))
+    assert status == 200 and json.loads(corpo)["para"] == {"rede": True}
+    assert "gravado execucao.rede_observa: de false para true" in capsys.readouterr().err
+    gravado = srv.arq.read_bytes()
+    monkeypatch.setattr(observa, "cliente_deste_computador", lambda c: False)
+    status, _, _ = _pedir(srv, "POST", "/api/configuracoes", json.dumps(_pedido_rede(srv.arq, False)).encode(), _cab(srv))
+    assert status == 403 and srv.arq.read_bytes() == gravado

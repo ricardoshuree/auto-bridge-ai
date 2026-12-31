@@ -6,17 +6,20 @@
 #
 #   start    sobe o observa em segundo plano, sem janela (continua no ar com o terminal ou o Claude Desktop
 #            fechados), e só diz que subiu depois de o /api/saude responder; se não subir, mostra o fim do log.
-#            Já no ar: não sobe outro; mostra os endereços. Abre o navegador só se a página não pediu dados
+#            Já no ar: não sobe outro; mostra os endereços (com a rede só no bridge.yaml e o observa no ar sem ela,
+#            avisa que falta reiniciar e segue; com --rede, recusa com 1). Abre o navegador só se a página não pediu dados
 #            desta máquina nos últimos 90 s (pagina_vista_ha_s do /api/saude) e sem --sem-navegador.
 #   stop     encerra só o pid que o /api/saude devolveu, com app "observa" e o observa.py desta pasta.
-#   restart  stop e start (use restart --rede para passar a aceitar a rede).
-#   status   no ar ou parado, com o pid, os endereços e a última visita da página.
+#   restart  stop e start (lê de novo o execucao.rede_observa; restart --rede aceita a rede só nesta subida).
+#   status   no ar ou parado, com o pid, os endereços, a última visita da página e a opção guardada da rede.
 #   logs     o fim de tools-bridge\observa\.observa.log (-n linhas; padrão 40). O log é deste script.
 #
 # Porta: execucao.porta_observa do bridge.yaml; null ou ausente → 8701. Porta com outro programa ou com o
 # observa de outro projeto → erro com o dono da porta e o que fazer; nunca encerra nada que não seja o
-# observa deste projeto. Com --rede: mostra os endereços e lê o firewall (só leitura); sem regra para a
-# porta, mostra o comando de administrador para o dono decidir. Nunca altera o firewall.
+# observa deste projeto. Rede: execucao.rede_observa do bridge.yaml (true ou false; ausente ou null, false; outro
+# valor, false com aviso), a opção que a aba Configurações do observa grava; --rede liga só nesta subida, sem mudar
+# o arquivo. Com a rede: mostra os endereços e lê o firewall (só leitura); sem regra para a porta, mostra o
+# comando de administrador para o Product Owner decidir. Nunca altera o firewall.
 # Roda no Windows PowerShell 5.1 (salvo em UTF-8 com BOM e CRLF). Saída: 0 feito; 1 recusado ou falhou; 2 uso.
 
 $ErrorActionPreference = 'Stop'
@@ -74,6 +77,27 @@ function Read-PortaObserva {
         }
     }
     return $PortaPadrao
+}
+
+# ── A rede guardada no bridge.yaml (execucao.rede_observa) ──────────────────
+function Read-RedeObserva {
+    # true → $true; false, null, vazio ou ausente → $false; outro valor → $false, com aviso.
+    # Só vale dentro da seção execucao (recuado, abaixo de "execucao:"), como o ajustes.py lê: a chave em outra
+    # seção ou no primeiro nível não conta.
+    if (-not (Test-Path -LiteralPath $Yaml)) { return $false }
+    $secao = ''
+    foreach ($linha in [IO.File]::ReadAllLines($Yaml, [Text.Encoding]::UTF8)) {
+        if ($linha -match '^([^\s#][^:]*):') { $secao = $Matches[1].Trim().Trim('"').Trim("'"); continue }
+        if ($secao -ne 'execucao') { continue }
+        if ($linha -match '^\s+rede_observa\s*:\s*([^#]*)') {
+            $valor = $Matches[1].Trim()
+            if ($valor -cin @('true', 'True', 'TRUE')) { return $true }
+            if ($valor -cin @('false', 'False', 'FALSE', '', 'null', '~', 'Null', 'NULL')) { return $false }
+            Write-Linha "AVISO  execucao.rede_observa do bridge.yaml é '$valor': vale false (só neste computador). Escreva true ou false."
+            return $false
+        }
+    }
+    return $false
 }
 
 # ── Quem está na porta ──────────────────────────────────────────────────────
@@ -144,17 +168,16 @@ function Write-Enderecos($Saude, [int]$Porta) {
 
 function Write-Firewall([int]$Porta, $Saude) {
     # Só leitura: procura regra de entrada ligada que libere a porta TCP ou o programa python do observa.
+    # Pelo objeto COM do firewall (HNetCfg.FwPolicy2), como o observa (ler_firewall): menos de um segundo e sem
+    # administrador; o Get-NetFirewallRule com os filtros por regra levava perto de um minuto. Direction 1 = entrada,
+    # Action 1 = permitir, Protocol 6 = TCP.
     try {
-        $regras = @(Get-NetFirewallRule -Direction Inbound -Enabled True -Action Allow -ErrorAction Stop)
-        $porPorta = @($regras | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue |
-            Where-Object { $_.Protocol -eq 'TCP' -and (@($_.LocalPort) -contains "$Porta") })
+        $regras = @((New-Object -ComObject HNetCfg.FwPolicy2).Rules | Where-Object { $_.Direction -eq 1 -and $_.Enabled -and $_.Action -eq 1 })
+        $porPorta = @($regras | Where-Object { $_.Protocol -eq 6 -and (("$($_.LocalPorts)" -split ',') -contains "$Porta") })
         $exe = ''
         try { $exe = "$((Get-Process -Id ([int]$Saude.pid) -ErrorAction Stop).Path)" } catch { }
         $porPrograma = @()
-        if ($exe) {
-            $porPrograma = @($regras | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue |
-                Where-Object { "$($_.Program)" -ieq $exe })
-        }
+        if ($exe) { $porPrograma = @($regras | Where-Object { "$($_.ApplicationName)" -ieq $exe }) }
         if ($porPorta.Count -gt 0) { Write-Linha "   firewall: há regra de entrada para a porta TCP $Porta"; return }
         if ($porPrograma.Count -gt 0) { Write-Linha "   firewall: há regra de entrada para o programa $exe"; return }
         Write-Linha "   firewall: nenhuma regra de entrada libera a porta TCP $Porta nem o programa do observa; outro computador não alcança a página."
@@ -184,15 +207,42 @@ function Write-Fim-Do-Log([int]$N) {
     Get-Content -LiteralPath $Log -Encoding UTF8 -Tail $N | ForEach-Object { Write-Linha "   | $_" }
 }
 
+# Só quando a ponte roda o start na entrega (AUTO_BRIDGE_FORA_DO_GRUPO=1, no ambiente dela): o observa nasce fora do
+# grupo de processos do Claude Desktop, pelo Win32_Process.Create, com o ambiente deste processo inteiro e sem janela,
+# o mesmo caminho do executor (tools-bridge\ponte\grupo.py). Medido em 30/12/2026: o Start-Process daqui deixaria o
+# observa no grupo do Claude Desktop, que cai numa atualização. Falhou: devolve $null, avisa, e sobe como antes.
+function Start-ForaDoGrupo([string]$LinhaDeComando) {
+    try {
+        $amb = [string[]]@([Environment]::GetEnvironmentVariables().GetEnumerator() | Where-Object { $_.Key -and "$($_.Key)" -notmatch '=' } |
+            ForEach-Object { "$($_.Key)=$($_.Value)" })
+        $si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{
+            ShowWindow = [uint16]0; CreateFlags = [uint32](0x08000000 -bor 0x200); EnvironmentVariables = $amb }
+        # limite próprio (o mesmo da ponte, grupo.LIMITE_CIM_S): com o WMI travado, o start não espera o abrir_pagina
+        # cortar; desiste, avisa e sobe do jeito antigo
+        $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -ErrorAction Stop -OperationTimeoutSec 10 -Arguments @{
+            CommandLine = $LinhaDeComando; CurrentDirectory = $Raiz; ProcessStartupInformation = $si }
+        if ($r.ReturnValue -eq 0 -and $r.ProcessId -gt 0) { return [int]$r.ProcessId }
+        $motivo = "o Windows recusou (código $($r.ReturnValue))"
+    } catch { $motivo = "$($_.Exception.Message)" }
+    Write-Linha "AVISO  o observa sobe do jeito antigo, dentro do grupo do Claude Desktop, e cai se ele se atualizar: o caminho novo não deu ($motivo)"
+    return $null
+}
+
 # ── Comandos ────────────────────────────────────────────────────────────────
 function Invoke-Start([int]$Porta) {
     $sit = Get-Situacao $Porta
     if ($sit.Tipo -eq 'outro-observa' -or $sit.Tipo -eq 'outro-programa') { Exit-PortaDeOutro $sit $Porta }
     if ($sit.Tipo -eq 'nosso') {
         $s = $sit.Saude
-        if ($Rede -and -not $s.rede) {
-            Write-Linha "O observa já está no ar sem a rede (pid $($s.pid), porta $Porta). Nada foi mudado."
-            Exit-Com 1 '   → para aceitar a rede: .\start.ps1 restart --rede'
+        if ($script:ComRede -and -not $s.rede) {
+            # --rede escrito no comando: pediu a rede agora e não deu (recusado, 1). Só o bridge.yaml: é a opção salva
+            # que ainda não valeu (salvou e não reiniciou); avisa e segue como "já está no ar", com a página (0),
+            # porque a ponte roda o start em toda entrega e o 1 seria "não abriu".
+            if ($Rede) {
+                Write-Linha "O observa já está no ar sem a rede (pid $($s.pid), porta $Porta). Nada foi mudado."
+                Exit-Com 1 '   → para aceitar a rede: .\start.ps1 restart --rede'
+            }
+            Write-Linha "AVISO  a rede está ligada no bridge.yaml (execucao.rede_observa), mas o observa está no ar sem ela (pid $($s.pid)): falta reiniciar. Vale ao reiniciar: .\start.ps1 restart"
         }
         Write-Linha "O observa já está no ar (pid $($s.pid), desde $("$($s.iniciado_em)".Substring(11, 5))): não subi outro."
         Write-Enderecos $s $Porta
@@ -202,12 +252,15 @@ function Invoke-Start([int]$Porta) {
     }
     if (-not (Test-Path -LiteralPath $Python)) { Exit-Com 1 "ERRO  $Python não existe → na raiz do auto-bridge: uv sync --project tools-bridge" }
     $agora = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
-    [IO.File]::AppendAllText($Log, "── start.ps1 · $agora · porta $Porta$(if ($Rede) { ' · --rede' }) ──`r`n", (New-Object Text.UTF8Encoding $false))
+    $marca = if ($Rede) { ' · --rede' } elseif ($script:ComRede) { ' · rede (bridge.yaml)' } else { '' }
+    [IO.File]::AppendAllText($Log, "── start.ps1 · $agora · porta $Porta$marca ──`r`n", (New-Object Text.UTF8Encoding $false))
     $py = @("`"$Python`"", "`"$Observa`"", '--bridge-yaml', "`"$Yaml`"", '--porta', "$Porta")
-    if ($Rede) { $py += '--rede' }
+    if ($script:ComRede) { $py += '--rede' }
     # cmd /c só para juntar stdout e stderr no log; janela escondida e console próprio (fecha o terminal, o observa fica)
     $linha = "/d /s /c `"set PYTHONUTF8=1&& set PYTHONIOENCODING=utf-8&& $($py -join ' ') >> `"$Log`" 2>&1`""
-    $proc = Start-Process -FilePath $env:ComSpec -ArgumentList $linha -WindowStyle Hidden -WorkingDirectory $Raiz -PassThru
+    $proc = $null
+    if ($env:AUTO_BRIDGE_FORA_DO_GRUPO -eq '1') { $proc = Start-ForaDoGrupo "`"$env:ComSpec`" $linha" }
+    if (-not $proc) { $proc = Start-Process -FilePath $env:ComSpec -ArgumentList $linha -WindowStyle Hidden -WorkingDirectory $Raiz -PassThru }
     $limite = (Get-Date).AddSeconds($EsperaSubirS)
     while ((Get-Date) -lt $limite) {
         Start-Sleep -Milliseconds 300
@@ -219,7 +272,7 @@ function Invoke-Start([int]$Porta) {
             Open-Pagina $s $Porta
             return
         }
-        if ($proc.HasExited) { break }
+        if ($proc.HasExited -or ($proc -is [int] -and -not (Get-Process -Id $proc -ErrorAction SilentlyContinue))) { break }
     }
     Write-Linha "ERRO  o observa não respondeu em $EsperaSubirS s na porta $Porta. Fim do log ($Log):"
     Write-Fim-Do-Log 15
@@ -250,11 +303,15 @@ function Invoke-Status([int]$Porta) {
         }
         default { Exit-PortaDeOutro $sit $Porta }
     }
+    $guardada = if (Read-RedeObserva) { 'ligada' } else { 'desligada' }
+    Write-Linha "   rede guardada no bridge.yaml (execucao.rede_observa): $guardada; vale ao subir ou reiniciar"
     Write-Linha "   log: $Log"
 }
 
 try {
     $porta = Read-PortaObserva
+    # a rede desta subida: --rede (só nesta) ou a opção guardada no bridge.yaml
+    $script:ComRede = $Rede -or ((@('start', 'restart') -contains $Comando) -and (Read-RedeObserva))
     switch ($Comando) {
         'start' { Invoke-Start $porta }
         'stop' { Invoke-Stop $porta }

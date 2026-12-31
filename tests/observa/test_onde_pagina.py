@@ -2,14 +2,14 @@
 
 Teste por risco: o observa de verdade (http.server) numa porta livre, sobre uma pasta de notas temporária com o
 ponte.md, o andamento.md, um quadro do Backlog.md e uma execução simulada (estado.json e eventos.jsonl escritos pelo
-teste; o processo "vivo" é trocado pelo teste), e o Edge sem janela dirigido pelo protocolo de depuração (Node). A ordem
+teste; o processo "vivo" é trocado pelo teste), e o navegador sem janela dirigido pelo protocolo de depuração (Node). A ordem
 dos blocos (custo, onde estamos, lote); as dez situações trocadas nos arquivos com a página aberta (rodando,
 esperando resposta, parado pelo operador, erro ou processo morto, terminado e em revisão, revisado sem correção
 obrigatória, revisado com correção, aprovado com o resultado da revisão gravado, bilhete sem execução e nada ainda),
 com o alerta "Precisa de você" e "A execução parou" no lugar de hoje, e o Portão 3 cinza, âmbar só no revisado e
 verde no aprovado; o bloco só é trocado quando o conteúdo muda; HTML no título do card, no item e na nota da revisão
 não executa; sem contato, o bloco fica apagado; "menos animações" desliga o
-pulsar; tela estreita rola de lado dentro do bloco; claro e escuro. Sem Edge ou sem Node, os testes de navegador são
+pulsar; tela estreita rola de lado dentro do bloco; claro e escuro. Sem Brave, Chrome nem Edge, ou sem Node, os testes de navegador são
 pulados (com o motivo).
 """
 
@@ -35,11 +35,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import observa  # noqa: E402
 
-EDGE = next((p for p in (Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
-                         Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")) if p.is_file()), None)  # fmt: skip
+# o navegador dos testes de página, sem janela e com um perfil temporário próprio (--user-data-dir): o Brave, o
+# Chrome ou o Edge, o primeiro que houver (quem baixa o método pode ter só um deles)
+_PASTAS = [os.environ.get(v) or d for v, d in (("ProgramFiles", r"C:\Program Files"), ("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                                               ("LOCALAPPDATA", ""))]  # fmt: skip
+NAVEGADOR = next((p for exe in (r"BraveSoftware\Brave-Browser\Application\brave.exe", r"Google\Chrome\Application\chrome.exe",
+                              r"Microsoft\Edge\Application\msedge.exe")
+                  for p in (Path(pasta, exe) for pasta in _PASTAS if pasta) if p.is_file()), None)  # fmt: skip
 NODE = shutil.which("node")
-COM_NAVEGADOR = pytest.mark.skipif(EDGE is None or NODE is None, reason="sem Edge ou sem Node nesta máquina")
-if EDGE is not None and NODE is not None:
+COM_NAVEGADOR = pytest.mark.skipif(NAVEGADOR is None or NODE is None, reason="sem Brave, Chrome nem Edge, ou sem Node, nesta máquina")
+if NAVEGADOR is not None and NODE is not None:
     from test_configuracoes_pagina import _avaliar, _tecla, cdp, esperar, js  # noqa: E402 (os mesmos auxiliares do CDP)
 
 ID = "20261222-180000-aaaaaa"
@@ -94,24 +99,24 @@ FIM = "2026-12-22T18:30:00-03:00"
 # (nome, arquivos, processo vivo, caixa com "agora" (-1: nenhuma), cor da caixa, começo da linha "Agora:", alerta do lote)
 SITUACOES = [
     ("rodando", {"ponte": PONTE_1, "estado": {"estado": "rodando"}}, True, 3, "run",
-     "o Claude Code executa o item 2 de 3, há 3 min", None),
+     "o Claude Code executa a tarefa 2 de 3, há 3 min", None),
     ("esperando resposta", {"ponte": PONTE_1, "estado": {"estado": "esperando resposta", "fim": "2026-12-22T18:04:00-03:00",
                                                          "motivo": "qual porta?"}}, True, 4, "warn",
-     "o Claude Code parou no item 2 com uma pergunta", "Precisa de você"),
+     "o Claude Code parou na tarefa 2 com uma pergunta", "Precisa de você"),
     ("parado pelo operador", {"ponte": PONTE_1 + VOLTA, "estado": {"estado": "parado", "fim": FIM,
                                                                    "motivo": "parado pelo operador no fim do item 1"}}, True, 5, "run",
-     "o lote foi parado com 1 de 3 itens", "A execução parou"),
+     "a Sprint foi parada com 1 de 3 tarefas", "A execução parou"),
     ("erro ou processo morto", {"ponte": PONTE_1, "estado": {"estado": "rodando"}}, False, 3, "err",
-     "a execução parou no item 2", "A execução parou"),
+     "a execução parou na tarefa 2", "A execução parou"),
     ("terminado", {"ponte": PONTE_1 + VOLTA, "estado": {"estado": "terminado", "fim": FIM}}, True, 5, "run",
-     "o lote terminou às 18:30; o chat está revisando", None),
+     "a Sprint terminou às 18:30; o chat está revisando", None),
     ("revisado", {"ponte": PONTE_1 + VOLTA, "estado": {"estado": "terminado", "fim": FIM},
                   "revisao": {"correcoes_obrigatorias": 0}}, True, 5, "warn",
      "o chat revisou e não achou correção obrigatória; falta o seu aprovado", None),
     ("com correção", {"ponte": PONTE_1 + VOLTA, "estado": {"estado": "terminado", "fim": FIM},
                       "revisao": {"correcoes_obrigatorias": 1}}, True, 5, "err", "a revisão achou 1 correção obrigatória", None),
     ("aprovado", {"ponte": PONTE_1 + VOLTA, "estado": {"estado": "terminado", "fim": FIM}, "coluna": "Entregue",
-                  "revisao": {"correcoes_obrigatorias": 0}}, True, 6, "ok", "o card está em Entregue; nada rodando", None),
+                  "revisao": {"correcoes_obrigatorias": 0}}, True, 6, "ok", "o Item do Backlog está em Entregue; nada rodando", None),
     ("bilhete sem execução", {"ponte": PONTE_1 + VOLTA + IDA.format(lote=2, card="TASK-5"), "estado": {"estado": "terminado", "fim": FIM},
                               "coluna": "Entregue"}, True, 2, "run", "o bilhete está no ponte.md, ainda sem execução", None),
     ("nada ainda", {"ponte": "# ponte\n", "estado": None}, True, -1, None, "nenhum bilhete no ponte.md nem execução", None),
@@ -120,7 +125,7 @@ SITUACOES = [
 
 @pytest.fixture()
 def tela(tmp_path):
-    """O observa com a página de verdade numa porta livre e o Edge sem janela na aba Ao vivo."""
+    """O observa com a página de verdade numa porta livre e o navegador sem janela na aba Ao vivo."""
     notas = tmp_path / "ab" / "bridge-notes"
     (notas / "placares").mkdir(parents=True)
     _escrever(notas, **SITUACOES[0][1])
@@ -131,7 +136,7 @@ def tela(tmp_path):
     srv = observa.criar_servidor(ob, 0)
     threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
     perfil = tmp_path / "edge"
-    edge = subprocess.Popen([str(EDGE), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
+    edge = subprocess.Popen([str(NAVEGADOR), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
                              "--no-first-run", "--disable-extensions", "--window-size=1280,900",
                              f"http://127.0.0.1:{srv.server_port}/#ao-vivo"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
@@ -146,7 +151,7 @@ def tela(tmp_path):
                 porta = int(texto.split()[0])
                 break
             time.sleep(0.1)
-        assert porta, "o Edge não abriu a porta de depuração"
+        assert porta, "o navegador não abriu a porta de depuração"
         ws = None
         for _ in range(100):
             with urllib.request.urlopen(f"http://127.0.0.1:{porta}/json/list", timeout=5) as r:
@@ -155,7 +160,7 @@ def tela(tmp_path):
                 ws = abas[0]["webSocketDebuggerUrl"]
                 break
             time.sleep(0.1)
-        assert ws, "a aba do observa não apareceu no Edge"
+        assert ws, "a aba do observa não apareceu no navegador"
         p = {"srv": srv, "ws": ws, "notas": notas, "vivo": vivo, "ob": ob}
         # o endereço aparece na lista antes de a página carregar: até lá, a aba é o documento vazio inicial, onde o
         # localStorage é negado (SecurityError). Com a máquina carregada, o primeiro comando do teste caía ali.
@@ -190,7 +195,7 @@ def test_ordem_dos_blocos_custo_onde_estamos_e_lote(tela):
     assert r["pn"] < r["onde"] < r["lote"], r
     assert r["ordem"][:3] == ["painel", "onde", "vivo"], r  # só acréscimo: o painel e o lote no mesmo lugar
     b = js(p, BLOCO)
-    assert b["sub"].startswith("Fase 7 · Lote 1 · TASK-5") and len(b["portoes"]) == 3 and b["tg"] == 1, b
+    assert b["sub"].startswith("Fase 7 · Sprint 1 · TASK-5") and len(b["portoes"]) == 3 and b["tg"] == 1, b
     # a aba Ciclo mantém o bloco dela
     js(p, 'location.hash="#ciclo";true')
     esperar(p, 'document.querySelectorAll("#fluxo .fase").length===7', 15000)
@@ -209,22 +214,22 @@ def test_as_situacoes_com_a_pagina_aberta(tela):
         assert b["oc"] == (f"var(--{cor})" if cor else None), (nome, b)
         assert b["pulsa"] is (nome == "rodando"), (nome, b)
         if nome == "erro ou processo morto":
-            assert b["s"][3] == "parou no item 2 de 3" and b["s"][4:] == ["—"] * 3, b
+            assert b["s"][3] == "parou na tarefa 2 de 3" and b["s"][4:] == ["—"] * 3, b
         if nome == "aprovado":
             assert b["portoes"][2] == "portao pok" and b["quem"] == "Com quem está: chat", b
         elif nome == "revisado":  # âmbar só quando a vez é do dono
             assert b["portoes"][2] == "portao pesp" and b["quem"] == "Com quem está: você", b
-            assert b["s"][5] == "revisado às 18:52" and b["depois"] == "Depois: fechar ou o próximo lote", b
+            assert b["s"][5] == "revisado às 18:52" and b["depois"] == "Depois: fechar ou a próxima Sprint", b
         else:
             assert b["portoes"][2] == "portao", (nome, b)
         if nome == "com correção":
             assert b["s"][5] == "1 correção, às 18:52" and b["quem"] == "Com quem está: chat, que propõe a correção", b
-            assert b["depois"] == "Depois: um lote de correção, com o seu sim", b
+            assert b["depois"] == "Depois: uma Sprint de correção, com o seu sim", b
         if nome == "terminado":
             assert b["s"][5] == "em revisão" and b["quem"] == "Com quem está: chat", b
             assert b["depois"] == "Depois: o resultado da revisão", b
         if nome == "nada ainda":
-            assert b["s"] == ["—"] * 7 and b["sub"].startswith("nenhum lote"), b
+            assert b["s"] == ["—"] * 7 and b["sub"].startswith("nenhuma Sprint"), b
 
 
 @COM_NAVEGADOR
@@ -464,7 +469,7 @@ def _com_revisor_e_falas(notas: Path) -> None:
         f.write("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in falas))
 
 
-# o Windows desta máquina pode pedir menos animações, e o Edge segue: a emulação vale enquanto a conexão do cdp está aberta
+# o Windows desta máquina pode pedir menos animações, e o navegador segue: a emulação vale enquanto a conexão do cdp está aberta
 MOVIMENTO = ["Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "no-preference"}]}]
 TRES_COM_PASSOS = '["dev","tes","rev"].every(k=>{const w=document.querySelector(`[data-bloco=${k}] .ppw`);return w&&!w.hidden})'
 
@@ -623,13 +628,13 @@ def test_bilhete_resumo_no_mouse_janela_no_clique_e_o_redesenho_no_meio(tela):
               'tab:q.getAttribute("tabindex"),pop:q.getAttribute("aria-haspopup"),nome:q.getAttribute("aria-label"),s:q.querySelector(".s").textContent,'
               'texto:q.innerText,n:[...document.querySelectorAll("#onde-bloco .ob")].indexOf(q),outros:document.querySelectorAll("#onde-bloco [data-bil]").length}})()')
     assert q["title"] is None and q["role"] == "button" and q["tab"] == "0" and q["pop"] == "dialog", q  # o resumo no lugar da dica
-    assert "Fase 7 · Lote 1" in q["nome"] and q["n"] == 2 and q["outros"] == 1, q
+    assert "Fase 7 · Sprint 1" in q["nome"] and q["n"] == 2 and q["outros"] == 1, q
     assert q["s"] == "bilhete entregue" and "ver bilhete" not in q["texto"].lower(), q  # nenhum texto novo no quadro
     x, y = _meio(p, QV)
     r = _valores(cdp(p, [_mover(x, y), _depois(200, _res())]))[0]
     assert r["vis"] and r["fora"] and r["dentro"] and r["x"] == 0, r
     assert r["li"] == 3 and r["img"] == 0 and "requisito" not in r["txt"] and "Pendentes" in r["txt"], r
-    assert "Fase 7 · Lote 1" in r["txt"] and "TASK-5" in r["txt"] and '<img src=x onerror="window.__x=1">' in r["txt"], r  # escapado
+    assert "Fase 7 · Sprint 1" in r["txt"] and "TASK-5" in r["txt"] and '<img src=x onerror="window.__x=1">' in r["txt"], r  # escapado
     assert r["rz"] and r["rz"] == r["dica"], r  # a razão da dica de hoje, numa linha dentro do resumo
     # o redesenho de 2 s com o resumo aberto: o quadro é trocado (o item mudou), o resumo não pisca nem fecha
     js(p, f'window.__q0=document.querySelector({json.dumps(QV)});window.__m=0;new MutationObserver(l=>window.__m+=l.length)'
@@ -649,14 +654,14 @@ def test_bilhete_resumo_no_mouse_janela_no_clique_e_o_redesenho_no_meio(tela):
     x, y = _meio(p, QV)
     cdp(p, _clique(x, y))
     j = esperar(p, 'document.getElementById("bil-tx").textContent.startsWith("🟪")&&' + JAN, 10000)
-    assert j["open"] and j["texto"] == TEXTO_BIL and j["titulo"] == "Bilhete · Fase 7 · Lote 1" and j["x"] == 0, j
+    assert j["open"] and j["texto"] == TEXTO_BIL and j["titulo"] == "Bilhete · Fase 7 · Sprint 1" and j["x"] == 0, j
     assert not js(p, _res())["vis"]
     # com a janela aberta: o redesenho mantém o texto e a rolagem; o lote muda e ela segue com o bilhete aberto
     js(p, 'document.getElementById("bil-tx").scrollTop=90;true')
     _escrever(p["notas"], ponte=PONTE_BIL + IDA_BIL.format(lote=2), estado={"estado": "rodando"})
-    esperar(p, 'document.querySelector("#onde-bloco .topo .sub").textContent.startsWith("Fase 7 · Lote 2")', 15000)
+    esperar(p, 'document.querySelector("#onde-bloco .topo .sub").textContent.startsWith("Fase 7 · Sprint 2")', 15000)
     j = js(p, JAN)
-    assert j["open"] and j["texto"] == TEXTO_BIL and j["titulo"] == "Bilhete · Fase 7 · Lote 1" and j["topo"] == 90, j
+    assert j["open"] and j["texto"] == TEXTO_BIL and j["titulo"] == "Bilhete · Fase 7 · Sprint 1" and j["topo"] == 90, j
     # Esc fecha e o foco volta ao quadro
     r = _valores(cdp(p, [*_tecla("Escape", 27), _depois(200, JAN)]))[0]
     assert not r["open"] and r["foco"] == "vivo", r
@@ -713,7 +718,7 @@ def test_bilhete_na_aba_ciclo(tela):
     assert q["title"] is None and q["role"] == "button" and q["n"] == 2 and "ver bilhete" not in q["texto"].lower(), q
     x, y = _meio(p, QC)
     r = _valores(cdp(p, [_mover(x, y), _depois(200, _res(QC))]))[0]
-    assert r["vis"] and r["dentro"] and "Fase 7 · Lote 1" in r["txt"] and r["rz"] == r["dica"] and r["li"] == 3, r
+    assert r["vis"] and r["dentro"] and "Fase 7 · Sprint 1" in r["txt"] and r["rz"] == r["dica"] and r["li"] == 3, r
     cdp(p, _clique(x, y))
     j = esperar(p, 'document.getElementById("bil-tx").textContent.startsWith("🟪")&&' + JAN, 10000)
     assert j["texto"] == TEXTO_BIL, j

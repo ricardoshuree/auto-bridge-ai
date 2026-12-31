@@ -132,11 +132,33 @@ def test_modelo_do_bilhete_usa_o_cabecalho_da_ponte():
     modelo = (RAIZ / "knowledge-bridge" / "modelos" / "bilhete.md").read_text(encoding="utf-8")
     bloco = modelo.split("```markdown", 1)[1].replace("\r\n", "\n").split("\n")
     assert bloco[1] == molde.CABECALHO_IDA
-    assert bloco[2].startswith("<Fase: F | Onda: N> · Lote:")
+    assert bloco[2].startswith("<Fase: F | Release: N> · Sprint:")
     assert any(t.startswith("Assunto:") for t in bloco[3:7])  # Card e Branch vêm antes
     assert bloco[3].startswith("Card:") and bloco[4].startswith("Branch:") and "(sai de " in bloco[4]
     nomes = [n for n, _ in molde.secoes(molde.Bilhete(tuple(bloco[1:]), 1))]
     assert nomes == list(molde.SECOES)
+
+
+def test_modelo_do_bilhete_preenchido_passa_no_molde_sem_achado():
+    """O modelo com os nomes novos (Fase: F · Sprint: S, REGRAS DA SPRINT, a mensagem de commit com Sprint), com cada
+    <campo> trocado por um valor e a tarefa <k> repetida para 2 tarefas, passa no molde sem nenhum achado."""
+    modelo = (RAIZ / "knowledge-bridge" / "modelos" / "bilhete.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+    bloco = modelo.split("```markdown\n", 1)[1].split("\n```", 1)[0]
+    assert "REGRAS DA SPRINT" in bloco and "· Sprint <S> · item k/M:" in bloco
+    linhas = bloco.split("\n")
+    i = next(n for n, x in enumerate(linhas) if x.startswith("<k>. "))
+    j = linhas.index("ONDE PODE QUEBRAR")
+    tarefa = [x for x in linhas[i:j] if x.strip()]
+    linhas[i:j] = [x.replace("<k>.", "2.", 1) for x in tarefa] + [""]
+    texto = "\n".join(linhas)
+    for a, b in (("<Fase: F | Release: N> · Sprint: <S>", "Fase: 3 · Sprint: 2"), ("<TASK-N[, TASK-M]>", "TASK-7"),
+                 ("<task-N-tema> (sai de <branch de partida>)", "task-7-nomes-novos (sai de main)"),
+                 ("<Fase F ou Release N> · Sprint <S> · item k/M", "Fase 3 · Sprint 2 · item k/2"),
+                 ("| <R-N> | <k> |", "| R-1 | 1 |\n| R-2 | 2 |"), ("<M>", "2")):
+        assert a in texto, a
+        texto = texto.replace(a, b)
+    _, achados = molde.conferir_texto(texto)
+    assert achados == [], [str(a) for a in achados]
 
 
 def test_linha_de_comando_so_le(tmp_path, capsys):
@@ -210,7 +232,7 @@ def test_linha_branch_certa_sem_achado(linha):
 def test_numero_de_outro_card_e_fora_do_molde():
     achados = molde.conferir(_com_branch("Branch: task-25-olho-animado (sai de main)"))
     assert [a.tipo for a in achados] == [molde.FORA]
-    assert "task-25-olho-animado não é de um card citado (TASK-26)" in achados[0].texto and achados[0].linha
+    assert "task-25-olho-animado não é de um Item do Backlog citado (TASK-26)" in achados[0].texto and achados[0].linha
 
 
 def test_numero_de_um_card_citado_num_item_vale():
@@ -278,3 +300,22 @@ def test_linha_branch_dentro_de_uma_secao_nao_vale_como_cabecalho():
 def test_bilhete_de_volta_nao_e_conferido_pela_linha_branch():
     volta = "\n".join([molde.CABECALHO_VOLTA, "Fase: 22 · Lote: 1 · completo", "", "texto", "", molde.FIM])
     assert not [a for a in molde.conferir(molde.Bilhete(tuple(volta.split("\n")), 1)) if "Branch" in a.texto]
+
+
+def test_regras_da_sprint_vale_como_regras_do_lote():
+    """O título da seção com o nome da tela (REGRAS DA SPRINT) passa como REGRAS DO LOTE; o bilhete
+    antigo, com REGRAS DO LOTE, segue passando."""
+    b = _do_chat("Fase 22", "2")
+    assert "REGRAS DO LOTE" in b.linhas and _sem_card(molde.conferir(b)) == []
+    linhas = ["REGRAS DA SPRINT" if t == "REGRAS DO LOTE" else t for t in b.linhas]
+    _, achados = molde.conferir_texto("\n".join(linhas))
+    assert _sem_card(achados) == []
+
+
+def test_os_dois_nomes_da_secao_juntos_sao_a_mesma_secao_repetida():
+    b = _do_chat("Fase 22", "2")
+    linhas = list(b.linhas)
+    k = linhas.index("REGRA DE PARADA")
+    linhas[k:k] = ["REGRAS DA SPRINT", "- de novo", ""]
+    _, achados = molde.conferir_texto("\n".join(linhas))
+    assert [(a.tipo, "REGRAS DO LOTE repetida" in a.texto) for a in _sem_card(achados)] == [(molde.SOBRA, True)]

@@ -72,7 +72,7 @@ def test_sem_origem_gravada_o_custo_proprio_e_o_custo(tmp_path):
     ("x", "por_id", "valor", "trecho"),
     [
         ({"custo": 5.0, "origem": "a"}, {"a": {"custo": None}}, None, "não tem custo gravado"),
-        ({"custo": 5.0, "origem": "a"}, {}, None, "não está nos placares"),
+        ({"custo": 5.0, "origem": "a"}, {}, None, "não está nas Métricas gravadas"),
         ({"custo": 5.0, "origem": "a"}, {"a": {"custo": 7.0}}, None, "menor que o da execução de origem"),
         ({"custo": None, "origem": "a"}, {"a": {"custo": 1.0}}, None, "sem custo gravado"),
         ({"custo": 5.0, "origem": "a"}, {"a": {"custo": 5.0}}, 0.0, None),

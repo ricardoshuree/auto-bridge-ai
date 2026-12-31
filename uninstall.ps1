@@ -508,7 +508,7 @@ function Write-OQueFica($Info) {
     Write-Output 'Fica como está:'
     Write-Output '  - o código e os outros arquivos do projeto;'
     if ($Info.Quadro) { Write-Output "  - o quadro do projeto, em $($Info.Quadro) (kanban.pasta);" }
-    else { Write-Output '  - os cards do quadro do método, que ficava dentro da auto-bridge: estão na cópia de segurança e no histórico do git;' }
+    else { Write-Output '  - os Itens do Backlog do quadro do método, que ficava dentro da auto-bridge: estão na cópia de segurança e no histórico do git;' }
     Write-Output '  - o que o método gerou em docs\ do projeto;'
     Write-Output '  - os branches, aqui e no GitHub (o commit da retirada fica só nesta máquina até o seu próximo git push).'
     if ($Info.Backup) { Write-Output "Cópia de segurança: $($Info.Backup)" }
@@ -604,7 +604,7 @@ function Invoke-Desinstalacao([string]$ProjetoBruto, [switch]$SoConferir) {
     # 2. As recusas que dependem do estado (todas de uma vez)
     $antes = $script:Faltas
     $lote = Get-LoteRodando $copia
-    if ($lote) { Add-Recusa "há um lote rodando na ponte $($info.Servidor) (execução $lote)" 'espere o lote terminar (ou pare pelo observa) e rode de novo' }
+    if ($lote) { Add-Recusa "há uma Sprint rodando na ponte $($info.Servidor) (execução $lote)" 'espere a Sprint terminar (ou pare pelo observa) e rode de novo' }
     $noGit = [bool](Get-GitTopo $proj)
     $versionada = $false
     $caminhosDoCommit = @()

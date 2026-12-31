@@ -199,12 +199,12 @@ def test_custo_do_lote_com_um_card_so_e_sem_citacao_por_item():
 
 
 @pytest.mark.parametrize(("card", "itens", "placares", "trecho"), [
-    ("TASK-7, TASK-9", ["Um", "Dois"], [("a", "1", [(1, 0.5)])], "mais de um card"),
-    ("TASK-7", ["Um · card: TASK-9", "Dois"], [("a", "1", [(1, 0.5)])], "nenhum item cita este"),
-    ("TASK-7", ["Um · card: TASK-7"], [], "ainda não tem placar"),
-    ("TASK-7", ["Um", "Dois · card: TASK-7"], [("a", "1", [(1, 0.5)])], "item 2 não tem commit"),
-    ("TASK-7", ["Um · card: TASK-7"], [("a", "1", [(1, None)])], "item 1 sem custo"),
-    ("TASK-7", ["Um · card: TASK-7"], [("a", "9", [(1, 0.5)])], "ainda não tem placar"),
+    ("TASK-7, TASK-9", ["Um", "Dois"], [("a", "1", [(1, 0.5)])], "mais de um Item do Backlog"),
+    ("TASK-7", ["Um · card: TASK-9", "Dois"], [("a", "1", [(1, 0.5)])], "nenhuma tarefa cita este"),
+    ("TASK-7", ["Um · card: TASK-7"], [], "ainda não tem Métricas gravadas"),
+    ("TASK-7", ["Um", "Dois · card: TASK-7"], [("a", "1", [(1, 0.5)])], "tarefa 2 não tem commit"),
+    ("TASK-7", ["Um · card: TASK-7"], [("a", "1", [(1, None)])], "tarefa 1 sem custo"),
+    ("TASK-7", ["Um · card: TASK-7"], [("a", "9", [(1, 0.5)])], "ainda não tem Métricas gravadas"),
 ])  # fmt: skip
 def test_custo_sem_dado_e_null_com_o_motivo(card, itens, placares, trecho):
     b = quadro.bilhetes_por_card(_bilhete("1", card, itens))["TASK-7"][0]

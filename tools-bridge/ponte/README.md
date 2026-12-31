@@ -6,8 +6,11 @@ Um servidor MCP pequeno (stdio) ligado ao Claude Desktop do dono. Com ele, o Cla
 Claude Code, acompanha o lote, lê o bilhete de volta, responde no meio do lote e interrompe, sem o dono carregar
 bilhetes de uma janela para a outra.
 
-O trabalho roda num **executor destacado** (`executor.py`): um processo à parte, que segue rodando mesmo com o
-Claude Desktop fechado. Ele roda o Claude Code pelo Agent SDK, com o login do dono (assinatura, nunca a API), em
+O trabalho roda num **executor destacado** (`executor.py`): um processo à parte, que no Windows nasce fora do grupo
+de processos do Claude Desktop (`grupo.py`, pelo `Win32_Process.Create`) e segue rodando com o Claude Desktop fechado.
+Se o caminho novo não der (um antivírus ou uma política que barra o WMI), a Sprint nasce como antes, dentro do grupo, e cai numa atualização: a resposta da
+entrega diz isso em `aviso_atualizacao`, e o doctor mostra o motivo. Se ela nasce pelo caminho novo, mas a ponte não
+consegue ler o grupo para conferir, segue assim, e o `aviso_atualizacao` diz que não deu para confirmar, com o motivo. Ele roda o Claude Code pelo Agent SDK, com o login do dono (assinatura, nunca a API), em
 modo automático, na raiz do projeto, com o `CLAUDE.md`, a memória e as permissões do projeto valendo.
 
 Tudo o que é do projeto vem do **`bridge.yaml`** na raiz do auto-bridge:
@@ -29,6 +32,7 @@ Arquivos:
 | `servidor.py` | o servidor MCP com as sete ações |
 | `ponte.py` | registro das execuções, uma por vez, leitura do bilhete e do andamento |
 | `executor.py` | roda o Claude Code pelo Agent SDK e grava os eventos |
+| `grupo.py` | no Windows, inicia o executor (e o observa da entrega) fora do grupo de processos do Claude Desktop, pelo `Win32_Process.Create`, e confere se saiu |
 | `acompanhar.ps1` | a janela ao vivo |
 | `registrar.py` | registra (ou remove) a ponte no Claude Desktop |
 | `diagnostico.py` | as conferências em Python do doctor (seção 3.1); só lê |

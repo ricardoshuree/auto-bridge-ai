@@ -66,6 +66,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ponte"))
 
 import executor  # noqa: E402  (roda_testes: o mesmo critério de teste do executor e do placar)
 import fila  # noqa: E402  (situacao_da_fila: a mesma regra do andamento e do doctor, sem cópia aqui)
+import linha_fixa  # noqa: E402  (a seção do andamento com Lote ou Sprint)
+from ponte import pid_do_estado as ponte_pid  # noqa: E402  (o pid e, quando há, a hora de início: pid reaproveitado não conta)
 
 PRINCIPAL = "Desenvolvedor"  # o agente principal (o bloco Desenvolvedor da aba); ao lado, PAPEL_PRINCIPAL
 PAPEL_PRINCIPAL = "Claude Code · agente principal"
@@ -126,14 +128,15 @@ def _seg(a: datetime, b: datetime) -> int:
 
 
 def itens_do_andamento(andamento: str | None) -> tuple[str | None, list[dict]]:
-    """(título da seção, itens) de "## Itens do lote atual" do andamento.md. Item no formato
-    "- [x] k/M · texto · HH:MM · resultado": n e total de k/M; a hora só se o terceiro pedaço for HH:MM."""
-    m = re.search(r"^## Itens do lote atual(.*?)$(.*?)(?=^## |\Z)", andamento or "", flags=re.MULTILINE | re.DOTALL)
-    if not m:
+    """(título da seção, itens) de "## Itens do lote atual" (ou "## Itens da Sprint atual") do andamento.md, pela
+    regra do linha_fixa.py; o título com as palavras gravadas ("Fase 10 · Sprint 43" → "Fase 10 · Lote 43"). Item no
+    formato "- [x] k/M · texto · HH:MM · resultado": n e total de k/M; a hora só se o terceiro pedaço for HH:MM."""
+    secao = linha_fixa.secao_do_andamento(andamento)
+    if not secao:
         return None, []
-    titulo = m.group(1).strip().strip("()").strip() or None
+    titulo = linha_fixa.nome_do_lote(secao[1].strip().strip("()").strip() or None)
     itens = []
-    for linha in m.group(2).splitlines():
+    for linha in secao[2].splitlines():
         mi = _RX_ITEM.match(linha)
         if not mi:
             continue
@@ -165,7 +168,7 @@ def faixa(execs: list[dict], atual: str | None) -> dict | None:
     if len(duracoes) < 2:
         return None
     return {"min_s": min(duracoes), "mediana_s": round(statistics.median(duracoes)), "max_s": max(duracoes),
-            "n": len(duracoes), "fonte": "execuções terminadas antes desta (placares e estado.json); duração = fim − início"}  # fmt: skip
+            "n": len(duracoes), "fonte": "execuções terminadas antes desta (Métricas gravadas e estado.json); duração = fim − início"}  # fmt: skip
 
 
 # ── Atividades de um agente ──────────────────────────────────────────────────
@@ -294,7 +297,7 @@ def _atividade(lista: list[dict], estado: str | None, parou: bool, terminou: dat
 def _alerta(estado: dict, parou: bool, itens: list[dict], ultimo: str | None) -> dict | None:
     pendente = next((f"{i['n']}. {i['texto']}" for i in itens if not i["feito"]), None)
     feito = next((f"{i['n']}. {i['texto']}" for i in reversed(itens) if i["feito"]), None)
-    onde = (f" · último item feito: {feito}" if feito else "") + (f" · primeiro sem [x]: {pendente}" if pendente else "")
+    onde = (f" · última tarefa feita: {feito}" if feito else "") + (f" · primeira sem [x]: {pendente}" if pendente else "")
     est = estado.get("estado")
     if parou or (est == "erro" and estado.get("parou")):
         return {"tipo": "parou", "texto": f"A execução parou: o processo não existe mais · último evento {ultimo or '?'}{onde}"}
@@ -463,7 +466,8 @@ def bloco_onde(c: dict, dados: dict, commits: list[dict], ponte_ausente: bool = 
     hora_rev = _hh(rev.get("hora"))
     n_corr = f"{corr} correção" if corr == 1 else f"{corr} correções"
 
-    # itens do andamento.md e tempos do estado.json: só do lote e da execução mostrados
+    # itens do andamento.md e tempos do estado.json: só do lote e da execução mostrados (nome: o do título da seção,
+    # com as palavras gravadas, só para comparar; a tela usa linha_fixa.nome_na_tela)
     nome = f"{lote['etapa']} · Lote {lote['lote']}" if lote else None
     x = dados.get("execucao") or {}
     mesma = bool(ex and x.get("id") == ex.get("id"))
@@ -483,8 +487,8 @@ def bloco_onde(c: dict, dados: dict, commits: list[dict], ponte_ausente: bool = 
         if desde and _data(desde) and _data(x.get("agora")):
             no_item = _tempo((_data(x["agora"]) - _data(desde)).total_seconds())
     de_m = f" de {total}" if total else ""
-    item_k = f"item {k}{de_m}" if k is not None else None
-    contagem = f"{feitos}{de_m} itens" if itens else None
+    item_k = f"tarefa {k}{de_m}" if k is not None else None
+    contagem = f"{feitos}{de_m} tarefas" if itens else None
     juntos = lambda *p: " · ".join(q for q in p if q) or "—"  # noqa: E731
     fim = _hh(x.get("fim")) if mesma else None
     vazia = mesma and x.get("vazia") is True  # voltou vazia: zero turnos, nada feito (não é pergunta)
@@ -507,7 +511,7 @@ def bloco_onde(c: dict, dados: dict, commits: list[dict], ponte_ausente: bool = 
             if situacao == "rodando":
                 return juntos(item_k, dur)
             if situacao == "parou":
-                return f"parou no {item_k}" if item_k else "parou"
+                return f"parou na {item_k}" if item_k else "parou"
             return juntos(contagem, dur)
         if e == 4:
             if situacao == "esperando" and vazia:
@@ -521,7 +525,7 @@ def bloco_onde(c: dict, dados: dict, commits: list[dict], ponte_ausente: bool = 
             if situacao == "correcao":
                 return f"{n_corr}, às {hora_rev}" if hora_rev else n_corr
             return "aprovado" if situacao == "aprovado" else "em revisão"
-        return "próximo lote ou fechamento"
+        return "a próxima Sprint ou a Retrospectiva"
 
     etapas = []
     for e in range(7):
@@ -543,24 +547,24 @@ def bloco_onde(c: dict, dados: dict, commits: list[dict], ponte_ausente: bool = 
     coluna = next((k_["coluna"] for k_ in cards if k_.get("coluna")), None)
     um = len(cards) == 1
     textos = {
-        "rodando": (f"o Claude Code executa o {item_k}" + (f", há {no_item}" if no_item else "") if item_k else "o Claude Code executa o lote",
+        "rodando": (f"o Claude Code executa a {item_k}" + (f", há {no_item}" if no_item else "") if item_k else "o Claude Code executa a Sprint",
                     "Desenvolvedor (Claude Code)", "bilhete de volta"),
-        "esperando": ((("a execução voltou vazia" + (f" no item {k}" if k is not None else "") + "; nada foi feito") if vazia
-                       else f"o Claude Code parou no item {k} com uma pergunta" if k is not None else "o Claude Code parou com uma pergunta"),
+        "esperando": ((("a execução voltou vazia" + (f" na tarefa {k}" if k is not None else "") + "; nada foi feito") if vazia
+                       else f"o Claude Code parou na tarefa {k} com uma pergunta" if k is not None else "o Claude Code parou com uma pergunta"),
                       "você, pelo chat",
                       "reenviar a mesma mensagem pelo chat" if vazia
-                      else f"volta a executar o item {k}" if k is not None else "volta a executar o lote"),
+                      else f"volta a executar a tarefa {k}" if k is not None else "volta a executar a Sprint"),
         "parou": ({"erro": "a execução terminou com erro", "parado": "a execução foi parada"}.get(estado, "a execução parou")
-                  + (f" no item {k}" if k is not None else ""), "você, pelo chat", "continuar o lote ou encerrar"),
-        "terminado": ((f"o lote terminou às {fim}" if fim else "o lote terminou") + "; o chat está revisando", "chat",
+                  + (f" na tarefa {k}" if k is not None else ""), "você, pelo chat", "continuar a Sprint ou encerrar"),
+        "terminado": ((f"a Sprint terminou às {fim}" if fim else "a Sprint terminou") + "; o chat está revisando", "chat",
                       "o resultado da revisão"),
-        "revisado": ("o chat revisou e não achou correção obrigatória; falta o seu aprovado", "você", "fechar ou o próximo lote"),
+        "revisado": ("o chat revisou e não achou correção obrigatória; falta o seu aprovado", "você", "fechar ou a próxima Sprint"),
         "correcao": (f"a revisão achou {n_corr} obrigatória" if corr == 1 else f"a revisão achou {n_corr} obrigatórias",
-                     "chat, que propõe a correção", "um lote de correção, com o seu sim"),
-        "parado": ("o lote foi parado" + (f" com {contagem}" if contagem else "") + "; o chat revisa o bilhete de volta",
-                   "chat e você", "continuar o lote ou o próximo"),
-        "aprovado": (("o card está" if um else "os cards estão") + f" em {coluna or 'Entregue'}; nada rodando", "chat", "o próximo lote"),
-        "bilhete": ("o bilhete está no ponte.md, ainda sem execução", "chat, que entrega pela ponte", "o Claude Code executa o lote"),
+                     "chat, que propõe a correção", "uma Sprint de correção, com o seu sim"),
+        "parado": ("a Sprint foi parada" + (f" com {contagem}" if contagem else "") + "; o chat revisa o bilhete de volta",
+                   "chat e você", "continuar a Sprint ou a próxima"),
+        "aprovado": (("o Item do Backlog está" if um else "os Itens do Backlog estão") + f" em {coluna or 'Entregue'}; nada rodando", "chat", "a próxima Sprint"),
+        "bilhete": ("o bilhete está no ponte.md, ainda sem execução", "chat, que entrega pela ponte", "o Claude Code executa a Sprint"),
         "nada": ("nenhum bilhete no ponte.md nem execução", "—", "—"),
         "sem regra": (str(ag.get("razao") or "—"), "—", "—"),
     }[situacao]  # fmt: skip
@@ -571,7 +575,7 @@ def bloco_onde(c: dict, dados: dict, commits: list[dict], ponte_ausente: bool = 
         "motivo": None, "aviso": "ponte.md não encontrado" if ponte_ausente else None,
         "bilhete": c.get("bilhete") or {"etapa": None, "lote": None, "cards": [], "assunto": None, "itens": [],
                                         "linha": None, "completo": False, "faltas": [], "motivo": "sem o resumo do bilhete"},
-        "fonte": "a regra da aba Ciclo (ponte.md, placares, estado.json e o quadro); itens do andamento.md; tempos do estado.json e dos commits nos eventos",
+        "fonte": "a regra da aba Ciclo (ponte.md, Métricas, estado.json e o quadro); tarefas do andamento.md; tempos do estado.json e dos commits nos eventos",
     }  # fmt: skip
 
 
@@ -602,7 +606,7 @@ def _passos_do_tester(commits: list) -> list[dict]:
     passos = []
     for c in reversed([x for x in commits if isinstance(x, dict)][-8:]):
         partes = [p for p in c.get("partes", []) if isinstance(p, dict)]
-        rotulo = f"Commit {c.get('curto') or str(c.get('commit') or '')[:7]}" + (f", do item {c['item']}" if c.get("item") else "")
+        rotulo = f"Commit {c.get('curto') or str(c.get('commit') or '')[:7]}" + (f", da tarefa {c['item']}" if c.get("item") else "")
         passaram = sum(p["passaram"] for p in partes if isinstance(p.get("passaram"), int))
         falhos = [str(x) for p in partes for x in (p.get("testes_falhos") or [])]
         v = c.get("veredicto")
@@ -638,7 +642,7 @@ def bloco_do_tester(t, estado: dict, eventos: list[dict], rodando: bool, agora: 
     partes = [p for p in (c or {}).get("partes", []) if isinstance(p, dict)]
     n_partes = len(partes) or int(cfg.get("partes") or 0)
     curto = str((c or {}).get("curto") or "")
-    item = f", do item {c['item']}" if c and c.get("item") else ""
+    item = f", da tarefa {c['item']}" if c and c.get("item") else ""
     conta = {"o": 0, "r": 0, "f": 0, "x": 0}  # passou, rodando, falhou (ou tempo), o resto (na fila, movida…)
     for p in partes:
         e = p.get("estado")
@@ -671,14 +675,14 @@ def bloco_do_tester(t, estado: dict, eventos: list[dict], rodando: bool, agora: 
                  resumo="nada foi testado por aqui", barras=None, progresso="")  # fmt: skip
     elif sit == "esperando_commit" or (c is None and sit not in ("encerrado",)):
         b.update(situacao="fila", titulo="Esperando um commit", linha=["Começa sozinho no primeiro commit com código", "", ""],
-                 resumo="nada testado ainda neste lote", barras={"n": n_partes, "o": 0, "r": 0, "f": 0} if n_partes else None,
+                 resumo="nada testado ainda nesta Sprint", barras={"n": n_partes, "o": 0, "r": 0, "f": 0} if n_partes else None,
                  progresso="")  # fmt: skip
     elif conta["f"] and sit in ("testando", "falhou"):
         resumo = (f"{sum(passaram)} testes passaram, {falharam} falhou" if passaram else f"{conta['f']} parte(s) falharam") + f" · {aviso}"
         b.update(situacao="falhou", titulo="Falhou", linha=["Commit ", curto, item], resumo=resumo, falhos=falhos)
     elif sit == "testando" and rodando and estado.get("tester_fechando"):
         b.update(situacao="final", titulo="Testando o último commit",
-                 linha=["O desenvolvedor terminou; o lote só fecha com este commit ", curto, " passando"],
+                 linha=["O desenvolvedor terminou; a Sprint só fecha com este commit ", curto, " passando"],
                  resumo=f"{sum(passaram)} testes passaram até agora" if passaram else "nenhuma parte terminou ainda")  # fmt: skip
     elif sit == "testando":
         b.update(situacao="testando", titulo="Testando", linha=["Testando o commit ", curto, item],
@@ -700,7 +704,7 @@ PAPEL_REVISOR = "outro Claude · só lê"
 NAO_REVISADO = "nada foi revisado: isto não quer dizer que está certo"
 APOIO = "o parecer é apoio: a revisão do chat continua sendo a que vale"
 # situação do bloco → título e cor (a cor só da lista da página: run, ok, laranja, none, warn, err)
-SIT_REVISOR = {"esperando": ("Esperando o lote", "none"), "lendo": ("Lendo", "run"), "sem_correcao": ("Sem correção", "ok"),
+SIT_REVISOR = {"esperando": ("Esperando a Sprint", "none"), "lendo": ("Lendo", "run"), "sem_correcao": ("Sem correção", "ok"),
                "com_correcao": ("Com correção", "laranja"), "nao_revisou": ("Não revisou", "warn")}  # fmt: skip
 LISTA_REVISOR = 20  # quantos achados de cada lista vão para a tela
 
@@ -766,7 +770,7 @@ def bloco_do_revisor(estado: dict, eventos: list[dict], parecer, rodando: bool, 
     elif rodando:
         sit = "esperando"
     else:
-        sit, motivo = "nao_revisou", motivo or (f'o lote terminou em "{est}" sem revisão' if est else "o lote terminou sem revisão")
+        sit, motivo = "nao_revisou", motivo or (f'a Sprint terminou em "{est}" sem revisão' if est else "a Sprint terminou sem revisão")
     par, invalido = parecer_valido(p.get("parecer"))  # conferido pela validação do revisor.py antes de mostrar
     if sit in ("sem_correcao", "com_correcao") and par is None:  # situação sem o parecer que a prova: não conta
         sit, motivo = "nao_revisou", invalido or ("o parecer.json não traz o parecer" if isinstance(parecer, dict) else str(parecer or "o parecer.json não se lê"))
@@ -779,7 +783,7 @@ def bloco_do_revisor(estado: dict, eventos: list[dict], parecer, rodando: bool, 
     correcoes, sugestoes = _achados((par or {}).get("correcoes_obrigatorias")), _achados((par or {}).get("sugestoes"))
     nao_cumpridos = [{"item": str(x.get("item") or "")[:300], "motivo": str(x.get("motivo") or "")[:600]} for x in itens if x.get("cumpriu") == "nao"]
     if sit == "esperando":
-        resumo = "lê a entrega quando o lote terminar e o tester der o veredicto"
+        resumo = "lê a entrega quando a Sprint terminar e o tester der o veredicto"
     elif sit == "lendo":
         resumo = "lendo o bilhete, a mudança e o resultado dos testes"
     elif sit == "nao_revisou":
@@ -788,7 +792,7 @@ def bloco_do_revisor(estado: dict, eventos: list[dict], parecer, rodando: bool, 
         c, g = len((par or {}).get("correcoes_obrigatorias") or []), len((par or {}).get("sugestoes") or [])
         partes = [f"{c} {'correção obrigatória' if c == 1 else 'correções obrigatórias'}" if c else "nenhuma correção obrigatória"]
         if nao_cumpridos:
-            partes.append(f"{len(nao_cumpridos)} {'item não cumprido' if len(nao_cumpridos) == 1 else 'itens não cumpridos'}")
+            partes.append(f"{len(nao_cumpridos)} {'tarefa não cumprida' if len(nao_cumpridos) == 1 else 'tarefas não cumpridas'}")
         partes.append(f"{g} {'sugestão' if g == 1 else 'sugestões'}")
         resumo = ", ".join(partes)
     agente = None
@@ -834,19 +838,19 @@ def bloco_da_fila(estado: dict, lida, rodando: bool, vivo) -> dict | None:
         return None
     k = int(_numero(dec.get("posicao")) or _numero(elo.get("posicao")) or 1)
     n = int(_numero(dec.get("total")) or _numero(elo.get("total")) or k + len(esperando))
-    situacao, motivo, comecou = fila.situacao_da_fila(estado, elo, rodando, bool(vivo(estado.get("pid"))), len(esperando))
+    situacao, motivo, comecou = fila.situacao_da_fila(estado, elo, rodando, bool(vivo(*ponte_pid(estado))), len(esperando))
     quantos = f"{len(esperando)} bilhete(s) esperando"
     if not comecou:
         texto = motivo or quantos
     elif situacao in FILA_PARADA:
         texto = f"A fila parou: {motivo or 'sem motivo dito'} · {quantos}"
     elif situacao == "terminou":
-        texto = f"A fila terminou: lote {k} de {k} · nenhum bilhete esperando"
+        texto = f"A fila terminou: Sprint {k} de {k} · nenhum bilhete esperando"
     else:
         p = esperando[0] if esperando else None
-        proximo = (f"próximo: Lote {p.get('lote') or '?'}, {p.get('assunto') or p.get('arquivo') or 'sem assunto'}" if p
-                   else "último da fila")  # fmt: skip
-        texto = f"Fila: lote {k} de {n} · {proximo}"
+        proximo = (f"próxima: Sprint {p.get('lote') or '?'}, {p.get('assunto') or p.get('arquivo') or 'sem assunto'}" if p
+                   else "última da fila")  # fmt: skip
+        texto = f"Fila: Sprint {k} de {n} · {proximo}"
     return {"situacao": situacao, "texto": texto[:600], "parada": situacao in FILA_PARADA, "esperando": len(esperando),
             "posicao": k, "total": n, "comecou": comecou}  # fmt: skip
 
@@ -865,13 +869,13 @@ def calcular(id_: str | None, estado: dict | None, texto_eventos: str | None, an
     base = {"execucao": None, "itens_titulo": titulo, "itens": itens, "faixa": faixa(execs, id_),
             "agentes": [], "alerta": None, "tester": None, "revisor": None, "fila": None, "custo_usd": None, "linhas_ilegiveis": 0, "agora": _iso(agora),
             "custo": None, "custo_motivo": "nenhuma execução", "parada": bloco_da_parada({}, None), "pode_parar": False,
-            "fonte": "estado.json, eventos.jsonl e custo.json da execução mais recente, andamento.md, placares; relógio da ponte"}  # fmt: skip
+            "fonte": "estado.json, eventos.jsonl e custo.json da execução mais recente, andamento.md, Métricas; relógio da ponte"}  # fmt: skip
     if not id_ or not isinstance(estado, dict):
         for i in itens:
             i["estado"] = "feito" if i["feito"] else "pendente"
         return base
     est = estado.get("estado")
-    parou = est == "rodando" and not vivo(estado.get("pid"))
+    parou = est == "rodando" and not vivo(*ponte_pid(estado))
     eventos, ilegiveis = eventos_do_texto(texto_eventos)
     eventos_revisor = [e for e in eventos if e.get("agente") == AGENTE_REVISOR]
     eventos = [e for e in eventos if e.get("agente") != AGENTE_REVISOR]

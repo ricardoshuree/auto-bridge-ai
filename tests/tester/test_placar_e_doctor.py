@@ -157,7 +157,7 @@ def test_doctor_avisa_o_arquivo_novo_fora_das_partes(ab):
     ]  # fmt: skip
     i = l.index(_esquecidos(l)[0])
     assert l[i + 1] == ("   → acrescente o arquivo (ou a pasta dele) a uma parte de execucao.partes_testes no bridge.yaml, "
-                        "ou uma parte nova com ele: vale no lote seguinte")  # fmt: skip
+                        "ou uma parte nova com ele: vale na Sprint seguinte")  # fmt: skip
 
 
 def test_doctor_pasta_inteira_coberta_nao_avisa(ab):

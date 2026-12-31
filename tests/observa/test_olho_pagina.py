@@ -1,12 +1,12 @@
-"""O olho no ícone da aba do observa, com a página servida de verdade e o Edge sem janela.
+"""O olho no ícone da aba do observa, com a página servida de verdade e o navegador sem janela.
 
 Teste por risco: o observa de verdade (http.server) numa porta livre, sobre uma pasta de notas temporária (com ou sem
-uma execução rodando, escrita pelo teste), e o Edge sem janela dirigido pelo protocolo de depuração (Node). Os tempos
+uma execução rodando, escrita pelo teste), e o navegador sem janela dirigido pelo protocolo de depuração (Node). Os tempos
 vêm de um relógio acelerado (OLHO.ritmo), não de esperas longas. Cada imagem do ícone é lida de volta em pixels: o
 olho aberto tem o branco do olho; a pálpebra fechada, não; a íris tem a cor da situação. Riscos: o ícone parado;
 uma cor errada; o olho parado com o Windows pedindo menos animações; o worker recusado ou mudo; dois ciclos ou um
 canvas novo a cada desenho; um erro no desenho parando a atualização da página.
-Sem Edge ou sem Node, o teste é pulado (com o motivo).
+Sem Brave, Chrome nem Edge, ou sem Node, o teste é pulado (com o motivo).
 """
 
 from __future__ import annotations
@@ -29,11 +29,16 @@ sys.path.insert(0, str(RAIZ / "tools-bridge" / "observa"))
 
 import observa  # noqa: E402
 
-EDGE = next((p for p in (Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
-                         Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")) if p.is_file()), None)  # fmt: skip
+# o navegador dos testes de página, sem janela e com um perfil temporário próprio (--user-data-dir): o Brave, o
+# Chrome ou o Edge, o primeiro que houver (quem baixa o método pode ter só um deles)
+_PASTAS = [os.environ.get(v) or d for v, d in (("ProgramFiles", r"C:\Program Files"), ("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                                               ("LOCALAPPDATA", ""))]  # fmt: skip
+NAVEGADOR = next((p for exe in (r"BraveSoftware\Brave-Browser\Application\brave.exe", r"Google\Chrome\Application\chrome.exe",
+                              r"Microsoft\Edge\Application\msedge.exe")
+                  for p in (Path(pasta, exe) for pasta in _PASTAS if pasta) if p.is_file()), None)  # fmt: skip
 NODE = shutil.which("node")
 
-pytestmark = pytest.mark.skipif(EDGE is None or NODE is None, reason="sem Edge ou sem Node nesta máquina")
+pytestmark = pytest.mark.skipif(NAVEGADOR is None or NODE is None, reason="sem Brave, Chrome nem Edge, ou sem Node, nesta máquina")
 
 ID = "20261225-000000-abc123"
 COR = {"run": (0x2D, 0x6F, 0xD6), "warn": (0xD9, 0x92, 0x0F), "err": (0xCF, 0x3B, 0x3B), "ok": (0x2F, 0x9E, 0x5B),
@@ -79,7 +84,7 @@ def _iso(dt: datetime) -> str:
 
 @pytest.fixture()
 def abrir(tmp_path, monkeypatch):
-    """Devolve abre(rodando, csp, antes): o observa numa porta livre e o Edge sem janela nele. csp troca o cabeçalho
+    """Devolve abre(rodando, csp, antes): o observa numa porta livre e o navegador sem janela nele. csp troca o cabeçalho
     Content-Security-Policy; antes é um script que roda na página antes do dela."""
     vivos = []
 
@@ -104,13 +109,13 @@ def abrir(tmp_path, monkeypatch):
         srv = observa.criar_servidor(observa.Observa(notas, html.encode("utf-8"), projeto="teste"), 0)
         threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         perfil = tmp_path / "edge"
-        edge = subprocess.Popen([str(EDGE), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
+        edge = subprocess.Popen([str(NAVEGADOR), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
                                  "--no-first-run", "--disable-extensions", "--window-size=1000,700", "about:blank"],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
         vivos.append((edge, srv))
         porta = None
         for _ in range(150):
-            try:  # o Edge pode estar gravando o arquivo (PermissionError no Windows): tenta de novo
+            try:  # o navegador pode estar gravando o arquivo (PermissionError no Windows): tenta de novo
                 arq = perfil / "DevToolsActivePort"
                 texto = arq.read_text() if arq.is_file() else ""
             except OSError:
@@ -119,7 +124,7 @@ def abrir(tmp_path, monkeypatch):
                 porta = int(texto.split()[0])
                 break
             time.sleep(0.1)
-        assert porta, "o Edge não abriu a porta de depuração"
+        assert porta, "o navegador não abriu a porta de depuração"
         ws = None
         for _ in range(100):
             with urllib.request.urlopen(f"http://127.0.0.1:{porta}/json/list", timeout=5) as r:
@@ -128,7 +133,7 @@ def abrir(tmp_path, monkeypatch):
                 ws = abas[0]["webSocketDebuggerUrl"]
                 break
             time.sleep(0.1)
-        assert ws, "a aba do Edge não apareceu"
+        assert ws, "a aba do navegador não apareceu"
         p = {"ws": ws, "srv": srv}
         cmds = [["Page.enable"]]
         if antes:
@@ -145,7 +150,7 @@ def abrir(tmp_path, monkeypatch):
         edge.kill()
         try:
             edge.wait(timeout=40)
-        except subprocess.TimeoutExpired:  # o Edge sem janela às vezes demora a sair; o perfil é temporário
+        except subprocess.TimeoutExpired:  # o navegador sem janela às vezes demora a sair; o perfil é temporário
             pass
         srv.shutdown()
         srv.server_close()
@@ -292,8 +297,9 @@ def test_erro_no_desenho_do_icone_nao_para_a_atualizacao_da_pagina(abrir):
     js(p, ACELERA)
     js(p, """(()=>{window.__td=HTMLCanvasElement.prototype.toDataURL;HTMLCanvasElement.prototype.toDataURL=function(){throw new Error("desenho quebrado")};
         try{vIconeAba("err")}catch(e){};return true})()""")
-    # as horas da última atualização em 5 s: a de agora e pelo menos mais duas (de 2 em 2 s)
-    horas = js(p, "new Promise(r=>{const s=new Set([VULT]),t=setInterval(()=>s.add(VULT),200);setTimeout(()=>{clearInterval(t);r(s.size)},5000)})")
+    # as horas da última atualização em 7 s: a de agora e pelo menos mais duas (a página puxa 2 s depois de cada
+    # resposta; com 5 s, uma resposta lenta, sob carga, deixava só duas horas: visto em 31/12/2026)
+    horas = js(p, "new Promise(r=>{const s=new Set([VULT]),t=setInterval(()=>s.add(VULT),200);setTimeout(()=>{clearInterval(t);r(s.size)},7000)})")
     assert horas >= 3, f"a atualização da página parou: {horas} hora(s)"
     # o desenho volta: a animação seguiu viva
     js(p, "(HTMLCanvasElement.prototype.toDataURL=window.__td,true)")

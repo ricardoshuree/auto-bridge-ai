@@ -508,7 +508,7 @@ function Write-OQueTroca($Info, $Mudancas) {
     Write-Output 'Troca (a base, vinda do modelo): knowledge-bridge\, tools-bridge\, templates\, docs\, os .ps1, o ajuda.py, os README e o NOTICE.md; a base do soul.md e do CLAUDE.md de bridge-notes\ (entre os marcadores base) e a linha versao_metodo do bridge.yaml.'
     if ($Mudancas) { Write-Output "   arquivos da base: $(@($Mudancas.Mudam).Count) mudam, $(@($Mudancas.Entram).Count) entram, $($Mudancas.Iguais) ficam iguais" }
     else { Write-Output '   arquivos da base: contados depois do git pull da pasta do modelo' }
-    Write-Output 'Não troca (é do projeto): o resto do bridge.yaml, o bridge-notes\ inteiro (bilhetes, andamento, placares, quadro, execuções), o bloco do projeto do soul.md e do CLAUDE.md, o x_backup\ e o z_quarentena\ da cópia, o código do projeto e o CLAUDE.md e o .gitignore da raiz. Arquivo que saiu do modelo continua na cópia.'
+    Write-Output 'Não troca (é do projeto): o resto do bridge.yaml, o bridge-notes\ inteiro (bilhetes, andamento, Métricas, quadro, execuções), o bloco do projeto do soul.md e do CLAUDE.md, o x_backup\ e o z_quarentena\ da cópia, o código do projeto e o CLAUDE.md e o .gitignore da raiz. Arquivo que saiu do modelo continua na cópia.'
     if (@($Info.CamposNovos).Count -gt 0) {
         Write-Output "Campos novos da versão $($Info.VersaoDepois) que o bridge.yaml da cópia não tem (ficam desligados, ou no valor de fábrica, até você ligar): $(@($Info.CamposNovos) -join ', ')"
     }
@@ -520,13 +520,13 @@ function Write-OQueESeu($Info) {
     Write-Output 'O que é seu, nesta ordem:'
     $n = 1
     if ($Info.InstrucoesMudaram) { Write-Output "  $n. A base do soul.md mudou: cole de novo o conteúdo de $(Join-Path $Info.Copia 'bridge-notes\soul.md') nas Instruções do Project, com as suas instruções preservadas."; $n += 1 }
-    if ($script:OutroRodando) { Write-Output "  $n. Não reinicie o Claude Desktop ainda: há lote rodando noutra ponte ($script:OutroRodando). Quando ele terminar, reinicie pela bandeja (Sair, e abra de novo): a ponte nova só vale depois disso." }
-    else { Write-Output "  $n. Reinicie o Claude Desktop pela bandeja (Sair, e abra de novo): a ponte nova só vale depois disso. Confira antes que nenhum lote está rodando." }
+    if ($script:OutroRodando) { Write-Output "  $n. Não reinicie o Claude Desktop ainda: há uma Sprint rodando noutra ponte ($script:OutroRodando). Quando ela terminar, reinicie pela bandeja (Sair, e abra de novo): a ponte nova só vale depois disso." }
+    else { Write-Output "  $n. Reinicie o Claude Desktop pela bandeja (Sair, e abra de novo): a ponte nova só vale depois disso. Confira antes que nenhuma Sprint está rodando." }
     $n += 1
     Write-Output "  $n. Se o observa desta cópia estiver aberto, reinicie-o, na pasta $($Info.Copia): powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 restart ; e recarregue a página com Ctrl+F5: até lá, ele segue com a tela antiga."
     $n += 1
     if (@($Info.CamposNovos).Count -gt 0) { Write-Output "  $n. Os campos novos ($(@($Info.CamposNovos) -join ', ')) estão desligados: o docs\04 diz como ligar cada um."; $n += 1 }
-    Write-Output "  $n. O branch $($Info.BranchNovo) fica só nesta máquina: quando quiser, junte-o ao $($Info.BranchAntes) (o chat faz isso no próximo lote, com o seu sim)."
+    Write-Output "  $n. O branch $($Info.BranchNovo) fica só nesta máquina: quando quiser, junte-o ao $($Info.BranchAntes) (o chat faz isso na próxima Sprint, com o seu sim)."
 }
 
 # ── O fluxo ──────────────────────────────────────────────────────────────────
@@ -676,7 +676,7 @@ function Invoke-Atualizacao([string]$ProjetoBruto, [bool]$ComProjeto, [switch]$S
 
     # 4. As recusas (todas de uma vez)
     $lote = Get-LoteRodando $copia
-    if ($lote) { Add-RecusaDaAtualizacao "há um lote rodando na ponte $($info.Servidor) (execução $lote)" 'espere o lote terminar (ou pare pelo observa) e rode de novo' }
+    if ($lote) { Add-RecusaDaAtualizacao "há uma Sprint rodando na ponte $($info.Servidor) (execução $lote)" 'espere a Sprint terminar (ou pare pelo observa) e rode de novo' }
     $noGit = [bool](Get-GitTopo $proj)
     if (-not $noGit) { Add-RecusaDaAtualizacao "a pasta $proj não está no git" 'a atualização vai num branch próprio, com um commit: guarde o projeto no git (git init, e um commit) e rode de novo' }
     else {
@@ -705,7 +705,7 @@ function Invoke-Atualizacao([string]$ProjetoBruto, [bool]$ComProjeto, [switch]$S
     }
     if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { Add-RecusaDaAtualizacao 'falta o uv, que atualiza as ferramentas da cópia' 'rode o install.ps1 da pasta do modelo (sem -Projeto) e rode de novo' }
     foreach ($o in @(Get-OutrosProjetos $copia)) { if ($o.rodando) { $script:OutroRodando = "$($o.servidor), execução $($o.rodando)" } }
-    if ($script:OutroRodando) { Add-AvisoDaAtualizacao "há um lote rodando noutra ponte ($script:OutroRodando)" 'não reinicie o Claude Desktop até esse lote terminar' }
+    if ($script:OutroRodando) { Add-AvisoDaAtualizacao "há uma Sprint rodando noutra ponte ($script:OutroRodando)" 'não reinicie o Claude Desktop até essa Sprint terminar' }
     if ($script:Faltas -gt 0) { Complete-Atualizacao '' 1; return }
 
     # 5. O que troca e o que não troca

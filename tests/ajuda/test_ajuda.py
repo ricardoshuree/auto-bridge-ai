@@ -69,6 +69,14 @@ def test_start_no_grupo_acompanhar_e_observa_e_acompanhar_atualizados():
     assert ajuda.procurar("start") == [por["start"]]
 
 
+def test_porta_ocupada_fala_do_programa_que_ocupa_a_porta_e_nao_do_product_owner():
+    # "dono" aqui era o dono da porta (start.ps1: "porta X ocupada por ..."), não a pessoa
+    start = next(s for s in ajuda.SCRIPTS if s["apelido"] == "start")
+    porta = " ".join(" ".join(l) for t, l in start["detalhe"] if t == "PORTA")
+    assert "erro com o programa que ocupa a porta, e nada é encerrado" in porta
+    assert "Product Owner" not in porta
+
+
 # ── Entrada trazida pelo próprio script (ENTRADA_AJUDA) ─────────────────────
 
 

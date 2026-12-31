@@ -1,17 +1,18 @@
 """A aba Terminal com a página servida de verdade.
 
 O observa de verdade (http.server) numa porta livre, sobre uma pasta de notas temporária com execuções simuladas
-(estado.json e eventos.jsonl escritos pelo teste; o processo "vivo" é trocado pelo teste), e o Edge sem janela dirigido
+(estado.json e eventos.jsonl escritos pelo teste; o processo "vivo" é trocado pelo teste), e o navegador sem janela dirigido
 pelo protocolo de depuração (Node). Linhas novas chegando com "Seguir o fim"; rolar para cima no meio (desliga, a
 posição, a seleção e o foco ficam; chegar ao fim liga de novo); o resultado que chega depois da ação; trocar de agente;
 execução nova; HTML numa fala; fundo escuro também com o tema claro e o contraste; só leitura (nenhum campo e só
-pedidos GET, só com a aba aberta); teclado e leitor de tela; tela de 600 px; e a medida com milhares de linhas. Sem
-Edge ou sem Node, os testes são pulados (com o motivo).
+pedidos GET, só com a aba aberta); teclado e leitor de tela; tela de 600 px; e a medida com milhares de linhas. Sem Brave,
+Chrome nem Edge, ou sem Node, os testes são pulados (com o motivo).
 """
 
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -28,11 +29,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import observa  # noqa: E402
 
-EDGE = next((p for p in (Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
-                         Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")) if p.is_file()), None)  # fmt: skip
+# o navegador dos testes de página, sem janela e com um perfil temporário próprio (--user-data-dir): o Brave, o
+# Chrome ou o Edge, o primeiro que houver (quem baixa o método pode ter só um deles)
+_PASTAS = [os.environ.get(v) or d for v, d in (("ProgramFiles", r"C:\Program Files"), ("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                                               ("LOCALAPPDATA", ""))]  # fmt: skip
+NAVEGADOR = next((p for exe in (r"BraveSoftware\Brave-Browser\Application\brave.exe", r"Google\Chrome\Application\chrome.exe",
+                              r"Microsoft\Edge\Application\msedge.exe")
+                  for p in (Path(pasta, exe) for pasta in _PASTAS if pasta) if p.is_file()), None)  # fmt: skip
 NODE = shutil.which("node")
-pytestmark = pytest.mark.skipif(EDGE is None or NODE is None, reason="sem Edge ou sem Node nesta máquina")
-if EDGE is not None and NODE is not None:
+pytestmark = pytest.mark.skipif(NAVEGADOR is None or NODE is None, reason="sem Brave, Chrome nem Edge, ou sem Node, nesta máquina")
+if NAVEGADOR is not None and NODE is not None:
     from test_configuracoes_pagina import _avaliar, _tecla, cdp, esperar, js  # noqa: E402 (os mesmos auxiliares do CDP)
     from test_onde_pagina import _tecla_texto  # noqa: E402
 
@@ -77,7 +83,7 @@ def tela(tmp_path):
     srv = observa.criar_servidor(ob, 0)
     threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
     perfil = tmp_path / "edge"
-    edge = subprocess.Popen([str(EDGE), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
+    edge = subprocess.Popen([str(NAVEGADOR), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
                              "--no-first-run", "--disable-extensions", "--window-size=1280,900",
                              f"http://127.0.0.1:{srv.server_port}/#terminal"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
@@ -92,7 +98,7 @@ def tela(tmp_path):
                 porta = int(texto.split()[0])
                 break
             time.sleep(0.1)
-        assert porta, "o Edge não abriu a porta de depuração"
+        assert porta, "o navegador não abriu a porta de depuração"
         ws = None
         for _ in range(100):
             with urllib.request.urlopen(f"http://127.0.0.1:{porta}/json/list", timeout=5) as r:
@@ -101,7 +107,7 @@ def tela(tmp_path):
                 ws = abas[0]["webSocketDebuggerUrl"]
                 break
             time.sleep(0.1)
-        assert ws, "a aba do observa não apareceu no Edge"
+        assert ws, "a aba do observa não apareceu no navegador"
         p = {"srv": srv, "ws": ws, "notas": notas, "pasta": pasta, "vivo": vivo}
         esperar(p, 'location.protocol==="http:"&&document.readyState==="complete"', 20000)
         esperar(p, f"{N_LINHAS}===3", 15000)
@@ -132,7 +138,7 @@ def test_a_aba_entre_ciclo_e_trilha_com_o_desenho(tela):
     assert js(p, 'document.getElementById("tm-nome").textContent') == "Claude Code"
     assert js(p, 'document.querySelectorAll("#aba-terminal img,#aba-terminal svg").length') == 0  # o nome só em texto
     esperar(p, 'document.getElementById("tm-sit").textContent.startsWith("Trabalhando há ")')
-    assert js(p, 'document.getElementById("tm-lote").textContent') == "Fase 1 · Lote 3 · só leitura"
+    assert js(p, 'document.getElementById("tm-lote").textContent') == "Fase 1 · Sprint 3 · só leitura"
 
 
 def test_linhas_novas_e_o_resultado_que_chega_depois_da_acao(tela):
@@ -196,7 +202,7 @@ def test_trocar_de_agente_e_execucao_nova(tela):
     # execução nova: a lista recomeça com ela
     _execucao(p["notas"], ID2, [_ev("pedido", "outro lote"), _ev("texto", "Começo o lote novo.")], lote="4")
     esperar(p, f"{N_LINHAS}===2&&document.querySelectorAll('#tm-li .g .tx')[1].innerText==='Começo o lote novo.'")
-    esperar(p, 'document.getElementById("tm-lote").textContent==="Fase 1 · Lote 4 · só leitura"')
+    esperar(p, 'document.getElementById("tm-lote").textContent==="Fase 1 · Sprint 4 · só leitura"')
     # o revisor sem nada: a frase do vazio; o fim da execução muda o rodapé
     js(p, 'document.querySelector("[data-ag=revisor]").click()')
     esperar(p, 'document.querySelector("#tm-li .tm-vz")&&document.querySelector("#tm-li .tm-vz").textContent.includes("revisor")')
@@ -457,7 +463,7 @@ s.onopen=async()=>{
 @pytest.fixture()
 def exemplo(tmp_path):
     perfil = tmp_path / "edge"
-    edge = subprocess.Popen([str(EDGE), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
+    edge = subprocess.Popen([str(NAVEGADOR), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
                              "--no-first-run", "--disable-extensions", "--window-size=1280,900", TELA_EXEMPLO.as_uri()],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
     try:
@@ -471,7 +477,7 @@ def exemplo(tmp_path):
                 porta = int(texto.split()[0])
                 break
             time.sleep(0.1)
-        assert porta, "o Edge não abriu a porta de depuração"
+        assert porta, "o navegador não abriu a porta de depuração"
         ws = None
         for _ in range(100):
             with urllib.request.urlopen(f"http://127.0.0.1:{porta}/json/list", timeout=5) as r:
@@ -480,7 +486,7 @@ def exemplo(tmp_path):
                 ws = abas[0]["webSocketDebuggerUrl"]
                 break
             time.sleep(0.1)
-        assert ws, "a aba da tela de exemplo não apareceu no Edge"
+        assert ws, "a aba da tela de exemplo não apareceu no navegador"
         yield ws
     finally:
         edge.kill()

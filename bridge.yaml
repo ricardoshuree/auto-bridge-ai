@@ -2,29 +2,29 @@
 # Este é o do próprio modelo: o auto-bridge usa a sua ponte para se construir.
 # O iniciar deixa este arquivo de fora ao copiar o modelo para um projeto novo.
 
-versao_metodo: 0.6.1            # versão do auto-bridge de onde a cópia veio
+versao_metodo: 0.7.0            # versão do auto-bridge de onde a cópia veio
 projeto:
   nome: "auto-bridge"
   pasta: "."                    # raiz do projeto: "." é o próprio modelo (num projeto, "..")
   idioma_texto: pt-BR           # texto ao usuário e documentação
   idioma_codigo: en             # termos técnicos do código
-autonomia: true                 # true: a revisão do chat vale como o "Entregue" do dono, e o chat entrega o próximo lote da fila que o dono aprovou
-                                # false: o chat só confere e conta; "Entregue", junção e próximo lote esperam o dono
-tester: true                    # true: um programa roda os testes numa cópia do projeto, a cada commit, enquanto o desenvolvedor segue, e o lote só fecha com o último commit passando
+autonomia: true                 # true: a revisão do chat vale como o "Entregue" do Product Owner, e o chat entrega a próxima Sprint da fila que o Product Owner aprovou
+                                # false: o chat só confere e conta; "Entregue", junção e próxima Sprint esperam o Product Owner
+tester: true                    # true: um programa roda os testes numa cópia do projeto, a cada commit, enquanto o desenvolvedor segue, e a Sprint só fecha com o último commit passando
                                 # false: o desenvolvedor roda os testes, como antes
-revisor: true                   # true: no fim do lote, depois do tester, outro Claude, numa sessão nova e só de leitura, revisa a entrega e grava um parecer, que é apoio: não muda o lote nem aprova nada
+revisor: true                   # true: no fim da Sprint, depois do tester, outro Claude, numa sessão nova e só de leitura, revisa a entrega e grava um parecer, que é apoio: não muda a Sprint nem aprova nada
                                 # false: sem revisor; a revisão do chat segue como antes
-fila: true                      # true: até 3 lotes aprovados, do mesmo card e do mesmo branch, rodam um depois do outro (os que esperam ficam em bridge-notes\fila\); a fila para sozinha ao primeiro sinal ruim
-                                # false: cada lote espera o chat entregar, como antes
+fila: true                      # true: até 3 Sprints aprovadas, do mesmo Item do Backlog e do mesmo branch, rodam uma depois da outra (as que esperam ficam em bridge-notes\fila\); a fila para sozinha ao primeiro sinal ruim
+                                # false: cada Sprint espera o chat entregar, como antes
 kanban:
   nome: "auto-bridge"           # nome do quadro do Backlog.md deste projeto
   pasta: null                   # o quadro: null, o do auto-bridge (bridge-notes\backlog); senão, o caminho relativo à raiz do projeto
   etapas:                       # a coluna do quadro de cada etapa do método; null: a etapa não tem coluna
-    especificar: "Especificar"  # o chat especifica o card
-    execucao: "Em execução"     # o Claude Code move no primeiro commit do lote
-    teste: "Em teste"           # o Claude Code move no último commit; revisão do chat e teste do dono
-    entregue: "Entregue"        # pelo chat, com o sim do dono ou, com a autonomia ligada, com a revisão dele
-    a_fazer: "A fazer"          # a coluna dos cards novos
+    especificar: "Especificar"  # o chat especifica o Item do Backlog
+    execucao: "Em execução"     # o Claude Code move no primeiro commit da Sprint
+    teste: "Em teste"           # o Claude Code move no último commit; revisão do chat e teste do Product Owner
+    entregue: "Entregue"        # pelo chat, com o sim do Product Owner ou, com a autonomia ligada, com a revisão dele
+    a_fazer: "A fazer"          # a coluna dos Itens do Backlog novos
 mcp:
   servidor: "ponte-auto-bridge-ai"  # chave no claude_desktop_config.json; único por projeto
   prefixo_tools: "ponte_abai_"  # vira ponte_abai_entregar, ponte_abai_andamento...
@@ -50,6 +50,7 @@ execucao:
     - 'uv run --project tools-bridge pytest tests/observa/test_custo_e_log.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/observa/test_configuracoes_pagina.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/observa/test_doctor_pagina.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_nomes_pagina.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/observa/test_observa.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/observa/test_olho_pagina.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/observa/test_onde_pagina.py -q -p no:cacheprovider'
@@ -61,16 +62,17 @@ execucao:
     - 'uv run --project tools-bridge pytest tests/observa/test_terminal_pagina.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/tester -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/revisor -q -p no:cacheprovider'
-  partes_juntas: 2              # quantas partes o tester roda ao mesmo tempo (1 de fábrica; 2 aqui, medido em dois lotes de verdade: metade do tempo da suíte em série)
+  partes_juntas: 2              # quantas partes o tester roda ao mesmo tempo (1 de fábrica; 2 aqui, medido em duas Sprints de verdade: metade do tempo da suíte em série)
   preparo_testes: 'uv sync --project tools-bridge --locked'  # null, ou o comando que o tester roda uma vez na cópia antes dos testes (ex.: uv sync)
   timeout_testes_s: 590         # testes sempre em primeiro plano
   porta_reservada: null         # o modelo não tem app próprio
   porta_observa: 8799  # porta do observa do modelo; os projetos usam a primeira livre a partir da 8702
+  rede_observa: false  # true: o observa abre também pela rede local (celular no mesmo Wi-Fi, só olhar), ao reiniciar; muda na aba Configurações
 dados:
   pasta_fora_do_git: null       # o modelo não guarda dados fora do git
 custo:
   teto_lote_usd: null  # aviso de custo do lote, em US$; null: sem aviso
-  parada_lote_usd: null          # parada automática: null desligada; em US$, para no fim do item ao chegar (aba Configurações)
+  parada_lote_usd: null          # parada automática, opcional: null desligada (o padrão); em US$, ao chegar no limite a Sprint para no fim da tarefa em curso (aba Configurações)
   teto_onda_usd: null
-regras_do_dominio:              # a lista "nunca se corta" do projeto
+regras_do_dominio:              # a lista "nunca se corta" do projeto, escrita pelo Product Owner
   - "O método só leva regras genéricas, cada uma com origem declarada."

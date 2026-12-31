@@ -116,7 +116,7 @@ def test_as_oito_situacoes_pela_rota(notas, nome):
     if nome in ("sem",):
         assert "não quer dizer que passou" in b["resumo"]
     if nome == "testando":
-        assert b["linha"] == ["Testando o commit ", "a1b2c3d", ", do item 3/5"] and b["progresso"] == "2 de 4 partes · 4 min 10 s"
+        assert b["linha"] == ["Testando o commit ", "a1b2c3d", ", da tarefa 3/5"] and b["progresso"] == "2 de 4 partes · 4 min 10 s"
         assert b["barras"] == {"n": 4, "o": 2, "r": 1, "f": 0} and b["resumo"] == "412 testes passaram até agora"
     if nome == "passou":
         assert b["resumo"] == "400 testes passaram, 0 falhas" and b["progresso"] == "4 de 4 partes · 3 min 00 s"
@@ -124,7 +124,7 @@ def test_as_oito_situacoes_pela_rota(notas, nome):
         assert b["falhos"] == ["tests/t.py::test_total_do_mes"] and "1 falhou" in b["resumo"]
         assert "o aviso ao desenvolvedor sai na próxima ferramenta dele" in b["resumo"]
     if nome == "final":
-        assert b["linha"][1] == "f9e8d7c" and "o lote só fecha com este commit" in b["linha"][0]
+        assert b["linha"][1] == "f9e8d7c" and "a Sprint só fecha com este commit" in b["linha"][0]
     if nome == "preparo":
         assert "npm ci" in b["erro"] and b["resumo"] == "nada foi testado por aqui"
 

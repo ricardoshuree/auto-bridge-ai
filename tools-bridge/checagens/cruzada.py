@@ -142,8 +142,8 @@ def conferir_cards(b: Bilhete, quadro: Path | None) -> list[Achado]:
         return []
     ids = configuracao.ids_do_quadro(quadro)
     if ids is None:
-        return [Achado(AVISO, b.linha(citados[0][1]), f"quadro {quadro} não existe: os cards citados não foram conferidos")]  # fmt: skip
-    return [Achado(AVISO, b.linha(i), f"{onde}: card {c} não existe no quadro ({quadro})")
+        return [Achado(AVISO, b.linha(citados[0][1]), f"quadro {quadro} não existe: os Itens do Backlog citados não foram conferidos")]  # fmt: skip
+    return [Achado(AVISO, b.linha(i), f"{onde}: Item do Backlog {c} não existe no quadro ({quadro})")
             for c, i, onde in citados if c not in ids]  # fmt: skip
 
 
@@ -281,7 +281,7 @@ def main(argv: list[str]) -> int:
         print(f"ERRO  não li o bilhete: {type(e).__name__}: {e}")
         return 2
     print(f"cruzada · {r['bilhete']} em {arquivo}")
-    print(f"        {r['volta'] or 'sem bilhete de volta deste lote'}")
+    print(f"        {r['volta'] or 'sem bilhete de volta desta Sprint'}")
     if not r["achados"]:
         print("OK    nenhum achado")
         return 0

@@ -2,7 +2,7 @@
 
 **Português** · [English](README.en.md)
 
-**Uma fábrica de software com dois Claudes e um dono.** Você conversa com o Claude no chat. Ele especifica, revisa e escreve o pedido. O Claude Code
+**Uma fábrica de software com dois Claudes e um Product Owner.** Você conversa com o Claude no chat. Ele especifica, revisa e escreve o pedido. O Claude Code
 programa, testa e guarda tudo no git. Nada começa sem o seu sim; com a autonomia ligada, a revisão do chat pode valer por ele na entrega.
 
 ![Você aprova, o Claude no chat especifica e revisa, e o Claude Code programa e testa, ligados por uma ponte](docs/imagens/papeis.svg)
@@ -33,19 +33,19 @@ resto: Git, Node, Backlog.md, uv e Python.
 
 ## Como funciona
 
-O trabalho anda em lotes pequenos. Cada lote começa num card do quadro e termina com o seu sim, ou com a revisão do chat, se a autonomia estiver ligada.
+O trabalho anda em Sprints pequenas (o nome vem do Scrum, mas a nossa Sprint dura horas e fecha por escopo, não por calendário). Cada Sprint começa num Item do Backlog do quadro e termina com o seu sim, ou com a revisão do chat, se a autonomia estiver ligada.
 
-![Entrada, especificar, desenhar o lote, executar, bilhete de volta, revisar e fechar, com três portões do dono](docs/imagens/ciclo.svg)
+![Backlog, Refinamento, Sprint Planning, Sprint, Incremento, Sprint Review e Retrospectiva, com três Gates do Product Owner](docs/imagens/ciclo.svg)
 
-1. **Entrada.** O card diz o que se quer. A primeira pergunta é se aquilo precisa existir.
-2. **Especificar.** O Claude no chat pergunta, uma coisa por vez, e escreve objetivos, limites e decisões. **Portão 1: o seu sim.**
-3. **Desenhar o lote.** A especificação vira um *bilhete*: poucos itens, com o que fazer, como testar e quando parar. **Portão 2: o seu sim** (com a autonomia ligada, o sim à fila de lotes escrita no plano vale para o bilhete de cada lote dela).
-4. **Executar.** O Claude Code (o *desenvolvedor*) recebe o bilhete pela ponte e trabalha item por item, com teste, commit e push em cada um. Com o *tester* ligado (o padrão de uma instalação nova), um programa, que não gasta modelo, roda os testes numa cópia do projeto a cada commit, enquanto ele segue, e o lote só fecha com o último commit passando; para desligar, `tester: false` no `bridge.yaml` da cópia. Com o *revisor* ligado (também o padrão), outro Claude, numa sessão nova e só de leitura, revisa a entrega no fim do lote e grava um parecer, que é apoio: a revisão do chat continua sendo a que vale; para desligar, `revisor: false`.
-5. **Bilhete de volta.** Ele devolve o que fez, o que decidiu e o que **não** verificou.
-6. **Revisar.** O Claude no chat confere os arquivos e os números, e explica o que ficou pronto. **Portão 3: o seu sim leva o card a "Entregue".** Com a autonomia ligada (o padrão de uma instalação nova), a revisão do chat que passa em todos os critérios do método vale como esse sim, e ele entrega o próximo lote da fila que você aprovou; para desligar, `autonomia: false` no `bridge.yaml` da cópia.
-7. **Fechar.** Lições, sobras e custo medido alimentam o próximo lote.
+1. **Backlog.** O Item do Backlog diz o que se quer. A primeira pergunta é se aquilo precisa existir.
+2. **Refinamento.** O Claude no chat pergunta, uma coisa por vez, e escreve objetivos, limites e decisões. **Gate 1: o seu sim.**
+3. **Sprint Planning.** A especificação vira um *bilhete*: poucas tarefas, com o que fazer, como testar e quando parar. **Gate 2: o seu sim** (com a autonomia ligada, o sim à fila de Sprints escrita no plano vale para o bilhete de cada Sprint dela).
+4. **Sprint.** O Claude Code (o *desenvolvedor*) recebe o bilhete pela ponte e trabalha tarefa por tarefa, com teste, commit e push em cada uma. Com o *tester* ligado (o padrão de uma instalação nova), um programa, que não gasta modelo, roda os testes numa cópia do projeto a cada commit, enquanto ele segue, e a Sprint só fecha com o último commit passando; para desligar, `tester: false` no `bridge.yaml` da cópia. Com o *revisor* ligado (também o padrão), outro Claude, numa sessão nova e só de leitura, revisa a entrega no fim da Sprint e grava um parecer, que é apoio: a revisão do chat continua sendo a que vale; para desligar, `revisor: false`. A Sprint roda num processo à parte, que nasce fora do grupo de processos do Claude Desktop: fechar o Claude Desktop não a para. Se o computador não deixar iniciar assim (um antivírus, por exemplo), ela nasce como antes, e a resposta da entrega avisa que não sobrevive a uma atualização do Claude Desktop.
+5. **Incremento.** Ele devolve, no bilhete de volta, o que fez, o que decidiu e o que **não** verificou.
+6. **Sprint Review.** O Claude no chat confere os arquivos e os números, e explica o que ficou pronto. **Gate 3: o seu sim leva o Item do Backlog a "Entregue".** Com a autonomia ligada (o padrão de uma instalação nova), a revisão do chat que passa em todos os critérios do método vale como esse sim, e ele entrega a próxima Sprint da fila que você aprovou; para desligar, `autonomia: false` no `bridge.yaml` da cópia.
+7. **Retrospectiva.** Lições, sobras e custo medido alimentam a próxima Sprint.
 
-**A fila de bilhetes.** Com a fila ligada (o padrão de uma instalação nova), até três lotes aprovados, do mesmo card e do mesmo branch, rodam um depois do outro, sem esperar o chat entre eles: o primeiro é entregue como sempre, e os outros esperam em `bridge-notes\fila\`. A fila para sozinha ao primeiro sinal ruim (um item com ressalva, um teste falhando, uma correção do revisor, um bilhete fora do molde) e com o botão Parar, até no intervalo entre dois lotes; o que não rodou continua esperando. Nada chega à `main` pela fila: os lotes dela não juntam branch, e o chat revisa todos no fim. Ela só anda com o tester e o revisor ligados; para desligar, `fila: false` no `bridge.yaml` da cópia.
+**A fila de bilhetes.** Com a fila ligada (o padrão de uma instalação nova), até três Sprints aprovadas, do mesmo Item do Backlog e do mesmo branch, rodam uma depois da outra, sem esperar o chat entre elas: a primeira é entregue como sempre, e os bilhetes das outras esperam em `bridge-notes\fila\`. A fila para sozinha ao primeiro sinal ruim (uma tarefa com ressalva, um teste falhando, uma correção do revisor, um bilhete fora do molde) e com o botão Parar, até no intervalo entre duas Sprints; o que não rodou continua esperando. Nada chega à `main` pela fila: as Sprints dela não juntam branch, e o chat revisa todas no fim. Ela só anda com o tester e o revisor ligados; para desligar, `fila: false` no `bridge.yaml` da cópia.
 
 Quem conduz os rituais é o Claude no chat: em cada resposta, ele diz em que etapa vocês estão e o que falta decidir. No roteiro B há um sim a mais,
 para conferir o retrato do projeto antes da primeira mudança.
@@ -54,14 +54,16 @@ para conferir o retrato do projeto antes da primeira mudança.
 
 | Palavra | O que quer dizer |
 |---|---|
-| Card | Uma tarefa no quadro do projeto |
+| Item do Backlog | Um pedido no quadro do projeto (o antigo card) |
 | DET | O documento com o que será construído e as decisões tomadas |
-| Lote | Um conjunto pequeno de itens que o Claude Code faz de uma vez |
-| Bilhete | O pedido escrito de um lote, e também a resposta que volta |
+| Sprint | Um conjunto pequeno de tarefas que o Claude Code faz de uma vez; dura horas e fecha por escopo |
+| Tarefa | Um passo do bilhete, com teste, commit e push |
+| Bilhete | O pedido escrito de uma Sprint, e também a resposta que volta |
 | Ponte | O programa que leva o bilhete ao Claude Code e traz a resposta |
-| Portão | O momento em que tudo espera o seu sim (no Portão 3, com a autonomia ligada, a revisão do chat vale por ele) |
-| Onda | Vários lotes com o mesmo objetivo |
-| Placar | Os números medidos de um lote |
+| Gate | O momento em que tudo espera o seu sim (no Gate 3, com a autonomia ligada, a revisão do chat vale por ele) |
+| Release | Várias Sprints com o mesmo objetivo |
+| Métricas | Os números medidos de uma Sprint |
+| Product Owner | Você, o dono do projeto, que dá o sim nos Gates |
 | Roteiro | O passo a passo depois de instalar: A, sem código, ou B, com código |
 
 ## O que você acompanha
@@ -71,12 +73,12 @@ O **observa** é uma página local que mostra o trabalho sem gastar modelo. Abre
 | Aba | O que mostra |
 |---|---|
 | Ao vivo | O que o Claude Code faz agora, o custo correndo e o botão Parar |
-| Ciclo | Em que etapa o lote está |
+| Ciclo | Em que etapa a Sprint está |
 | Terminal | A conversa corrida do Claude Code, só de leitura: o pedido, as falas e cada ação com o resumo do resultado |
-| Trilha | Quanto cada lote demorou |
-| Placar | Custo, tempo, testes e itens de cada lote |
-| Backlog | O quadro do projeto, com o custo e os testes de cada card |
-| Configurações | O aviso de custo, a parada automática opcional e a conferência da instalação |
+| Trilha | Quanto cada Sprint demorou |
+| Métricas | Custo, tempo, testes e tarefas de cada Sprint |
+| Backlog | O quadro do projeto, com o custo e os testes de cada Item do Backlog |
+| Configurações | O aviso de custo, a parada automática opcional, os ajudantes (Tester, Revisor, Fila e Autonomia), o comando de atualização, o acesso pela rede e a conferência da instalação |
 
 [![A aba Terminal do observa: a conversa do Claude Code rola por trás de uma faixa desfocada, onde um bondinho laranja atravessa uma ponte da esquerda para a direita](docs/telas/terminal.svg)](https://ricardoshuree.github.io/auto-bridge-ai/docs/telas/terminal.html)
 
@@ -84,7 +86,7 @@ A imagem é um exemplo da aba Terminal; o clique abre a página, para rolar a co
 
 ## Os princípios
 
-- **Portões do dono.** O tamanho do trabalho muda a cerimônia, nunca a aprovação.
+- **Gates do Product Owner.** O tamanho do trabalho muda a cerimônia, nunca a aprovação.
 - **Número medido, nunca estimado.** Sem medição, aparece "—".
 - **Erro visível.** O que não foi conferido é dito como "não verificado".
 - **Nada se apaga.** O que sai de uso vai para a quarentena, com cópia de segurança.
@@ -99,10 +101,10 @@ O método junta a nossa prática a ideias de projetos abertos, adaptadas em text
 
 | Projeto | O que adotamos |
 |---|---|
-| [Superpowers](https://github.com/obra/superpowers) | Especificar antes de programar, com uma pergunta por vez; decisões marcadas por autor; leitura a frio por quem não viu a conversa; teste antes do código; situação de cada item; dois veredictos na revisão |
+| [Superpowers](https://github.com/obra/superpowers) | Especificar antes de programar, com uma pergunta por vez; decisões marcadas por autor; leitura a frio por quem não viu a conversa; teste antes do código; situação de cada tarefa; dois veredictos na revisão |
 | [Ponytail](https://github.com/DietrichGebert/ponytail) | "Isto precisa existir?"; o mínimo de código que resolve; teste conforme o risco; a lista do que nunca se corta; dívida registrada; o método que se mede |
 | [OpenSpec](https://github.com/Fission-AI/OpenSpec) | Requisitos escritos como mudança: o que entra, o que muda e o que sai |
-| [GitHub Spec Kit](https://github.com/github/spec-kit) | Conferência cruzada: todo requisito tem um item, e todo item tem um requisito |
+| [GitHub Spec Kit](https://github.com/github/spec-kit) | Conferência cruzada: todo requisito tem uma tarefa, e toda tarefa tem um requisito |
 
 O que foi adotado e recusado de cada um, com a versão consultada, está em [origens](knowledge-bridge/origens). Os créditos estão no [NOTICE.md](NOTICE.md).
 
@@ -112,7 +114,7 @@ O que foi adotado e recusado de cada um, com a versão consultada, está em [ori
 |---|---|
 | [docs](docs) | O guia de instalação e cinco guias de uso |
 | [knowledge-bridge](knowledge-bridge) | O método: princípios, ciclo, modelos, regras, lições e origens |
-| [tools-bridge](tools-bridge) | A ponte, o observa, o placar, as checagens, o tester e o revisor |
+| [tools-bridge](tools-bridge) | A ponte, o observa, as Métricas, as checagens, o tester e o revisor |
 | [templates](templates) | O que cada projeto recebe |
 | [tests](tests) | Os testes do próprio auto-bridge, que não vão para o seu projeto |
 
@@ -120,6 +122,20 @@ O que foi adotado e recusado de cada um, com a versão consultada, está em [ori
 
 Da mais nova para a mais antiga. Para trazer uma versão nova a um projeto que já usa o método, veja o
 [guia 04](docs/04-atualizar-o-metodo.md).
+
+### 0.7.0
+
+- O método, as telas e as mensagens usam os nomes do Scrum: Sprint, Tarefa, Item do Backlog, Métricas, Product Owner
+  e os outros, no quadro de antes e depois do [guia 04](docs/04-atualizar-o-metodo.md#nomes-que-mudaram). Os pedidos e
+  os bilhetes com os nomes antigos seguem valendo.
+- Na aba Configurações do observa, Tester, Revisor, Fila e Autonomia ligam e desligam com uma caixa de marcar.
+- O observa pode abrir no celular, pela rede local. Vem desligado; ligado, quem estiver no mesmo Wi-Fi vê a tela, sem
+  senha.
+- O comando que atualiza o auto-bridge do projeto aparece pronto na aba Configurações, com o botão de copiar.
+- O `start.ps1` sobe o observa mais rápido: confere o firewall em menos de um segundo.
+- A Sprint nasce fora do grupo de processos do Claude Desktop: fechar o Claude Desktop não a para.
+- Para atualizar: nenhuma Sprint rodando, a mudança do `bridge.yaml` guardada num commit, o `update.ps1`, o reinício do
+  Claude Desktop e do observa e o `soul.md` colado de novo nas Instruções do Project, porque os nomes mudaram nele.
 
 ### 0.6.1
 
@@ -182,7 +198,7 @@ Da mais nova para a mais antiga. Para trazer uma versão nova a um projeto que j
 ## Limites de hoje
 
 - Funciona no Windows. Não há suporte a macOS nem Linux.
-- Um lote por vez em cada projeto.
+- Uma Sprint por vez em cada projeto.
 - O custo mostrado é equivalente, pelo preço de tabela. Não é a sua fatura.
 
 ## Licença

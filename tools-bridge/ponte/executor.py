@@ -1,8 +1,9 @@
 """
 tools-bridge/ponte/executor.py — executor destacado da ponte.
 
-Iniciado pelo servidor da ponte (ponte.lancar_executor) como processo à parte, que sobrevive ao
-fechamento do Claude Desktop. Roda o Claude Code pelo Agent SDK, com o login do dono (assinatura,
+Iniciado pelo servidor da ponte (ponte.lancar_executor) como processo à parte. No Windows, pelo caminho
+novo (grupo.py), nasce fora do grupo de processos do Claude Desktop; pela reserva (o jeito antigo), fica nele
+e cai numa atualização do Claude Desktop (medido em 30/12/2026). Roda o Claude Code pelo Agent SDK, com o login do dono (assinatura,
 nunca a API), cwd na raiz do projeto (projeto.pasta do bridge.yaml) e a mensagem do pedido.json
 como pedido; registra tudo na pasta da execução (ver ponte.py). No estado.json, além do estado,
 guarda os números do resultado do SDK (custo, tokens, turnos, duração, subtype, modelo) e os
@@ -13,6 +14,8 @@ Execução que volta vazia (zero turnos no resultado do SDK, sem erro e sem bilh
 mensagem pode ser reenviada (MOTIVO_VAZIA_CONTINUACAO ou MOTIVO_VAZIA_ENTREGA); turnos ausentes não contam.
 
 Uso (normalmente só pelo servidor):  python tools-bridge/ponte/executor.py <pasta da execução>
+  (pelo caminho novo, a ponte acrescenta --caminho-novo: se a pasta tiver o caminho_novo_cancelado, a ponte já
+  desistiu dele e iniciou outro executor como antes, e este sai na hora, sem tocar em nada)
 
 Permissões — equivalentes ao terminal de hoje (Claude Code em modo automático, Shift+Tab):
   - permission_mode="auto": um classificador confere comandos e acessos à rede, como no terminal;
@@ -113,6 +116,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import configuracao
 import contador
+import linha_fixa
 import ponte
 
 # Ferramentas nativas que um lote não usa: perguntas na tela (não há ninguém no
@@ -141,10 +145,10 @@ WEB = ("WebSearch", "WebFetch")  # liberadas com liberar="web"
 
 APENDICE = """\
 Você está rodando pela ponte {servidor}: ninguém acompanha este terminal. O pedido veio do
-Claude do chat, a mando do dono. Siga o CLAUDE.md e o método como sempre (andamento em
-{andamento}, cartões, commit e push por item, bilhete no fim do {ponte_md}). Não há como
-perguntar no meio: se precisar do dono (rodada real, decisão), grave um bilhete parcial
-("lote N parcial: esperando …") e termine a resposta. A resposta dele chega nesta mesma sessão.
+Claude do chat, a mando do Product Owner. Siga o CLAUDE.md e o método como sempre (andamento em
+{andamento}, Itens do Backlog, commit e push por tarefa, bilhete no fim do {ponte_md}). Não há como
+perguntar no meio: se precisar do Product Owner (rodada real, decisão), grave um bilhete parcial
+("Sprint N parcial: esperando …") e termine a resposta. A resposta dele chega nesta mesma sessão.
 Hora real: toda hora no andamento.md e nos bilhetes vem do relógio da máquina (`date +%H:%M`),
 lida na hora de escrever; nunca estimada nem copiada de outra linha.
 Idioma: escreva sempre em português, também nas mensagens curtas entre um comando e outro
@@ -250,8 +254,8 @@ def limites_do_inicio(pasta: Path | None = None) -> dict:
         dados = configuracao.ler_dados(cfg.arquivo)
     except configuracao.ErroConfiguracao:
         dados = None  # cada limite registra o próprio aviso com o motivo
-    teto = _limite_do_inicio(pasta, configuracao.teto_do_lote, dados, cfg.arquivo, "lote sem aviso de custo")
-    parada = _limite_do_inicio(pasta, configuracao.parada_do_lote, dados, cfg.arquivo, "lote sem parada automática")
+    teto = _limite_do_inicio(pasta, configuracao.teto_do_lote, dados, cfg.arquivo, "Sprint sem aviso de custo")
+    parada = _limite_do_inicio(pasta, configuracao.parada_do_lote, dados, cfg.arquivo, "Sprint sem parada automática")
     aposentado = configuracao.freio_aposentado(dados or {}, cfg.arquivo)
     if aposentado and pasta is not None:
         ponte.registrar_evento(pasta, "aviso", aposentado, campo=f"custo.{configuracao.CAMPO_APOSENTADO}")
@@ -265,16 +269,16 @@ def limites_gravados(pasta: Path) -> dict | None:
 
 
 RECADO_PARADA = (
-    "Recado da ponte: o operador pediu para parar este lote. Termine só o item em curso, com testes, "
-    "andamento, commit e push. Não comece outro item. Depois escreva o bilhete de volta parcial "
-    "(\"lote N parcial: parado pelo operador no fim do item k\"), com o que falta, e encerre o turno."
+    "Recado da ponte: o operador pediu para parar esta Sprint. Termine só a tarefa em curso, com testes, "
+    "andamento, commit e push. Não comece outra tarefa. Depois escreva o bilhete de volta parcial "
+    "(\"Sprint N parcial: parado pelo operador no fim da tarefa k\"), com o que falta, e encerre o turno."
 )
 RECADO_LIMITE = (
-    "Recado da ponte: o lote chegou ao limite de {limite} da parada automática (ligada pelo operador na "
-    "aba Configurações). Termine só o item em curso, com testes, andamento, commit e push. Não comece "
-    "outro item. Depois escreva o bilhete de volta parcial (\"lote N parcial: parado pelo limite de "
-    "{limite} no fim do item k\"), com o que falta, e encerre o turno. Se o item em curso for o último, "
-    "termine o lote e escreva o bilhete de volta completo, como sempre."
+    "Recado da ponte: a Sprint chegou ao limite de {limite} da parada automática (ligada pelo operador na "
+    "aba Configurações). Termine só a tarefa em curso, com testes, andamento, commit e push. Não comece "
+    "outra tarefa. Depois escreva o bilhete de volta parcial (\"Sprint N parcial: parado pelo limite de "
+    "{limite} no fim da tarefa k\"), com o que falta, e encerre o turno. Se a tarefa em curso for a última, "
+    "termine a Sprint e escreva o bilhete de volta completo, como sempre."
 )
 EVENTOS_DO_GANCHO = ("PostToolUse", "PostToolUseFailure")
 ORIGEM_OPERADOR, ORIGEM_LIMITE = "operador", "limite"
@@ -332,24 +336,24 @@ CAMPO_TESTER = "tester"  # estado.json: a configuração do tester no começo do
 _TESTERS: dict[str, subprocess.Popen] = {}  # pasta da execução → processo do tester
 
 TEXTO_TESTER_LIGADO = (
-    "O tester está ligado neste lote: um programa (não gasta modelo) roda os testes do projeto numa cópia, a "
-    "cada commit, enquanto você segue. Em cada item, rode só os testes do que tocou; não rode a suíte inteira. "
-    "Se a ponte avisar que um teste falhou, corrija antes de começar outro item. No fim, antes do bilhete de "
-    "volta, rode `{esperar}` e só feche o lote com o veredicto \"passou\" (se ele disser que ainda está "
+    "O tester está ligado nesta Sprint: um programa (não gasta modelo) roda os testes do projeto numa cópia, a "
+    "cada commit, enquanto você segue. Em cada tarefa, rode só os testes do que tocou; não rode a suíte inteira. "
+    "Se a ponte avisar que um teste falhou, corrija antes de começar outra tarefa. No fim, antes do bilhete de "
+    "volta, rode `{esperar}` e só feche a Sprint com o veredicto \"passou\" (se ele disser que ainda está "
     "testando, rode de novo). Se a ponte avisar que o tester não rodou, rode os testes como antes e diga isso "
     "no bilhete de volta."
 )
 RECADO_TESTER_FALHA = (
     "Recado da ponte: o tester (o programa que roda os testes numa cópia) achou falha no commit {curto}{item}: "
     "parte {indice} ({comando}), {estado}. Testes que falharam: {testes}. Saída inteira: {saida}. Corrija "
-    "antes de começar outro item: rode esses testes, corrija e faça o commit; o tester testa o commit novo "
+    "antes de começar outra tarefa: rode esses testes, corrija e faça o commit; o tester testa o commit novo "
     "sozinho."
 )
 RECADO_TESTER_PARTES = (
-    "Recado da ponte: {texto}. Nada muda neste lote; se a mudança foi de propósito, diga no bilhete de volta."
+    "Recado da ponte: {texto}. Nada muda nesta Sprint; se a mudança foi de propósito, diga no bilhete de volta."
 )
 RECADO_TESTER_NAO_RODOU = (
-    "Recado da ponte: o tester não testou neste lote ({motivo}). Nada foi testado por ele, e isto não quer "
+    "Recado da ponte: o tester não testou nesta Sprint ({motivo}). Nada foi testado por ele, e isto não quer "
     "dizer que passou. Rode os testes como antes (o comando_testes do bridge.yaml, em primeiro plano) e diga "
     "no bilhete de volta que o tester não rodou."
 )
@@ -387,7 +391,7 @@ def config_do_tester(pasta: Path):
     try:
         cfg = _modulo_tester().ler_config(ponte.config().arquivo)
     except Exception as e:  # noqa: BLE001 (o tester nunca derruba o lote)
-        ponte.registrar_evento(pasta, "aviso", f"tester não lido: {type(e).__name__}: {e}; o lote segue sem tester")
+        ponte.registrar_evento(pasta, "aviso", f"tester não lido: {type(e).__name__}: {e}; a Sprint segue sem tester")
         return None
     for aviso in cfg.avisos:
         ponte.registrar_evento(pasta, "aviso", aviso, campo="tester")
@@ -441,7 +445,7 @@ def encerrar_tester(pasta: Path) -> None:
     except subprocess.TimeoutExpired:
         ponte.encerrar_arvore(proc.pid)
         ponte.registrar_evento(pasta, "aviso", f"o tester não encerrou em {ESPERA_ENCERRAR_TESTER_S} s: processo encerrado; "
-                               "a cópia que ficar sai no próximo lote, e o doctor avisa")  # fmt: skip
+                               "a cópia que ficar sai na próxima Sprint, e o doctor avisa")  # fmt: skip
     except Exception as e:  # noqa: BLE001 (encerrar o tester nunca derruba o lote)
         ponte.registrar_evento(pasta, "aviso", f"encerrar o tester falhou: {type(e).__name__}: {e}")
 
@@ -472,7 +476,7 @@ def recados_do_tester(pasta: Path, sinal: dict) -> list[str]:
             avisadas.add(f["chave"])
             c, p = f["commit"], f["parte"]
             textos.append(RECADO_TESTER_FALHA.format(
-                curto=c.get("curto") or str(c.get("commit"))[:7], item=f", do item {c['item']}" if c.get("item") else "",
+                curto=c.get("curto") or str(c.get("commit"))[:7], item=f", da tarefa {c['item']}" if c.get("item") else "",
                 indice=p.get("indice"), comando=p.get("comando"),
                 estado="passou do tempo limite" if p.get("estado") == t.P_TEMPO else "falhou",
                 testes=", ".join(p.get("testes_falhos") or []) or "a saída não traz os nomes",
@@ -510,7 +514,7 @@ def veredicto_no_fim(pasta: Path, cfg_tester, espera_max_s: float | None = None)
         sit = est.get("situacao")
         h = commit_atual(raiz)
         if (pasta / ponte.ARQUIVO_PARAR).exists():
-            return fim("parado", motivo="Parar com o lote esperando o veredicto do tester")
+            return fim("parado", motivo="Parar com a Sprint esperando o veredicto do tester")
         if sit in (t.SEM_TESTES, t.PREPARO_FALHOU, t.NAO_RODOU, t.ERRO, t.DESLIGADO) or not est:  # não rodou (ex.: pasta sem git): fecha como antes
             return fim("nao_rodou", motivo=est.get("motivo") or est.get("texto") or "o tester não gravou o tester.json")
         alvo = est.get("ultimo_commit_codigo")
@@ -541,7 +545,7 @@ def fechar_com_tester(pasta: Path, cfg_tester, final: dict, espera_max_s: float 
         return final
     if final.get("estado") != ponte.TERMINADO:
         encerrar_tester(pasta)
-        ponte.atualizar_estado(pasta, tester_fechamento=f"o lote terminou em \"{final.get('estado')}\": o tester foi encerrado sem esperar veredicto")
+        ponte.atualizar_estado(pasta, tester_fechamento=f"a Sprint terminou em \"{final.get('estado')}\": o tester foi encerrado sem esperar veredicto")
         return final
     r = veredicto_no_fim(pasta, cfg_tester, espera_max_s)
     encerrar_tester(pasta)
@@ -552,15 +556,15 @@ def fechar_com_tester(pasta: Path, cfg_tester, final: dict, espera_max_s: float 
     elif r["tipo"] == "falhou":
         falhas = "; ".join(f"parte {p['indice']} ({p['comando']})" for p in c.get("partes") or [] if p.get("estado") in ("falhou", "tempo"))
         nota = f"o último commit de código ({curto}) falhou no tester: {falhas}"
-        final = {"estado": ponte.ESPERANDO, "motivo": f"o tester: {nota}; o lote não fecha com teste falhando"}
+        final = {"estado": ponte.ESPERANDO, "motivo": f"o tester: {nota}; a Sprint não fecha com teste falhando"}
     elif r["tipo"] == "sem_veredicto":
         nota = f"o tester não deu o veredicto do último commit de código ({curto}): {r.get('motivo')}; não testado não é passou"
         final = {"estado": ponte.ESPERANDO, "motivo": f"o tester: {nota}"}
     elif r["tipo"] == "parado":
-        nota = "parado com o lote esperando o veredicto do tester"
+        nota = "parado com a Sprint esperando o veredicto do tester"
         final = {"estado": ponte.PARADO, "motivo": f"interrompido pela ação parar ({nota})", "parado_em": ponte.agora()}
     elif r["tipo"] == "sem_codigo":
-        nota = "nenhum commit de código neste lote: nada para o tester testar"
+        nota = "nenhum commit de código nesta Sprint: nada para o tester testar"
     else:
         nota = f"o tester não rodou ({r.get('motivo')}): o desenvolvedor rodou os testes como antes"
     ponte.atualizar_estado(pasta, tester_fechamento=nota, tester_espera_fim_s=r["espera_s"], tester_veredicto=r["tipo"])
@@ -590,7 +594,7 @@ def config_do_revisor(pasta: Path):
     try:
         cfg = _modulo_revisor().ler_config(ponte.config().arquivo)
     except Exception as e:  # noqa: BLE001 (o revisor nunca derruba o lote)
-        ponte.registrar_evento(pasta, "aviso", f"revisor não lido: {type(e).__name__}: {e}; o lote segue sem revisor")
+        ponte.registrar_evento(pasta, "aviso", f"revisor não lido: {type(e).__name__}: {e}; a Sprint segue sem revisor")
         return None
     for aviso in cfg.avisos:
         ponte.registrar_evento(pasta, "aviso", aviso, campo="revisor")
@@ -660,7 +664,7 @@ async def revisar_o_lote(pasta: Path, cfg_revisor, final: dict, fabrica) -> None
         ponte.registrar_evento(pasta, "aviso", f"revisor não carregou: {type(e).__name__}: {e}", agente=CAMPO_REVISOR)
         return
     if final.get("estado") != ponte.TERMINADO:
-        motivo = f"o lote terminou em \"{final.get('estado')}\""
+        motivo = f"a Sprint terminou em \"{final.get('estado')}\""
         ponte.atualizar_estado(pasta, **{CAMPO_REVISOR: estado_do_revisor(r, {"situacao": r.NAO_REVISOU, "motivo": motivo}, pasta)})
         return
     ponte.atualizar_estado(pasta, **{CAMPO_REVISOR: {"ligado": True, "situacao": r.REVISANDO, "inicio": ponte.agora(),
@@ -1158,7 +1162,7 @@ def parada_inativa(pasta: Path, sinal: dict, motivo: str) -> None:
     if sinal.get("limite_encerrado"):
         return
     sinal["limite_encerrado"] = True
-    texto = f"a parada automática não vai funcionar neste lote: {motivo}"
+    texto = f"a parada automática não vai funcionar nesta Sprint: {motivo}"
     ponte.atualizar_estado(pasta, parada_inativa_motivo=motivo)
     ponte.registrar_evento(pasta, "aviso", texto, campo=f"custo.{configuracao.CAMPO_PARADA}")
 
@@ -1181,7 +1185,7 @@ def pedir_parada_pelo_limite(pasta: Path, sinal: dict, custo: float) -> bool:
     ponte.atualizar_estado(pasta, parada_origem=ORIGEM_LIMITE, limite_atingido_em=hora,
                            limite_custo_usd=round(float(custo), 6))  # fmt: skip
     ponte.registrar_evento(
-        pasta, "parar", f"limite de {configuracao.dinheiro(limite)} alcançado: parada pedida no fim do item em curso",
+        pasta, "parar", f"limite de {configuracao.dinheiro(limite)} alcançado: parada pedida no fim da tarefa em curso",
         modo="item", origem=ORIGEM_LIMITE, limite_usd=limite, custo_usd=round(float(custo), 6),
     )  # fmt: skip
     return True
@@ -1224,10 +1228,11 @@ _RX_K = re.compile(r"^\s*(\d+)\s*/\s*\d+")
 
 
 def motivo_da_parada(origem: str | None, limite: float | None, k: str | None) -> str:
-    """"parado pelo operador no fim do item k" ou "parado pelo limite de US$ X no fim do item k"."""
+    """"parado pelo operador no fim da tarefa k" ou "parado pelo limite de US$ X no fim da tarefa k"
+    (até o lote 43, "no fim do item k"; o observa lê os dois)."""
     quem = (f"pelo limite de {configuracao.dinheiro(limite)}" if origem == ORIGEM_LIMITE and limite is not None
             else "pelo operador")  # fmt: skip
-    return f"parado {quem} no fim do item" + (f" {k}" if k else "")
+    return f"parado {quem} no fim da tarefa" + (f" {k}" if k else "")
 
 
 def estado_da_parada_no_item(raiz: Path | None = None, origem: str | None = None, limite: float | None = None) -> dict:
@@ -1252,7 +1257,7 @@ MOTIVO_VAZIA_CONTINUACAO = (
 )
 MOTIVO_VAZIA_ENTREGA = (
     "a entrega voltou vazia: o Claude Code terminou com zero turnos, sem erro e sem bilhete de volta; "
-    "o lote não começou, nada foi feito e a mesma mensagem pode ser reenviada"
+    "a Sprint não começou, nada foi feito e a mesma mensagem pode ser reenviada"
 )
 
 
@@ -1288,20 +1293,31 @@ def estado_final(pasta: Path, bilhete_antes: str | None, resultado: dict) -> dic
             "motivo": "o turno terminou sem bilhete de volta novo no ponte.md; leia o fim em saida.md",
         }
     if bilhete_parcial(depois):
-        return {"estado": ponte.ESPERANDO, "motivo": "bilhete parcial: o lote espera uma resposta"}
+        return {"estado": ponte.ESPERANDO, "motivo": "bilhete parcial: a Sprint espera uma resposta"}
     return {"estado": ponte.TERMINADO}
-
-
-_RX_LINHA_DO_LOTE = re.compile(r"^\s*(Fase|Onda|Lote)\s*:", re.IGNORECASE)  # "Lote: …" só: formato antigo
 
 
 def bilhete_parcial(bilhete: str) -> bool:
     """"parcial" só conta na primeira linha do bilhete de volta (o cabeçalho) e na linha
-    "Fase: … · Lote: …" (ou "Onda: …"; ou "Lote: …", do formato antigo), procurada logo abaixo
-    dele. Citar "o bilhete parcial" no texto não faz um lote completo esperar resposta."""
+    "Fase: … · Lote: …" (ou "Onda: …", "Release: …", "… · Sprint: …"; ou "Lote: …", do formato antigo, a regra
+    do linha_fixa.py), procurada logo abaixo dele. Citar "o bilhete parcial" no texto não faz um lote completo
+    esperar resposta. Conta também uma linha própria no começo da volta, antes da primeira seção (STATUS POR ITEM),
+    com o formato que a ponte pede ao Claude Code: "Sprint N parcial: …" (ou "lote N parcial: …", o de antes),
+    sempre com os dois-pontos: "Sprint 44 parcial foi aprovada", numa linha própria, não conta."""
     linhas = bilhete.splitlines()
-    vistas = linhas[:1] + [next((x for x in linhas[1:6] if _RX_LINHA_DO_LOTE.match(x)), "")]
-    return any("parcial" in x.lower() for x in vistas)
+    vistas = linhas[:1] + [next((x for x in linhas[1:6] if linha_fixa.RX_COMECO_DA_LINHA.match(x)), "")]
+    if any("parcial" in x.lower() for x in vistas):
+        return True
+    for x in linhas[1:9]:
+        if _RX_SECAO_DA_VOLTA.match(x):
+            break
+        if _RX_SPRINT_PARCIAL.match(x):
+            return True
+    return False
+
+
+_RX_SPRINT_PARCIAL = re.compile(r"^\s*(?:sprint|lote)\s+\d+\s+parcial\s*:", re.IGNORECASE)  # com dois-pontos
+_RX_SECAO_DA_VOLTA = re.compile(r"^[A-ZÀ-Ú][A-ZÀ-Ú ]{3,}$")  # um título de seção: STATUS POR ITEM, TESTES E ...
 
 
 def commit_atual(raiz: Path) -> str | None:
@@ -1339,7 +1355,7 @@ def gravar_o_placar(pasta: Path, regravar: bool = False) -> None:
     try:
         _modulo_placar().gravar_placar(pasta, ponte.config(), regravar=regravar)
     except Exception as e:  # noqa: BLE001 (o placar não derruba o lote; o motivo vai no aviso)
-        ponte.registrar_evento(pasta, "aviso", f"placar não gravado: {type(e).__name__}: {e}")
+        ponte.registrar_evento(pasta, "aviso", f"Métricas não gravadas: {type(e).__name__}: {e}")
 
 
 async def executar(pasta: Path, fabrica=fabrica_sdk) -> dict:
@@ -1397,15 +1413,21 @@ def seguir_a_fila(pasta: Path) -> None:
         ponte.registrar_evento(pasta, "aviso", f"a fila não decidiu: {type(e).__name__}: {e}")
 
 
+def _meu_pid() -> dict:
+    """O pid deste processo e a hora de início dele (pid_inicio): quem confere se a execução está viva, o Parar e a
+    recusa de duas Sprints usam os dois, e um pid reaproveitado por outro programa não conta."""
+    return {"pid": os.getpid(), "pid_inicio": ponte.grupo.inicio_do_processo(os.getpid())}
+
+
 def erro_de_configuracao(pasta: Path, e: BaseException) -> dict:
     """bridge.yaml que não carrega: a execução termina como "erro", com fim e o motivo
     inteiro no estado.json e nos eventos, sem chamar o modelo. Grava só com a pasta da execução
     (sem configuração, ponte.config() falha em todo lugar); o placar tenta e, sem configuração,
     deixa o próprio aviso."""
-    motivo = f"bridge.yaml não carrega, o lote não começou: {e}"
+    motivo = f"bridge.yaml não carrega, a Sprint não começou: {e}"
     ponte.registrar_evento(pasta, "erro", motivo)
     estado = ponte.atualizar_estado(
-        pasta, pid=os.getpid(), estado=ponte.ERRO, fim=ponte.agora(), erro=motivo, commit_inicio=None
+        pasta, **_meu_pid(), estado=ponte.ERRO, fim=ponte.agora(), erro=motivo, commit_inicio=None
     )
     ponte.registrar_evento(pasta, "fim", motivo)
     gravar_o_placar(pasta)
@@ -1424,13 +1446,13 @@ def abrir_contador(pasta: Path) -> contador.Contador | None:
             contador.gravar_sem_contador(pasta, motivo)
         except OSError:
             pass
-        ponte.registrar_evento(pasta, "aviso", f"lote sem contador de custo: {motivo}")
+        ponte.registrar_evento(pasta, "aviso", f"Sprint sem contador de custo: {motivo}")
         return None
     ponte.registrar_evento(pasta, "contador", f"contador de custo aberto em 127.0.0.1:{receptor.porta}")
     return receptor
 
 
-SEM_CONTADOR_NO_COMMIT = "lote sem contador de custo"
+SEM_CONTADOR_NO_COMMIT = "Sprint sem contador de custo"
 
 
 def custo_no_commit(receptor: contador.Contador | None) -> tuple[float | None, str | None]:
@@ -1485,14 +1507,14 @@ def fechar_contador(pasta: Path, receptor: contador.Contador | None) -> None:
 async def _executar_lote(pasta: Path, fabrica=fabrica_sdk) -> dict:
     pedido = ponte.ler_json(pasta / "pedido.json")
     liberar = ponte.normalizar_liberar(pedido.get("liberar"))
-    ponte.atualizar_estado(pasta, pid=os.getpid(), estado=ponte.RODANDO)
+    ponte.atualizar_estado(pasta, **_meu_pid(), estado=ponte.RODANDO)
     try:
         ponte.recusar_chave_api()  # nunca cobrar pela API em vez da assinatura
     except ponte.ErroPonte as e:
         ponte.registrar_evento(pasta, "erro", str(e))
         return ponte.atualizar_estado(pasta, estado=ponte.ERRO, fim=ponte.agora(), erro=str(e))
     if (pasta / ponte.ARQUIVO_PARAR).exists():  # a fila repassou o Parar pedido entre dois lotes: nada roda
-        texto = "o Parar chegou antes de o lote começar (pedido no intervalo da fila): nada rodou"
+        texto = "o Parar chegou antes de a Sprint começar (pedido no intervalo da fila): nada rodou"
         ponte.registrar_evento(pasta, "parar", texto)
         ponte.registrar_evento(pasta, "fim", texto)
         return ponte.atualizar_estado(pasta, estado=ponte.PARADO, motivo=texto, parado_em=ponte.agora(), fim=ponte.agora())
@@ -1554,7 +1576,7 @@ async def _executar_lote(pasta: Path, fabrica=fabrica_sdk) -> dict:
                                 pasta,
                                 "aviso",
                                 "navegador liberado, mas o Claude in Chrome não apareceu na "
-                                "sessão (strict_mcp_config ou extensão desligada): o lote segue "
+                                "sessão (strict_mcp_config ou extensão desligada): a Sprint segue "
                                 "sem navegador",
                             )
                     if ev["tipo"] == "texto":
@@ -1678,10 +1700,13 @@ class ClienteFalso:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 1:
+    caminho_novo = argv[1:] == [ponte.MARCA_CIM]
+    if len(argv) != 1 and not caminho_novo:
         print("uso: python tools-bridge/ponte/executor.py <pasta da execução>", file=sys.stderr)
         return 2
     pasta = Path(argv[0]).resolve()
+    if caminho_novo and (pasta / ponte.CIM_CANCELADO).exists():
+        return 0  # a ponte desistiu do caminho novo e iniciou outro executor como antes: este sai sem tocar em nada
     fabrica = ClienteFalso if os.environ.get("PONTE_SDK_FALSO") == "1" else fabrica_sdk
     estado = asyncio.run(executar(pasta, fabrica))
     return 0 if estado.get("estado") != ponte.ERRO else 1

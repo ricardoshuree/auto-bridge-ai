@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -100,6 +101,8 @@ def _ponte_falsa(monkeypatch, request):
     é só um texto."""
     if not request.node.name.startswith("test_ponte_"):
         monkeypatch.setattr(diagnostico, "conferir_ponte", lambda cfg, **k: [diagnostico.Conferencia(OK, "a ponte responde (falsa)")])
+    if not request.node.name.startswith("test_grupo_"):  # o caminho novo de verdade só nos casos test_grupo_*
+        monkeypatch.setattr(diagnostico, "conferir_grupo", lambda cfg, **k: [diagnostico.Conferencia(OK, "a Sprint nasce fora do grupo (falso)")])
 
 
 # ── Tudo em dia ──────────────────────────────────────────────────────────────
@@ -375,7 +378,7 @@ def test_checagens_com_bilhete_no_molde_e_ok_com_o_lote(projeto):
     _crlf(projeto / "bridge-notes" / "ponte.md", PONTE_COM_BILHETE)
     [c] = _checagens(projeto)
     assert c.nivel == OK, c.linhas()
-    assert "molde 0 · cruzada 0 (Fase 1 · Lote 1)" in c.texto
+    assert "molde 0 · cruzada 0 (Fase 1 · Sprint 1)" in c.texto
 
 
 def test_checagens_com_achado_no_molde_e_aviso_com_a_tool(projeto):
@@ -540,7 +543,7 @@ def test_parada_desligada_no_doctor_nao_diz_nada(projeto, tmp_path, linha):
 
 @pytest.mark.parametrize(("linha", "nivel", "trechos"), [
     ("", OK, ("autonomia do chat desligada (campo autonomia ausente", 'Para ligar, acrescente a linha "autonomia: true"')),
-    ("autonomia: true\n", OK, ("autonomia do chat ligada (true)", "Entregue do dono")),
+    ("autonomia: true\n", OK, ("autonomia do chat ligada (true)", "Entregue do Product Owner")),
     ("autonomia: True\n", OK, ("autonomia do chat ligada (true)",)),
     ("autonomia: false\n", OK, ("autonomia do chat desligada (false): o chat só confere e conta",)),
     ("autonomia: sim\n", AVISO, ("autonomia inválido", "'sim' (é um texto, não true nem false)", "Vale false até corrigir")),
@@ -846,7 +849,7 @@ def test_revisoes_pasta_vazia_e_arquivo_valido_sao_ok(projeto):
         ({k: v for k, v in REVISAO_OK.items() if k != "hora"}, "falta o campo hora"),
         ({**REVISAO_OK, "correcoes_obrigatorias": -1}, "correcoes_obrigatorias negativo"),
         ({**REVISAO_OK, "sugestoes": "duas"}, "sugestoes não é um número inteiro"),
-        ({**REVISAO_OK, "lote": "20"}, "a revisão é de Fase 10 · Lote 20, não de Fase 10 · Lote 21: não vale"),
+        ({**REVISAO_OK, "lote": "20"}, "a revisão é de Fase 10 · Sprint 20, não de Fase 10 · Sprint 21: não vale"),
         ({**REVISAO_OK, "hora": "21:55"}, "hora ilegível"),
         ("{ não é json", "ilegível"),
         ([1, 2], "não é um objeto JSON"),
@@ -877,7 +880,7 @@ def test_revisao_e_a_mesma_regra_do_observa(projeto, monkeypatch):
 def test_revisao_sem_execucao_e_nome_invalido_e_leitura_que_falha(projeto, monkeypatch):
     _revisao(projeto, REVISAO_OK)  # sem placar nem estado.json desse id
     r = _revs(projeto)
-    assert r[0].nivel == AVISO and "não está nos placares nem nas execuções" in r[0].texto
+    assert r[0].nivel == AVISO and "não está nas Métricas nem nas execuções" in r[0].texto
     _revisao(projeto, REVISAO_OK, id_="nome com espaço")
     textos = [c.texto for c in _revs(projeto)]
     assert any("nome com espaço.json" in x and "id de execução inválido" in x for x in textos)
@@ -885,3 +888,78 @@ def test_revisao_sem_execucao_e_nome_invalido_e_leitura_que_falha(projeto, monke
     r = _revs(projeto)
     assert [c.nivel for c in r] == [AVISO] and "não conferidas" in r[0].texto and "sem o observa" in r[0].texto
 
+
+# ── A Sprint fora do grupo do Claude Desktop ─────────────────────────────────
+
+
+def test_grupo_de_verdade_inicia_um_programa_de_teste_e_o_encerra(projeto):
+    """Sem mudar nada: o programa de teste nasce pelo caminho novo, filho do WmiPrvSE.exe, e não fica no ar."""
+    import grupo
+    import psutil
+
+    antes = {p.pid for p in psutil.process_iter()}
+    r = diagnostico.conferir_grupo(diagnostico.conferir_bridge_yaml(projeto)[1])
+    if sys.platform != "win32":
+        assert r[0].nivel == OK and "fora do Windows" in r[0].texto
+        return
+    assert r[0].nivel == OK and "fora do grupo do Claude Desktop" in r[0].texto and "WmiPrvSE" in r[0].texto, r[0].linhas()
+    novos = [p for p in psutil.process_iter(["cmdline"]) if p.pid not in antes and str(grupo.ARQUIVO) in (p.info["cmdline"] or [])]
+    assert novos == []
+
+
+def test_grupo_que_nao_deu_vira_aviso_com_o_que_fazer(projeto):
+    cfg = diagnostico.conferir_bridge_yaml(projeto)[1]
+    r = diagnostico.conferir_grupo(cfg, testar=lambda: {"ok": False, "motivo": "o Windows não respondeu em 10 s"})
+    assert r[0].nivel == AVISO and "do jeito antigo" in r[0].texto and "não respondeu" in r[0].texto
+    assert "WMI" in r[0].acao
+    quebra = diagnostico.conferir_grupo(cfg, testar=lambda: 1 / 0)
+    assert quebra[0].nivel == AVISO and "ZeroDivisionError" in quebra[0].texto
+
+
+def test_grupo_e_a_ultima_sprint_com_o_caminho_guardado(projeto):
+    cfg = diagnostico.conferir_bridge_yaml(projeto)[1]
+    ok = lambda: {"ok": True, "conferido": True, "como": "fora da lista (teste)", "segundos": 0.6, "pai": "WmiPrvSE.exe",
+                  "variaveis": 60}  # noqa: E731
+    assert len(diagnostico.conferir_grupo(cfg, testar=ok)) == 1  # sem execução: só a linha do teste
+    antiga = cfg.execucoes / "20990101-000000-000001"
+    antiga.mkdir(parents=True)
+    (antiga / "estado.json").write_text(json.dumps({"estado": "terminado"}), encoding="utf-8")
+    assert len(diagnostico.conferir_grupo(cfg, testar=ok)) == 1  # execução de antes do caminho novo: nada
+    nova = cfg.execucoes / "20990101-000000-000002"
+    nova.mkdir()
+    (nova / "estado.json").write_text(json.dumps({"lancamento": {"caminho": "fora do grupo do Claude Desktop",
+                                                                 "conferencia": "fora"}}), encoding="utf-8")  # fmt: skip
+    r = diagnostico.conferir_grupo(cfg, testar=ok)
+    assert r[1].nivel == OK and "fora do grupo do Claude Desktop (conferido: fora do grupo)" in r[1].texto
+    (nova / "estado.json").write_text(json.dumps({"lancamento": {"caminho": "como antes", "motivo": "código 2: acesso negado",
+                                                                 "aviso": "Esta Sprint não sobrevive"}}), encoding="utf-8")  # fmt: skip
+    r = diagnostico.conferir_grupo(cfg, testar=ok)
+    assert r[1].nivel == AVISO and "nasceu como antes" in r[1].texto and "acesso negado" in r[1].texto
+    (nova / "estado.json").write_text(json.dumps({"lancamento": {"caminho": "fora do grupo do Claude Desktop",
+                                                                 "conferencia": "não conferido",
+                                                                 "motivo": "a lista do grupo não veio (TimeoutExpired)",
+                                                                 "aviso": "Não deu para confirmar"}}), encoding="utf-8")  # fmt: skip
+    r = diagnostico.conferir_grupo(cfg, testar=ok)
+    assert r[1].nivel == AVISO and "nasceu pelo caminho novo" in r[1].texto and "não deu para conferir" in r[1].texto
+    assert "não veio" in r[1].texto and "como antes" not in r[1].texto
+
+
+def test_grupo_nao_conferido_nao_vira_ok(projeto):
+    """O programa de teste nasceu, mas o grupo não foi conferido: ⚠️ dizendo que não conferiu e por quê, nunca ✅."""
+    cfg = diagnostico.conferir_bridge_yaml(projeto)[1]
+    r = diagnostico.conferir_grupo(cfg, testar=lambda: {"ok": True, "conferido": False, "pai": "WmiPrvSE.exe",
+                                                        "como": "o grupo do programa de teste tem o Claude Desktop e não deu para separar do grupo dele",
+                                                        "variaveis": 60, "segundos": 0.5})  # fmt: skip
+    assert r[0].nivel == AVISO and "não conferi" in r[0].texto and "não deu para separar" in r[0].texto
+    assert "nasce fora do grupo" not in r[0].texto and r[0].acao
+    sem_chave = diagnostico.conferir_grupo(cfg, testar=lambda: {"ok": True, "pai": "WmiPrvSE.exe", "variaveis": 60})
+    assert sem_chave[0].nivel == AVISO  # resposta sem "conferido" também não é ✅
+
+
+def test_grupo_conferido_diz_como_entre_parenteses(projeto):
+    cfg = diagnostico.conferir_bridge_yaml(projeto)[1]
+    r = diagnostico.conferir_grupo(cfg, testar=lambda: {"ok": True, "conferido": True, "pai": "WmiPrvSE.exe",
+                                                        "como": "fora da lista do grupo do Claude Desktop, lida depois de ele nascer",
+                                                        "variaveis": 60})  # fmt: skip
+    assert r[0].nivel == OK and "nasce fora do grupo do Claude Desktop" in r[0].texto
+    assert "(conferido: fora da lista do grupo" in r[0].texto

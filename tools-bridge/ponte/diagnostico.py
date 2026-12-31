@@ -37,6 +37,10 @@ Conferências:
     com erro). Nunca entrega, para nem grava nada: o processo sobe com PONTE_SO_LEITURA=1, e o
     andamento conta o PAROU de uma execução "rodando" cujo processo já morreu, sem gravá-lo (no
     chat, o andamento segue gravando);
+  - a Sprint fora do grupo do Claude Desktop (grupo.py): inicia pelo caminho novo (Win32_Process.Create) um
+    programa inofensivo numa pasta temporária, confere de quem ele é filho e se recebeu o ambiente inteiro, e o
+    encerra; ✅ deu, ⚠️ não deu (a Sprint nasce do jeito antigo e cai numa atualização do Claude Desktop); e a
+    última Sprint, quando ela guarda o caminho usado: ✅ fora do grupo, ⚠️ como antes, com o motivo;
   - CRLF nos arquivos de texto versionados de knowledge-bridge\, templates\, docs\, no doctor.ps1
     e no install.ps1 (e BOM nos .ps1, que rodam no Windows PowerShell 5.1);
   - as revisões do chat (bridge-notes\revisoes\, quando a pasta existe), com a regra do observa
@@ -68,6 +72,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import comum  # noqa: E402
 import configuracao  # noqa: E402
+import linha_fixa  # noqa: E402
 import registrar  # noqa: E402
 import yaml  # noqa: E402
 
@@ -112,8 +117,8 @@ def conferir_teto(dados: dict, arquivo: Path) -> list[Conferencia]:
     try:
         configuracao.teto_do_lote(dados, arquivo)
     except configuracao.LimiteInvalido as e:
-        return [Conferencia(ERRO, f"bridge.yaml: {e.campo} inválido: {e.valor!r} ({e.motivo}); o lote seguiria sem o aviso de custo",
-                            f"troque {e.campo} por um número em dólares maior que zero, ou null para lote sem aviso "
+        return [Conferencia(ERRO, f"bridge.yaml: {e.campo} inválido: {e.valor!r} ({e.motivo}); a Sprint seguiria sem o aviso de custo",
+                            f"troque {e.campo} por um número em dólares maior que zero, ou null para Sprint sem aviso "
                             "(aba Configurações do observa)")]  # fmt: skip
     except configuracao.ErroConfiguracao as e:
         return [Conferencia(ERRO, f"bridge.yaml: {e}", "corrija a seção custo do bridge.yaml (campo: valor)")]
@@ -140,11 +145,11 @@ def conferir_parada(dados: dict, arquivo: Path) -> list[Conferencia]:
     if teto is not None and parada <= teto:
         return [Conferencia(
             AVISO, f"bridge.yaml: {campo} ({configuracao.dinheiro(parada)}) menor ou igual ao aviso "
-                   f"custo.teto_lote_usd ({configuracao.dinheiro(teto)}): o lote para antes de passar do aviso",
+                   f"custo.teto_lote_usd ({configuracao.dinheiro(teto)}): a Sprint para antes de passar do aviso",
             "suba a parada acima do aviso, ou baixe o aviso, na aba Configurações do observa",
         )]  # fmt: skip
     return [Conferencia(OK, f"bridge.yaml: parada automática ligada em {configuracao.dinheiro(parada)} "
-                            "(no fim do item)")]  # fmt: skip
+                            "(no fim da tarefa)")]  # fmt: skip
 
 
 def conferir_autonomia(dados: dict, arquivo: Path) -> list[Conferencia]:
@@ -164,7 +169,7 @@ def conferir_autonomia(dados: dict, arquivo: Path) -> list[Conferencia]:
                                 "nível, logo depois do bloco projeto (modelo em templates\\bridge.yaml)")]  # fmt: skip
     if ligada:
         return [Conferencia(OK, "bridge.yaml: autonomia do chat ligada (true): a revisão do chat vale como o "
-                                "Entregue do dono, e o chat entrega o próximo lote da fila aprovada")]  # fmt: skip
+                                "Entregue do Product Owner, e o chat entrega a próxima Sprint da fila aprovada")]  # fmt: skip
     return [Conferencia(OK, "bridge.yaml: autonomia do chat desligada (false): o chat só confere e conta")]
 
 
@@ -194,7 +199,7 @@ def conferir_bridge_yaml(raiz: Path) -> tuple[list[Conferencia], configuracao.Co
     if aposentado:
         saida.append(Conferencia(
             AVISO, f"bridge.yaml: {aposentado}",
-            f"tire a linha custo.{configuracao.CAMPO_APOSENTADO} do bridge.yaml; para parar um lote, use o "
+            f"tire a linha custo.{configuracao.CAMPO_APOSENTADO} do bridge.yaml; para parar uma Sprint, use o "
             "botão Parar da aba Ao vivo do observa",
         ))  # fmt: skip
     return saida, cfg
@@ -601,7 +606,7 @@ def _observa():
     return observa
 
 
-ACAO_REVISAO = ("regrave o arquivo pelo molde knowledge-bridge\\modelos\\revisao.md (etapa e lote da execução, hora "
+ACAO_REVISAO = ("regrave o arquivo pelo molde knowledge-bridge\\modelos\\revisao.md (etapa e Sprint (campo lote) da execução, hora "
                 "com fuso, correcoes_obrigatorias e sugestoes inteiros), ou peça ao chat que grave de novo")  # fmt: skip
 
 
@@ -628,7 +633,7 @@ def conferir_revisoes(cfg: configuracao.Configuracao) -> list[Conferencia]:
         if isinstance(dados, str):
             defeito = dados
         elif ex is None:
-            defeito = "a execução deste id não está nos placares nem nas execuções: não dá para conferir a etapa e o lote"
+            defeito = "a execução deste id não está nas Métricas nem nas execuções: não dá para conferir a etapa e a Sprint"
         else:
             defeito = ob.defeito_da_revisao(dados, ex.get("etapa"), ex.get("lote"))
         if defeito:
@@ -801,7 +806,7 @@ def conferir_tester(cfg: configuracao.Configuracao) -> list[Conferencia]:
     if c.invalido:
         saida.append(Conferencia(AVISO, f"bridge.yaml: {c.invalido}",
                                  "corrija no bridge.yaml (tester: true ou false no primeiro nível; partes_testes uma lista "
-                                 "de comandos; preparo_testes um comando ou null): vale no lote seguinte"))  # fmt: skip
+                                 "de comandos; preparo_testes um comando ou null): vale na Sprint seguinte"))  # fmt: skip
     elif not c.ligado:
         try:
             dados = configuracao.ler_dados(cfg.arquivo)
@@ -825,11 +830,11 @@ def conferir_tester(cfg: configuracao.Configuracao) -> list[Conferencia]:
         saida += _testes_esquecidos(cfg)
     for aviso in c.avisos:
         if aviso != c.invalido:
-            saida.append(Conferencia(AVISO, f"bridge.yaml: {aviso}", "corrija no bridge.yaml: vale no lote seguinte"))
+            saida.append(Conferencia(AVISO, f"bridge.yaml: {aviso}", "corrija no bridge.yaml: vale na Sprint seguinte"))
     for s in sobras:
         saida.append(Conferencia(AVISO, f"cópia do tester que sobrou da execução {s['execucao']}: {s['caminho']}",
                                  f"na raiz do projeto, rode: git worktree remove --force \"{s['caminho']}\" (ou deixe: o "
-                                 "tester do próximo lote tira as sobras ao subir)"))  # fmt: skip
+                                 "tester da próxima Sprint tira as sobras ao subir)"))  # fmt: skip
     return saida
 
 
@@ -847,7 +852,7 @@ def _testes_esquecidos(cfg: configuracao.Configuracao) -> list[Conferencia]:
     return [Conferencia(AVISO, f"tester: {arq.relative_to(raiz)} não está em nenhuma parte (execucao.partes_testes): "
                                "o tester não roda este arquivo de teste",
                         "acrescente o arquivo (ou a pasta dele) a uma parte de execucao.partes_testes no bridge.yaml, "
-                        "ou uma parte nova com ele: vale no lote seguinte") for arq in fora]  # fmt: skip
+                        "ou uma parte nova com ele: vale na Sprint seguinte") for arq in fora]  # fmt: skip
 
 
 def _revisor():
@@ -870,10 +875,10 @@ def conferir_revisor(cfg: configuracao.Configuracao) -> list[Conferencia]:
         return [Conferencia(AVISO, f"revisor não conferido: {_falhou('a leitura', e)}", "rode o doctor de novo")]
     if c.avisos:
         return [Conferencia(AVISO, f"bridge.yaml: {a}", "corrija no bridge.yaml (revisor: true ou false no primeiro nível): "
-                                                        "vale no lote seguinte") for a in c.avisos]  # fmt: skip
+                                                        "vale na Sprint seguinte") for a in c.avisos]  # fmt: skip
     if c.ligado:
-        return [Conferencia(OK, "bridge.yaml: revisor ligado (true): no fim do lote, depois do tester, outro Claude só de "
-                                "leitura revisa a entrega e grava um parecer, que é apoio (custo à parte do lote)")]  # fmt: skip
+        return [Conferencia(OK, "bridge.yaml: revisor ligado (true): no fim da Sprint, depois do tester, outro Claude só de "
+                                "leitura revisa a entrega e grava um parecer, que é apoio (custo à parte da Sprint)")]  # fmt: skip
     if r.CAMPO in (dados if isinstance(dados, dict) else {}):
         return [Conferencia(OK, "bridge.yaml: revisor desligado (false): sem revisor; a revisão do chat segue como antes")]
     return [Conferencia(OK, f"bridge.yaml: revisor desligado (campo {r.CAMPO} ausente). Para ligar, acrescente a linha "
@@ -901,30 +906,30 @@ def conferir_fila(cfg: configuracao.Configuracao) -> list[Conferencia]:
     n = len(bilhetes)
     esperam = "nenhum bilhete esperando" if n == 0 else f"{n} bilhete(s) esperando ({', '.join(b for b, _ in bilhetes)})"
     if n and not comecou:  # a mesma regra do andamento e da aba Ao vivo (fila.situacao_da_fila)
-        esperam += "; aguardando: a fila começa quando o primeiro lote for entregue"
+        esperam += "; aguardando: a fila começa quando a primeira Sprint for entregue"
     elif n and situacao == f.AGUARDANDO:  # um lote fora da fila rodando: ele conta como o primeiro, e a fila decide no fim
-        esperam += "; o lote em curso é o primeiro da fila: ela decide no fim dele"
+        esperam += "; a Sprint em curso é a primeira da fila: ela decide no fim dela"
     elif n and situacao not in (f.PAROU, f.CAIU):
         esperam += f"; a fila está em curso ({situacao})"
     saida = []
     if c.avisos:
         saida += [Conferencia(AVISO, f"bridge.yaml: {a} {esperam}", "corrija no bridge.yaml (fila: true ou false no primeiro "
-                                                                  "nível): vale no fim do lote seguinte") for a in c.avisos]  # fmt: skip
+                                                                  "nível): vale no fim da Sprint seguinte") for a in c.avisos]  # fmt: skip
     elif c.ligado:
-        saida.append(Conferencia(OK, "bridge.yaml: fila de bilhetes ligada (true): até 3 lotes aprovados rodam um depois do "
-                                     f"outro e param ao primeiro sinal ruim; {esperam}"))  # fmt: skip
+        saida.append(Conferencia(OK, "bridge.yaml: fila de bilhetes ligada (true): até 3 Sprints aprovadas rodam uma depois da "
+                                     f"outra e param ao primeiro sinal ruim; {esperam}"))  # fmt: skip
     elif f.CAMPO in (dados if isinstance(dados, dict) else {}):
-        saida.append(Conferencia(OK, f"bridge.yaml: fila de bilhetes desligada (false): cada lote espera o chat entregar; {esperam}"))
+        saida.append(Conferencia(OK, f"bridge.yaml: fila de bilhetes desligada (false): cada Sprint espera o chat entregar; {esperam}"))
     else:
         saida.append(Conferencia(OK, f"bridge.yaml: fila de bilhetes desligada (campo {f.CAMPO} ausente); {esperam}. Para "
                                      f"ligar, acrescente a linha \"{f.CAMPO}: true\" no primeiro nível, logo depois do "
                                      "revisor (modelo em templates\\bridge.yaml)"))  # fmt: skip
     if n and situacao in (f.PAROU, f.CAIU):
         saida.append(Conferencia(AVISO, f"fila: a fila parou: {motivo or 'sem motivo dito'}",
-                                 "o chat revisa os lotes da fila e decide com o dono; nada recomeça sozinho"))  # fmt: skip
+                                 "o chat revisa as Sprints da fila e decide com o Product Owner; nada recomeça sozinho"))  # fmt: skip
     if n > f.MAXIMO_ESPERANDO:
-        saida.append(Conferencia(AVISO, f"fila: {n} bilhetes esperando, e o máximo é {f.MAXIMO_ESPERANDO} (com o primeiro, "
-                                        f"{f.MAXIMO_LOTES} lotes): a fila para no fim do lote",
+        saida.append(Conferencia(AVISO, f"fila: {n} bilhetes esperando, e o máximo é {f.MAXIMO_ESPERANDO} (com a primeira, "
+                                        f"{f.MAXIMO_LOTES} Sprints): a fila para no fim da Sprint",
                                  "deixe no máximo 2 arquivos em bridge-notes\\fila\\"))  # fmt: skip
     for nome, achados in bilhetes:
         if achados:
@@ -963,7 +968,7 @@ def conferir_checagens(cfg: configuracao.Configuracao) -> list[Conferencia]:
         try:
             b, achados = molde.conferir_texto(texto)
             el = b.etapa_lote()
-            lote = f" ({el[0]} · Lote {el[1]})" if el else ""
+            lote = f" ({linha_fixa.nome_na_tela(el[0], el[1])})" if el else ""
             partes.append(f"molde {len(achados)}")
             achou = achou or bool(achados)
         except Exception as e:  # noqa: BLE001
@@ -991,6 +996,71 @@ def conferir_checagens(cfg: configuracao.Configuracao) -> list[Conferencia]:
     return [Conferencia(OK, f"checagens sem achado: {texto_linha}")]
 
 
+# ── A Sprint fora do grupo do Claude Desktop (grupo.py) ──────────────────────
+
+ACAO_GRUPO = ("um antivírus ou uma política do computador pode estar barrando o WMI (Win32_Process.Create); a Sprint "
+              "funciona como antes, só não sobrevive a uma atualização do Claude Desktop")  # fmt: skip
+ACAO_NAO_CONFERIDO = ("rode o doctor de novo; se seguir assim, a Sprint funciona igual, mas pode não sobreviver a uma "
+                      "atualização do Claude Desktop")  # fmt: skip
+
+
+def _grupo():
+    import grupo
+
+    return grupo
+
+
+def conferir_grupo(cfg: configuracao.Configuracao, testar=None) -> list[Conferencia]:
+    """Se aqui a Sprint nasce fora do grupo de processos do Claude Desktop. Sem mudar nada no computador: inicia
+    pelo caminho novo um programa inofensivo, confere de quem ele é filho, se recebeu o ambiente inteiro e se ficou
+    fora do grupo, e o encerra (grupo.testar_caminho_novo). ✅ só depois de conferir o grupo; ⚠️ não conferi (e por
+    quê); ⚠️ não deu (a Sprint nasce do jeito antigo e cai numa atualização). E a última Sprint, quando ela guarda o
+    caminho usado (campo lancamento do estado.json): ✅ fora; ⚠️ não conferido; ⚠️ como antes."""
+    try:
+        r = (testar or _grupo().testar_caminho_novo)()
+    except Exception as e:  # noqa: BLE001 (a conferência quebrada vira aviso)
+        r = {"ok": False, "motivo": f"{type(e).__name__}: {e}"}
+    if r.get("fora_do_windows"):
+        saida = [Conferencia(OK, "fora do Windows, a Sprint nasce como sempre (o grupo do Claude Desktop é do Windows)")]
+    elif r.get("ok") and r.get("conferido") is True:
+        pai = f", filho do {r['pai']} (não do Claude Desktop)" if r.get("pai") else ""
+        saida = [Conferencia(OK, f"a Sprint nasce fora do grupo do Claude Desktop: o caminho novo iniciou um programa de teste"
+                                 f"{pai}, sem janela, com o ambiente inteiro "
+                                 f"({r.get('variaveis')} variáveis), conferiu o grupo (conferido: {r.get('como')}) "
+                                 "e o encerrou")]  # fmt: skip
+    elif r.get("ok"):
+        saida = [Conferencia(AVISO, "o caminho novo iniciou um programa de teste, mas não conferi se ele ficou fora do "
+                                    f"grupo do Claude Desktop ({r.get('como') or 'o teste não disse como conferir'})",
+                             ACAO_NAO_CONFERIDO)]  # fmt: skip
+    else:
+        saida = [Conferencia(AVISO, "aqui a Sprint nasce do jeito antigo, dentro do grupo do Claude Desktop, e cai se ele se "
+                                    f"atualizar: o caminho novo não deu ({r.get('motivo')})", ACAO_GRUPO)]  # fmt: skip
+    return saida + _caminho_da_ultima(cfg)
+
+
+def _caminho_da_ultima(cfg: configuracao.Configuracao) -> list[Conferencia]:
+    base = cfg.execucoes
+    pastas = sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() else []
+    if not pastas:
+        return []
+    try:
+        lanc = json.loads((pastas[-1] / "estado.json").read_text(encoding="utf-8")).get("lancamento")
+    except (OSError, ValueError):
+        return []
+    if not isinstance(lanc, dict) or not lanc.get("caminho"):
+        return []  # execução de antes do caminho novo: nada a dizer
+    nome = pastas[-1].name
+    if lanc.get("conferencia") == "não conferido":
+        return [Conferencia(AVISO, f"a última Sprint ({nome}) nasceu pelo caminho novo, mas não deu para conferir se "
+                                   f"ficou fora do grupo do Claude Desktop: {lanc.get('motivo')}", ACAO_NAO_CONFERIDO)]  # fmt: skip
+    if lanc.get("aviso"):
+        return [Conferencia(AVISO, f"a última Sprint ({nome}) nasceu como antes, dentro do grupo do Claude Desktop: "
+                                   f"{lanc.get('motivo')}", ACAO_GRUPO)]  # fmt: skip
+    conf = {"fora": "conferido: fora do grupo", "sem grupo": "sem grupo do Claude Desktop a deixar",
+            "acabou": "terminou antes da conferência"}.get(lanc.get("conferencia"), lanc.get("conferencia") or "")  # fmt: skip
+    return [Conferencia(OK, f"a última Sprint ({nome}): {lanc['caminho']}" + (f" ({conf})" if conf else ""))]
+
+
 # ── Tudo ─────────────────────────────────────────────────────────────────────
 
 
@@ -1004,6 +1074,7 @@ def diagnosticar(raiz: Path, config: Path | None) -> list[Conferencia]:
         saida += conferir_desktop(cfg, config)
         saida += conferir_ponte(cfg)
         saida += conferir_porta_observa(cfg, config)
+        saida += conferir_grupo(cfg)
     if cfg is not None:
         saida += conferir_revisoes(cfg)
         saida += conferir_tester(cfg)

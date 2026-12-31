@@ -179,7 +179,7 @@ def freio_aposentado(dados: dict, arquivo: Path | None = None) -> str | None:
     onde = f"{ARQUIVO} ({arquivo})" if arquivo else ARQUIVO
     return (
         f"custo.{CAMPO_APOSENTADO}: {custo[CAMPO_APOSENTADO]!r} no {onde} não tem efeito: o campo foi "
-        "aposentado e o lote não para sozinho por ele. Para parar um lote, use o botão Parar da aba "
+        "aposentado e a Sprint não para sozinha por ele. Para parar uma Sprint, use o botão Parar da aba "
         f"Ao vivo do observa (ou ligue a parada automática, custo.{CAMPO_PARADA}, na aba Configurações). "
         f"Pode tirar a linha do {ARQUIVO}."
     )
@@ -191,7 +191,7 @@ def parada_do_lote(dados: dict, arquivo: Path) -> float | None:
     custo = _custo(dados, arquivo)
     if custo is None or CAMPO_PARADA not in custo:
         return None
-    return _limite(custo, CAMPO_PARADA, arquivo, "lote sem parada automática")
+    return _limite(custo, CAMPO_PARADA, arquivo, "Sprint sem parada automática")
 
 
 # ── A autonomia do chat ─────────────────────────────────────────────────────
@@ -215,8 +215,8 @@ def _aviso_autonomia(arquivo, valor, motivo: str) -> str:
     onde = f"{ARQUIVO} ({arquivo})" if arquivo else ARQUIVO
     return (
         f"{CAMPO_AUTONOMIA} inválido no {onde}: {valor!r} ({motivo}). Vale false até corrigir: escreva "
-        f"{CAMPO_AUTONOMIA}: true (a revisão do chat vale como o Entregue do dono e o chat entrega o próximo "
-        f"lote da fila aprovada) ou {CAMPO_AUTONOMIA}: false (o chat só confere e conta), no primeiro nível do "
+        f"{CAMPO_AUTONOMIA}: true (a revisão do chat vale como o Entregue do Product Owner e o chat entrega a próxima "
+        f"Sprint da fila aprovada) ou {CAMPO_AUTONOMIA}: false (o chat só confere e conta), no primeiro nível do "
         f"{ARQUIVO}."
     )
 
@@ -258,7 +258,7 @@ def teto_do_lote(dados: dict, arquivo: Path) -> float | None:
     custo = _custo(dados, arquivo)
     if custo is None or "teto_lote_usd" not in custo:
         return None
-    return _limite(custo, "teto_lote_usd", arquivo, "lote sem aviso")
+    return _limite(custo, "teto_lote_usd", arquivo, "Sprint sem aviso")
 
 
 # ── O quadro do Backlog.md ──────────────────────────────────────────────────
@@ -435,17 +435,17 @@ def ler_card(texto: str) -> tuple[dict, str]:
     (título com dois-pontos ou aspas sai inteiro); sem cabeçalho legível → ErroConfiguracao."""
     linhas = texto.replace("\r\n", "\n").lstrip("\ufeff").split("\n")
     if not linhas or linhas[0].strip() != "---":
-        raise ErroConfiguracao("card sem o cabeçalho entre linhas ---")
+        raise ErroConfiguracao("Item do Backlog sem o cabeçalho entre linhas ---")
     try:
         fim = next(i for i in range(1, len(linhas)) if linhas[i].strip() == "---")
     except StopIteration as e:
-        raise ErroConfiguracao("card com o cabeçalho sem a linha --- do fim") from e
+        raise ErroConfiguracao("Item do Backlog com o cabeçalho sem a linha --- do fim") from e
     try:
         cabecalho = yaml.safe_load("\n".join(linhas[1:fim])) or {}
     except yaml.YAMLError as e:
-        raise ErroConfiguracao(f"cabeçalho do card ilegível: {e}") from e
+        raise ErroConfiguracao(f"cabeçalho do Item do Backlog ilegível: {e}") from e
     if not isinstance(cabecalho, dict):
-        raise ErroConfiguracao("cabeçalho do card não é um mapa YAML (campo: valor)")
+        raise ErroConfiguracao("cabeçalho do Item do Backlog não é um mapa YAML (campo: valor)")
     return cabecalho, "\n".join(linhas[fim + 1:])
 
 

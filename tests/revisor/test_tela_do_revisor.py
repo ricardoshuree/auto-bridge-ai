@@ -107,7 +107,7 @@ def test_as_seis_situacoes_pela_rota(notas, nome):
     if nome == "desligado":
         assert b is None
         return
-    esperado = {"esperando": ("Esperando o lote", "none"), "lendo": ("Lendo", "run"), "sem_correcao": ("Sem correção", "ok"),
+    esperado = {"esperando": ("Esperando a Sprint", "none"), "lendo": ("Lendo", "run"), "sem_correcao": ("Sem correção", "ok"),
                 "com_correcao": ("Com correção", "laranja"), "nao_revisou": ("Não revisou", "warn")}[nome]  # fmt: skip
     assert (b["situacao"], b["titulo"], b["cor"]) == (nome, *esperado)
     if nome != "esperando":

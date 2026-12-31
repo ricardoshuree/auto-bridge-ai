@@ -574,7 +574,7 @@ def test_lote_rodando_noutra_ponte_vira_aviso_sem_impedir(tmp_path, git_global):
     p = _projeto(tmp_path)
     r = rodar(p, git_global, antes="$script:Outros = @([pscustomobject]@{ servidor = 'ponte-vizinha'; raiz = 'C:\\vizinha'; porta_observa = 8710; rodando = '20261224-1' })")
     assert r["ultima"] == "INSTALAÇÃO PRONTA", r["saida"]
-    assert any("lote rodando na ponte ponte-vizinha" in x for x in r["linhas"] if x.startswith(AVISO))
+    assert any("Sprint rodando na ponte ponte-vizinha" in x for x in r["linhas"] if x.startswith(AVISO))
     assert any("ponte-vizinha" in a for a in _json(p)["avisos"])
 
 
@@ -707,7 +707,7 @@ def test_o_prompt_avisa_da_autonomia_na_etapa_3_e_passa_a_escolha_na_etapa_5():
     opção -Autonomia 'desligada', que o install.ps1 aceita."""
     bloco = _bloco_do_prompt()
     etapa3 = bloco.split("ETAPA 3 · ", 1)[1].split("ETAPA 4 · ", 1)[0]
-    for t in ("a autonomia do chat nasce ligada", 'a sua revisão vale como o meu "Entregue"', "você manda o próximo lote dessa fila",
+    for t in ("a autonomia do chat nasce ligada", 'a sua revisão vale como o meu "Entregue"', "você manda a próxima Sprint dessa fila",
               "Ela nunca permite: publicar no GitHub público, reiniciar programas, aprovar pedido de permissão",
               "Desligada, você só confere e conta", "autonomia: true por autonomia: false", "Pergunte se ela fica ligada."):  # fmt: skip
         assert t in etapa3, t
@@ -724,7 +724,7 @@ def test_o_prompt_avisa_do_revisor_na_etapa_3_e_passa_a_escolha_na_etapa_5():
     bloco = _bloco_do_prompt()
     etapa3 = bloco.split("ETAPA 3 · ", 1)[1].split("ETAPA 4 · ", 1)[0]
     for t in ("o revisor nasce ligado", "sem poder gravar nada", "O parecer é apoio", "a revisão do chat continua sendo a que vale",
-              "à parte do custo do lote", "revisor: true por revisor: false"):  # fmt: skip
+              "à parte do custo da Sprint", "revisor: true por revisor: false"):  # fmt: skip
         assert t in etapa3, t
     assert etapa3.count("Pergunte se ele fica ligado.") == 2
     etapa5 = bloco.split("ETAPA 5 · ", 1)[1].split("ETAPA 6 · ", 1)[0]
@@ -738,8 +738,8 @@ def test_o_prompt_avisa_da_fila_na_etapa_3_e_passa_a_escolha_na_etapa_5():
     revisa todos no fim, como desligar e a pergunta; etapa 5: a opção -Fila 'desligada', que o install.ps1 aceita."""
     bloco = _bloco_do_prompt()
     etapa3 = bloco.split("ETAPA 3 · ", 1)[1].split("ETAPA 4 · ", 1)[0]
-    for t in ("a fila de bilhetes nasce ligada", "até 3 lotes", "sem nenhuma ressalva", "se eu clicar em Parar",
-              "Nada vai para a linha principal", "você revisa todos os lotes dela", "fila: true por fila: false",
+    for t in ("a fila de bilhetes nasce ligada", "até 3 Sprints", "sem nenhuma ressalva", "se eu clicar em Parar",
+              "Nada vai para a linha principal", "você revisa todas as Sprints dela", "fila: true por fila: false",
               "Pergunte se ela fica ligada."):  # fmt: skip
         assert t in etapa3, t
     etapa5 = bloco.split("ETAPA 5 · ", 1)[1].split("ETAPA 6 · ", 1)[0]
@@ -753,7 +753,7 @@ def test_o_prompt_avisa_do_tester_na_etapa_3_e_passa_a_escolha_na_etapa_5():
     desligar e a pergunta; etapa 5: a opção -Tester 'desligado', que o install.ps1 aceita."""
     bloco = _bloco_do_prompt()
     etapa3 = bloco.split("ETAPA 3 · ", 1)[1].split("ETAPA 4 · ", 1)[0]
-    for t in ("o tester nasce ligado", "um programa, que não usa o modelo", "o lote só fecha com o último commit passando",
+    for t in ("o tester nasce ligado", "um programa, que não usa o modelo", "a Sprint só fecha com o último commit passando",
               "Pergunte o comando de testes", "se a suíte se divide em partes", "preparo", "tester: true por tester: false",
               "Pergunte se ele fica ligado."):  # fmt: skip
         assert t in etapa3, t
@@ -1117,7 +1117,7 @@ def test_as_novidades_comecam_pela_versao_do_bridge_yaml_e_vao_da_mais_nova_para
     texto = LEIAME[idioma].read_text(encoding="utf-8")
     secao = texto.split("\n" + titulo, 1)[1].split("\n## ", 1)[0]
     versoes = re.findall(r"(?m)^### (\d+)\.(\d+)\.(\d+)\s*$", secao)
-    assert [".".join(v) for v in versoes] == ["0.6.1", "0.6.0", "0.5.1", "0.5.0", "0.4.0", "0.3.0", "0.2.0"]
+    assert [".".join(v) for v in versoes] == ["0.7.0", "0.6.1", "0.6.0", "0.5.1", "0.5.0", "0.4.0", "0.3.0", "0.2.0"]
     atual = re.search(r"(?m)^versao_metodo:\s*(\S+)", (RAIZ / "bridge.yaml").read_text(encoding="utf-8")).group(1)
     assert ".".join(versoes[0]) == atual
     assert versoes == sorted(versoes, key=lambda v: tuple(map(int, v)), reverse=True)
@@ -1137,7 +1137,7 @@ def test_o_roteiro_a_pergunta_se_o_repositorio_e_publico_e_o_ingles_diz_reach_ob
     roteiro = " ".join((RAIZ / "docs" / "instalacao" / "a-projeto-novo.md").read_text(encoding="utf-8").split())
     passo5 = roteiro.split("## Passo 5", 1)[1].split("## Passo 6", 1)[0]
     assert ("Se o bilhete envia o projeto a um repositório remoto, e ninguém perguntou ainda, pergunte se ele é público. "
-            "Se for, ou se o dono não souber, avise que qualquer pessoa verá a pasta `auto-bridge` inteira. "
+            "Se for, ou se o Product Owner não souber, avise que qualquer pessoa verá a pasta `auto-bridge` inteira. "
             "Sem resposta clara, não envia.") in passo5
     en = LEIAME["en"].read_text(encoding="utf-8")
     assert "reach observa and the bridge" in en and "the observa" not in en
@@ -1172,3 +1172,21 @@ def test_os_desenhos_sao_xml_valido_sem_nada_de_fora(nome, sufixo):
     assert not re.search(r"(?i)https?:|<script|<image|<foreignObject|@import|url\(\s*['\"]?(?!#)|\bon\w+\s*=|<!ENTITY|<!DOCTYPE", sem_ns), arq.name
     assert not re.search(r"(?i)(?:xlink:)?href\s*=\s*[\"'](?!#)", sem_ns), arq.name
     assert [x for x in raiz.iter() if x.tag.endswith("}text")], "desenho sem texto"
+
+
+def test_toda_declaracao_da_versao_e_a_do_bridge_yaml():
+    """A versão se declara em sete lugares: o bridge.yaml (versao_metodo), o iniciar.py (VERSAO_PADRAO), o pyproject.toml
+    e o uv.lock das ferramentas, a primeira das Novidades nos dois README e a primeira seção "Da X para a Y" do docs\\04.
+    Todas iguais: nenhuma fica na versão anterior quando a versão muda."""
+    atual = re.search(r"(?m)^versao_metodo:\s*(\S+)", (RAIZ / "bridge.yaml").read_text(encoding="utf-8")).group(1)
+    tb = RAIZ / "tools-bridge"
+    achadas = {
+        "iniciar.py": re.search(r'(?m)^VERSAO_PADRAO = "([^"]+)"', (tb / "iniciar" / "iniciar.py").read_text(encoding="utf-8")).group(1),
+        "pyproject.toml": re.search(r'(?m)^version = "([^"]+)"', (tb / "pyproject.toml").read_text(encoding="utf-8")).group(1),
+        "uv.lock": re.search(r'(?m)^name = "tools-bridge"\nversion = "([^"]+)"', (tb / "uv.lock").read_text(encoding="utf-8")).group(1),
+        "docs\\04": re.search(r"(?m)^## Da \S+ para a (\S+)\s*$", (RAIZ / "docs" / "04-atualizar-o-metodo.md").read_text(encoding="utf-8")).group(1),
+    }  # fmt: skip
+    for idioma, arq in LEIAME.items():
+        achadas[f"README {idioma}"] = re.search(r"(?m)^### (\d+\.\d+\.\d+)\s*$", arq.read_text(encoding="utf-8")).group(1)
+    assert {k: v for k, v in achadas.items() if v != atual} == {}, (atual, achadas)
+

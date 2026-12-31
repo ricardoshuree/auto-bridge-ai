@@ -131,7 +131,7 @@ function Cortar([string]$texto, [int]$n = 100) {
 }
 
 $ultimoTexto = $null  # o último texto do Claude mostrado, para não repetir no "Final"
-$EtapaLote = "? · Lote ?"  # trocado pela etapa e lote da execução, depois de escolhê-la
+$EtapaLote = "? · Sprint ?"  # trocado pela etapa e Sprint da execução, depois de escolhê-la (o nome da tela: Sprint, Release)
 
 function Comando-Antigo([string]$texto) {
     # "Bash: python - <<'EOF' p=... (tudo numa linha)" → "python - <<'EOF' …"; $null se não for
@@ -173,7 +173,7 @@ function Primeiro-Pendente {
     if (-not (Test-Path -LiteralPath $Andamento)) { return $null }
     $dentro = $false
     foreach ($l in [System.IO.File]::ReadAllLines($Andamento, $utf8)) {
-        if ($l -match '^## ') { $dentro = $l -match '^## Itens do lote atual'; continue }
+        if ($l -match '^## ') { $dentro = $l -match '^## Itens d(o lote|a Sprint) atual'; continue }
         if ($dentro -and $l -match '^\s*[-*]\s*\[ \]\s*(.+)$') { return $Matches[1].Trim() }
     }
     return $null
@@ -251,7 +251,7 @@ $fonte = Ler-Json (Join-Path $pasta "pedido.json")
 if (-not ($fonte -and $fonte.lote)) { $fonte = Ler-Json (Join-Path $pasta "estado.json") }
 $etapa = if ($fonte -and $fonte.etapa) { [string]$fonte.etapa } else { "?" }
 $lote = if ($fonte -and $fonte.lote) { [string]$fonte.lote } else { "?" }
-$EtapaLote = "$etapa · Lote $lote"
+$EtapaLote = "$($etapa -replace '^Onda ', 'Release ') · Sprint $lote"
 try { $Host.UI.RawUI.WindowTitle = "Ponte ao vivo · $EtapaLote" } catch { }
 Escrever (Linha (Hora-Agora) "Ponte" ("ao vivo · execução {0} · fechar esta janela não para nada" -f $execId)) "DarkCyan"
 
@@ -315,7 +315,7 @@ while ($true) {
         $parou = [pscustomobject]@{ ultimo_evento = $hora; primeiro_pendente = (Primeiro-Pendente) }
     }
     if ($parou) {
-        $pend = if ($parou.primeiro_pendente) { "$($parou.primeiro_pendente) sem [x]" } else { "nenhum item sem [x]" }
+        $pend = if ($parou.primeiro_pendente) { "$($parou.primeiro_pendente) sem [x]" } else { "nenhuma tarefa sem [x]" }
         $ult = if ($parou.ultimo_evento) { [string]$parou.ultimo_evento } else { "?" }
         $horaParou = if ($parou.hora) { Hora-De $parou.hora } else { Hora-Agora }
         Escrever (Linha $horaParou "PAROU" ("o processo não existe mais · último evento {0} · {1}" -f $ult, $pend)) "Red"

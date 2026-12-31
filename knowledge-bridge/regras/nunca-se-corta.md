@@ -13,10 +13,10 @@
 ## Para que serve
 
 O método pede o mínimo de código que resolve (escada D1, auditoria F1). Esta lista diz o que **nunca** entra nesse
-corte: nem para simplificar, nem para caber no lote, nem na auditoria de excesso. Um item desta lista só sai com
-decisão explícita do dono, registrada no DET.
+corte: nem para simplificar, nem para caber na Sprint, nem na auditoria de excesso. Um item desta lista só sai com
+decisão explícita do Product Owner, registrada no DET.
 
-Na especificação, a lista é confirmada a cada DET (E4); antes do Portão 2, a checagem cruzada confirma que nenhum item
+Na especificação, a lista é confirmada a cada DET (E4); antes do Gate 2, a checagem cruzada confirma que nenhuma tarefa
 do bilhete a contraria (ideia da "constitution" do GitHub Spec Kit).
 
 ## A lista genérica
@@ -26,7 +26,7 @@ do bilhete a contraria (ideia da "constitution" do GitHub Spec Kit).
 2. **Erro que evita perda de dado.** Verificação, trava ou recusa que impede gravar por cima, apagar ou corromper um
    dado nunca é retirada para simplificar.
 3. **Segurança.** Autenticação, permissão, segredo fora do código e do git, e qualquer proteção já existente ficam.
-4. **O que o dono pediu.** Requisito aprovado pelo dono não é cortado pelo agente; se não couber no lote, vira
+4. **O que o Product Owner pediu.** Requisito aprovado pelo Product Owner não é cortado pelo agente; se não couber na Sprint, vira
    pendência declarada, não sumiço.
 5. **Regras de gravação.** Backup antes de alterar, sha256 antes e depois, fim de linha preservado, arquivo completo e
    quarentena em vez de apagar (`knowledge-bridge\regras\trabalho.md`, seção 2).
@@ -35,7 +35,7 @@ do bilhete a contraria (ideia da "constitution" do GitHub Spec Kit).
 
 As regras do domínio **não** entram nesta lista nem em nenhum arquivo do método. Cada projeto declara as suas no
 `bridge.yaml`, no campo `regras_do_dominio`. Elas valem como esta lista: nunca se cortam, e sair delas é decisão do
-dono.
+Product Owner.
 
 ```yaml
 regras_do_dominio:              # a lista "nunca se corta" do projeto

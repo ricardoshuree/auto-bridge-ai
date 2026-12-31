@@ -1,16 +1,17 @@
 """A aba Backlog com a página servida de verdade (o quadro, o detalhe do card e a busca).
 
 Teste por risco: o observa de verdade (http.server) numa porta livre, sobre um quadro de mentira em pasta temporária
-(nunca o do modelo), e o Edge sem janela dirigido pelo protocolo de depuração (Node, com o cdp_avaliar.mjs). Confere:
+(nunca o do modelo), e o navegador sem janela dirigido pelo protocolo de depuração (Node, com o cdp_avaliar.mjs). Confere:
 "<projeto> · Backlog" no título e na aba do navegador; as colunas do quadro, também as próprias; card com HTML no
 título, na descrição e no nome da coluna, sempre escapado; busca; detalhe ao clicar, com especificação, bilhete,
 custo e testes; a atualização não perde o card aberto nem a busca; muitos cards numa coluna: a página rola, sem
-cortar; sem quadro; claro e escuro; 1280 e 600; só teclado. Sem Edge ou sem Node, o teste é pulado (com o motivo).
+cortar; sem quadro; claro e escuro; 1280 e 600; só teclado. Sem Brave, Chrome nem Edge, ou sem Node, o teste é pulado (com o motivo).
 """
 
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -26,12 +27,17 @@ sys.path.insert(0, str(RAIZ / "tools-bridge" / "observa"))
 
 import observa  # noqa: E402
 
-EDGE = next((p for p in (Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
-                         Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")) if p.is_file()), None)  # fmt: skip
+# o navegador dos testes de página, sem janela e com um perfil temporário próprio (--user-data-dir): o Brave, o
+# Chrome ou o Edge, o primeiro que houver (quem baixa o método pode ter só um deles)
+_PASTAS = [os.environ.get(v) or d for v, d in (("ProgramFiles", r"C:\Program Files"), ("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                                               ("LOCALAPPDATA", ""))]  # fmt: skip
+NAVEGADOR = next((p for exe in (r"BraveSoftware\Brave-Browser\Application\brave.exe", r"Google\Chrome\Application\chrome.exe",
+                              r"Microsoft\Edge\Application\msedge.exe")
+                  for p in (Path(pasta, exe) for pasta in _PASTAS if pasta) if p.is_file()), None)  # fmt: skip
 NODE = shutil.which("node")
 CDP = Path(__file__).resolve().parent / "cdp_avaliar.mjs"
 
-pytestmark = pytest.mark.skipif(EDGE is None or NODE is None, reason="sem Edge ou sem Node nesta máquina")
+pytestmark = pytest.mark.skipif(NAVEGADOR is None or NODE is None, reason="sem Brave, Chrome nem Edge, ou sem Node, nesta máquina")
 
 PROJETO = 'Meu <b>projeto</b> & "aspas"'
 COLUNAS = '["A fazer", "Especificar", "Em execução", "Em teste", "Entregue"]'
@@ -88,7 +94,7 @@ def _abrir(tmp_path: Path, quadro: Path | None, url_hash: str = "#backlog"):
     threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
     perfil = tmp_path / "edge"
     url = f"http://127.0.0.1:{srv.server_port}/{url_hash}"
-    edge = subprocess.Popen([str(EDGE), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
+    edge = subprocess.Popen([str(NAVEGADOR), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={perfil}",
                              "--no-first-run", "--disable-extensions", "--window-size=1280,900", url],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
     porta = None
@@ -117,7 +123,7 @@ def _fechar(p: dict) -> None:
     p["edge"].kill()
     try:
         p["edge"].wait(timeout=40)
-    except subprocess.TimeoutExpired:  # o Edge sem janela às vezes demora a sair; o perfil é temporário
+    except subprocess.TimeoutExpired:  # o navegador sem janela às vezes demora a sair; o perfil é temporário
         pass
     p["srv"].shutdown()
     p["srv"].server_close()
@@ -141,7 +147,7 @@ def quadro_mentira(tmp_path) -> Path:
 def pagina(tmp_path, quadro_mentira):
     p = _abrir(tmp_path, quadro_mentira)
     try:
-        assert p["ws"], "a aba do observa não apareceu no Edge"
+        assert p["ws"], "a aba do observa não apareceu no navegador"
         # o endereço aparece na lista antes de a página carregar: até lá, a aba é o documento vazio inicial (onde o
         # localStorage é negado); espera a página do observa carregar, como no test_onde_pagina
         esperar(p, 'location.protocol==="http:"&&document.readyState==="complete"', 20000)
@@ -200,13 +206,13 @@ def test_titulo_colunas_e_card_com_html_escapado(pagina):
         card7:[...document.querySelectorAll('#bk-kb [data-id]')].find(b=>b.dataset.id==="TASK-7").innerText,
         sub:document.getElementById("bk-sub").textContent})""")
     assert r["titulo"] == f"{PROJETO} · Backlog" and r["h2"] == f"{PROJETO} · Backlog", r
-    assert r["aba"] == "Backlog" and r["ordem"] == ["Ao vivo", "Ciclo", "Terminal", "Trilha", "Placar", "Backlog", "Configurações"]
+    assert r["aba"] == "Backlog" and r["ordem"] == ["Ao vivo", "Ciclo", "Terminal", "Trilha", "Métricas", "Backlog", "Configurações"]
     assert r["colunas"] == ["A fazer", "Especificar", "Em execução", "Em teste", "Entregue",
                             "<i>Revisão</i>fora das colunas do quadro"], r  # fmt: skip
     assert r["xss"] is True and r["imgs"] == 0, r
     assert 'Cadastro <img src=x onerror="window.XSS=1">' in r["card7"] and "TASK-7 · alta" in r["card7"]
     assert "✓ 48 passed in 3s" in r["card7"]  # a última rodada do lote
-    assert "3 cards" in r["sub"] and "só leitura" in r["sub"]
+    assert "3 itens" in r["sub"] and "só leitura" in r["sub"]
 
 
 def test_detalhe_ao_clicar_com_especificacao_bilhete_custo_e_testes(pagina):
@@ -215,13 +221,13 @@ def test_detalhe_ao_clicar_com_especificacao_bilhete_custo_e_testes(pagina):
     js(p, f'{CLICA}("TASK-7")')
     texto = esperar(p, '!document.getElementById("bk-dt").hidden && document.getElementById("bk-dt").innerText')
     for trecho in ("TASK-7 · Cadastro <img", "Em execução", "alta", "@dono", "DET-02 v0.3 <script>",
-                   "Fase 2 · Lote 1 · itens 2 e 3", "US$ 1,40", "✓ 48 passed in 3s", "Linha 1 <script>window.XSS=2</script>\nLinha 2"):  # fmt: skip
+                   "Fase 2 · Sprint 1 · tarefas 2 e 3", "US$ 1,40", "✓ 48 passed in 3s", "Linha 1 <script>window.XSS=2</script>\nLinha 2"):  # fmt: skip
         assert trecho in texto, (trecho, texto)
     assert js(p, "window.XSS===undefined") is True
     assert js(p, '[...document.querySelectorAll("#bk-kb [aria-pressed=true]")].map(b=>b.dataset.id)') == ["TASK-7"]
     js(p, f'{CLICA}("TASK-9")')
     texto = esperar(p, 'document.getElementById("bk-dt").innerText.includes("TASK-9")&&document.getElementById("bk-dt").innerText')
-    assert "nenhum bilhete cita este card" in texto and "média" in texto
+    assert "nenhum bilhete cita este item" in texto and "média" in texto
 
 
 def test_busca_e_atualizacao_sem_perder_o_card_aberto_nem_a_busca(pagina):

@@ -254,8 +254,8 @@ def partes_no_commit(raiz: Path, commit: str, rel: str) -> list[str] | None:
 def texto_partes_mudadas(curto: str, entraram: list[str], sairam: list[str], n_inicio: int) -> str:
     lados = ([f"entraram {len(entraram)}: " + "; ".join(entraram)] if entraram else []) + (
         [f"saíram {len(sairam)}: " + "; ".join(sairam)] if sairam else [])
-    return (f"o commit {curto} mudou as partes do tester no bridge.yaml ({' · '.join(lados)}): este lote segue com "
-            f"as {n_inicio} parte{'s' if n_inicio != 1 else ''} do começo; as novas valem no próximo lote")  # fmt: skip
+    return (f"o commit {curto} mudou as partes do tester no bridge.yaml ({' · '.join(lados)}): esta Sprint segue com "
+            f"as {n_inicio} parte{'s' if n_inicio != 1 else ''} do começo; as novas valem na próxima Sprint")  # fmt: skip
 
 
 # ── git ─────────────────────────────────────────────────────────────────────
@@ -397,16 +397,29 @@ def encerrar_arvore(pid: int, espera_s: float = ESPERA_MORRER_S) -> list[int]:
     return [p.pid for p in vivos]
 
 
-def processo_vivo(pid: int | None) -> bool:
+def processo_vivo(pid: int | None, inicio: float | None = None) -> bool:
+    """O processo existe; com `inicio` (a hora de início, segundos desde 1970), só se for o mesmo: um pid
+    reaproveitado por outro programa não conta (a mesma regra do grupo.vivo da ponte)."""
     if not pid:
         return False
     try:
         import psutil
 
         p = psutil.Process(pid)
-        return p.is_running() and p.status() != psutil.STATUS_ZOMBIE
+        if not p.is_running() or p.status() == psutil.STATUS_ZOMBIE:
+            return False
+        return inicio is None or abs(p.create_time() - float(inicio)) <= 0.5
     except Exception:  # noqa: BLE001 (sem processo = morto)
         return False
+
+
+def inicio_do_processo(pid: int | None) -> float | None:
+    try:
+        import psutil
+
+        return psutil.Process(int(pid)).create_time() if pid else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 # ── O resultado de uma parte ────────────────────────────────────────────────
@@ -470,6 +483,7 @@ class Tester:
         self.cfg = cfg
         self.ident = re.sub(r"[^0-9A-Za-z_-]", "_", ident)[:40]
         self.pid_pai = pid_pai
+        self.pid_pai_inicio = inicio_do_processo(pid_pai)  # o executor de agora: se o pid for reaproveitado, não é ele
         self.notas = notas if notas is not None else pasta_das_notas(self.raiz)
         self.base_copias = Path(base_copias or tempfile.gettempdir())
         self.arquivo_config = Path(arquivo_config) if arquivo_config else None  # o bridge.yaml (o aviso das partes); None: sem aviso
@@ -533,7 +547,7 @@ class Tester:
     def _preparo_falhou(self, motivo: str, saida: str | None) -> None:
         self.estado["preparo_saida"] = saida
         self.situacao(PREPARO_FALHOU, f"o comando de preparo falhou às {datetime.now():%H:%M}; o desenvolvedor roda os "
-                      "testes neste lote; nada foi testado por aqui", motivo)  # fmt: skip
+                      "testes nesta Sprint; nada foi testado por aqui", motivo)  # fmt: skip
 
     def _checkout(self, copia: dict, commit: str) -> bool:
         try:
@@ -687,7 +701,7 @@ class Tester:
         a = self.alvo
         if a is None:
             return ""
-        item = f", do item {a['item']}" if a.get("item") else ""
+        item = f", da tarefa {a['item']}" if a.get("item") else ""
         return f"Testando o commit {a['curto']}{item}"
 
     def _proxima_parte(self) -> dict | None:
@@ -752,9 +766,9 @@ class Tester:
         if commit is self.alvo:
             self.estado["veredicto"] = commit["veredicto"]
             if commit["veredicto"] == PASSOU:
-                self.situacao(PASSOU, f"Commit {commit['curto']}" + (f", do item {commit['item']}" if commit.get("item") else ""))
+                self.situacao(PASSOU, f"Commit {commit['curto']}" + (f", da tarefa {commit['item']}" if commit.get("item") else ""))
             elif commit["veredicto"] == FALHOU:
-                self.situacao(FALHOU, f"Commit {commit['curto']}" + (f", do item {commit['item']}" if commit.get("item") else ""))
+                self.situacao(FALHOU, f"Commit {commit['curto']}" + (f", da tarefa {commit['item']}" if commit.get("item") else ""))
             elif commit["veredicto"] == NAO_RODOU:
                 self.situacao(NAO_RODOU, "os testes não rodaram: nada foi testado, isto não quer dizer que passou",
                               commit["motivo"])  # fmt: skip
@@ -882,7 +896,7 @@ class Tester:
             return "fim do lote"
         if (self.pasta / "parar").exists():
             return "Parar"
-        if self.pid_pai and not processo_vivo(self.pid_pai):
+        if self.pid_pai and not processo_vivo(self.pid_pai, self.pid_pai_inicio):
             return "o executor não existe mais"
         return None
 
@@ -984,7 +998,8 @@ def copias_registradas(raiz: Path) -> list[str]:
 
 def execucao_rodando(pasta: Path) -> bool:
     est = ler_json(pasta / "estado.json")
-    return est.get("estado") == "rodando" and processo_vivo(est.get("pid"))
+    inicio = est.get("pid_inicio")
+    return est.get("estado") == "rodando" and processo_vivo(est.get("pid"), inicio if isinstance(inicio, int | float) else None)
 
 
 def sobras(raiz: Path, execucoes: Path) -> list[dict]:
@@ -1149,11 +1164,11 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("commit", nargs="?", default="HEAD")
     t.add_argument("--partes-juntas", type=int, default=None)
     t.add_argument("--pasta", default=None, help="onde gravar o tester.json e as saídas (de fábrica, uma pasta temporária)")
-    v = sub.add_parser("vigiar", help="o modo do lote (o executor sobe e encerra)")
+    v = sub.add_parser("vigiar", help="o modo da Sprint (o executor sobe e encerra)")
     v.add_argument("pasta")
     v.add_argument("--pid-pai", type=int, default=None)
     v.add_argument("--continuacao", action="store_true")
-    v.add_argument("--desde", default=None, help="o commit do começo do lote")
+    v.add_argument("--desde", default=None, help="o commit do começo da Sprint")
     a = ap.parse_args(argv)
     if a.esperar is not None:
         pasta = Path(a.esperar) if a.esperar else _pasta_em_curso()
@@ -1180,7 +1195,9 @@ def main(argv: list[str] | None = None) -> int:
     if a.modo == "vigiar":
         pasta = Path(a.pasta).resolve()
         raiz = _raiz_do_projeto()
-        estado = Tester(raiz, pasta, ler_config(), ident=pasta.name, pid_pai=a.pid_pai,
+        # o executor só sobe o vigiar com o tester ligado no começo da Sprint: o campo não se relê aqui (a aba
+        # Configurações pode tê-lo desligado nos segundos entre o executor ler e este processo subir; vale na próxima)
+        estado = Tester(raiz, pasta, ler_config(forcar=True), ident=pasta.name, pid_pai=a.pid_pai,
                         arquivo_config=configuracao.arquivo_padrao()).rodar(a.continuacao, a.desde)  # fmt: skip
         return 0 if estado.get("situacao") != ERRO else 1
     ap.print_help()

@@ -232,13 +232,13 @@ def test_inicio_com_etapa_e_lote_do_pedido(tmp_path):
     base, and_md = _execucao(tmp_path, [INICIO], {"estado": "rodando", "pid": os.getpid()})
     _com_pedido(base, {"mensagem": "x", "etapa": "Fase 2", "lote": "1"})
     linhas = _rodar(base, and_md, "-UmaVez").stdout.splitlines()
-    assert linhas[1] == f"{_hora(INICIO['hora'])}  Início     Fase 2 · Lote 1 · sessão abc-123 · modelo claude-opus-5-5"
+    assert linhas[1] == f"{_hora(INICIO['hora'])}  Início     Fase 2 · Sprint 1 · sessão abc-123 · modelo claude-opus-5-5"
 
 
 def test_inicio_sem_etapa_e_lote_mostra_interrogacao(tmp_path):
     base, and_md = _execucao(tmp_path, [INICIO], {"estado": "rodando", "pid": os.getpid()})
     linhas = _rodar(base, and_md, "-UmaVez").stdout.splitlines()  # execução sem pedido
-    assert linhas[1].endswith("Início     ? · Lote ? · sessão abc-123 · modelo claude-opus-5-5")
+    assert linhas[1].endswith("Início     ? · Sprint ? · sessão abc-123 · modelo claude-opus-5-5")
 
 
 def _rodar_com_cor(base: Path, and_md: Path, cor24: str) -> str:
@@ -253,9 +253,9 @@ def test_inicio_em_laranja_24_bits_ou_sem_escape(tmp_path):
     base, and_md = _execucao(tmp_path, [INICIO], {"estado": "rodando", "pid": os.getpid()})
     _com_pedido(base, {"etapa": "Onda 1", "lote": "16"})
     com = _rodar_com_cor(base, and_md, "sim")
-    assert "\x1b[38;2;217;119;87m" in com and "Onda 1 · Lote 16 · sessão abc-123 · modelo claude-opus-5-5\x1b[0m" in com
+    assert "\x1b[38;2;217;119;87m" in com and "Release 1 · Sprint 16 · sessão abc-123 · modelo claude-opus-5-5\x1b[0m" in com
     sem = _rodar_com_cor(base, and_md, "nao")  # DarkYellow: sem sequência de escape
-    assert "\x1b[" not in sem and "Início     Onda 1 · Lote 16" in sem
+    assert "\x1b[" not in sem and "Início     Release 1 · Sprint 16" in sem
 
 
 def test_bash_antigo_como_ferramenta_aparece_como_comando(tmp_path):
@@ -381,3 +381,17 @@ def test_batimento_rodando_diz_que_os_tokens_so_chegam_no_fim(tmp_path):
     r = _rodar(base, and_md, "-BatimentoSeg", "1", "-IntervaloSeg", "0.3", "-MaxSeg", "2.5")
     bat = [x for x in r.stdout.splitlines() if "ainda rodando" in x]
     assert bat and bat[0].endswith("· tokens — (só no fim: o Agent SDK manda os tokens no resultado final)")
+
+
+def test_parou_le_a_secao_itens_da_sprint_atual(tmp_path):
+    """O andamento com "## Itens da Sprint atual": o primeiro item sem [x] aparece no PAROU, como
+    com "## Itens do lote atual". Antes, a seção não era achada e o item sumia da linha."""
+    base, and_md = _execucao(
+        tmp_path,
+        EVENTOS,
+        {"estado": "rodando", "pid": PID_MORTO, "inicio": "2026-12-06T12:20:00-03:00"},
+    )
+    and_md.write_text(ANDAMENTO.replace("## Itens do lote atual (14.1)", "## Itens da Sprint atual (Fase 1 · Sprint 2)"), encoding="utf-8")
+    r = _rodar(base, and_md, "-UmaVez")
+    assert r.returncode == 2
+    assert r.stdout.splitlines()[-1].endswith("Item 2 · Proteções sem [x]")
