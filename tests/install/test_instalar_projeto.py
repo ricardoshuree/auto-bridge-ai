@@ -1058,7 +1058,7 @@ _RX_TELA = re.compile(r"\[!\[([^\]]+)\]\(([^)\s]+)\)\]\(([^)\s]+)\)")
 
 
 @pytest.mark.parametrize(("idioma", "fim_da_tabela", "seguinte"),
-                         [("pt", "| Configurações |", "## Os princípios"), ("en", "| Configurações (settings) |", "## Principles")])  # fmt: skip
+                         [("pt", "| Update |", "## Os princípios"), ("en", "| Update |", "## Principles")])  # fmt: skip  (a última linha da tabela)
 def test_a_tela_da_aba_terminal_logo_depois_da_tabela_das_abas_com_o_clique_no_exemplo(idioma, fim_da_tabela, seguinte):
     """A mesma imagem (sem ".en") e o mesmo endereço nos dois; o texto alternativo diz o que ela mostra; a frase de baixo."""
     texto = LEIAME[idioma].read_text(encoding="utf-8")
@@ -1117,7 +1117,7 @@ def test_as_novidades_comecam_pela_versao_do_bridge_yaml_e_vao_da_mais_nova_para
     texto = LEIAME[idioma].read_text(encoding="utf-8")
     secao = texto.split("\n" + titulo, 1)[1].split("\n## ", 1)[0]
     versoes = re.findall(r"(?m)^### (\d+)\.(\d+)\.(\d+)\s*$", secao)
-    assert [".".join(v) for v in versoes] == ["0.7.0", "0.6.1", "0.6.0", "0.5.1", "0.5.0", "0.4.0", "0.3.0", "0.2.0"]
+    assert [".".join(v) for v in versoes] == ["0.8.0", "0.7.0", "0.6.1", "0.6.0", "0.5.1", "0.5.0", "0.4.0", "0.3.0", "0.2.0"]
     atual = re.search(r"(?m)^versao_metodo:\s*(\S+)", (RAIZ / "bridge.yaml").read_text(encoding="utf-8")).group(1)
     assert ".".join(versoes[0]) == atual
     assert versoes == sorted(versoes, key=lambda v: tuple(map(int, v)), reverse=True)

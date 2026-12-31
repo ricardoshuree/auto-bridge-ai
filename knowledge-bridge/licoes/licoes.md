@@ -57,9 +57,14 @@
   livre); se cair, abre-se sessão nova a partir do estado do repositório e do `andamento.md`, da primeira tarefa sem
   `[x]`. A fila de bilhetes precisa saber retomar.
 - **O que mudou depois:** a medição mostrou que a execução ficava no grupo de processos do Windows do Claude Desktop,
-  que não deixa sair. A ponte passou a iniciar a Sprint fora desse grupo: fechar o Claude Desktop não a para. A regra
+  que não deixa sair. A ponte passou a iniciar a Sprint fora desse grupo: fechar o Claude Desktop não a para, **e
+  quando o Claude Desktop se atualiza sozinho, a Sprint segue rodando**. A regra
   de não reiniciar vale para a Sprint que nasceu como antes (a resposta da
   entrega avisa, e o doctor mostra o motivo).
+- **A prova (31/12/2026):** dois programas de teste nasceram pela ponte, um do jeito antigo, dentro do grupo do Claude
+  Desktop, e um pelo caminho novo, fora dele. O Claude Desktop foi fechado à força, como uma atualização faz: o antigo
+  parou, o novo seguiu rodando. Foi uma reencenação, pelo comando do Windows; a primeira atualização automática com
+  uma Sprint rodando é a confirmação final.
 
 ## L-08 · Bilhete que toca em chamada paga leva trava de custo
 

@@ -3,7 +3,8 @@ tools-bridge/ponte/servidor.py — servidor MCP da ponte (stdio), ligado ao Clau
 
 O Claude do chat entrega o bilhete ao Claude Code, acompanha, lê o bilhete de volta, responde no
 meio do lote e interrompe. O trabalho roda num executor destacado (executor.py), que no Windows nasce
-fora do grupo de processos do Claude Desktop (grupo.py): segue rodando com o Claude Desktop fechado; se o
+fora do grupo de processos do Claude Desktop (grupo.py): segue rodando com o Claude Desktop fechado e quando
+ele se atualiza; se o
 caminho novo não der, nasce como antes e a entrega avisa (aviso_atualizacao). O
 registro fica em bridge-notes/execucoes/<id>/ (fora do git).
 
@@ -263,7 +264,7 @@ DESCRICOES = {
     "entregar": (
         f'Entrega um pedido ao Claude Code (ex.: "Leia o último bilhete no fim de {PONTE_MD} e '
         'execute a Sprint 3."). Inicia um executor fora do grupo de processos do Claude Desktop: ele '
-        "segue rodando com o Claude Desktop fechado. Devolve na hora o id da "
+        "segue rodando com o Claude Desktop fechado e quando ele se atualiza. Devolve na hora o id da "
         "execução e o caminho usado (caminho). Se o computador não deixar iniciar assim, a Sprint nasce "
         "como antes e aviso_atualizacao diz, para contar ao Product Owner, que ela não sobrevive a uma "
         "atualização do Claude Desktop, e por quê. Se ela nasceu fora, mas não deu para conferir o grupo, "

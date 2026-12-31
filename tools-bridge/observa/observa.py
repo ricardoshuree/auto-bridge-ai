@@ -14,8 +14,8 @@ cada pedido (nome e IPs mudam com a rede):
     --rede, o nome e os IPv4 da máquina. Ausente ou repetido → 400; desconhecido → 421 (DNS rebinding);
   - cliente: só de rede privada (127.0.0.0/8, 10/8, 172.16/12, 192.168/16, 169.254/16); fora → 403.
 
-Rotas (GET; POST só em /api/configuracoes, /api/parar e /api/doctor; qualquer outro método, ou POST em outra
-rota → 405):
+Rotas (GET; POST só em /api/configuracoes, /api/parar, /api/doctor e /api/atualizacao; qualquer outro método, ou
+POST em outra rota → 405):
   /                    a página (observa.html, carregada uma vez ao subir);
   /api/placares        a lista dos placares gravados: id, etapa, lote, início, fim, estado, custo,
                        turnos, duration_ms, origem e custo_proprio (com custo_proprio_motivo quando é
@@ -102,6 +102,14 @@ rota → 405):
                        há). Sem resposta no limite → 504 (o doctor e os processos filhos dele são encerrados);
                        saída sem a linha "Resumo:" → 502; sem o doctor.ps1 → 404. Não grava nada; o doctor só
                        lê, e a consulta dele ao /api/saude deste observa é atendida por outra thread. GET → 405.
+  /api/atualizacao     GET e POST: a aba Update (atualizacao.py). Só numa cópia instalada num projeto (projeto.pasta
+                       ".."); na oficina e no modelo, copia false e o motivo, e nenhuma consulta sai. GET: a versão
+                       instalada, a consulta (a versão publicada no GitHub público, no máximo uma vez por dia, em
+                       outra thread: a rota nunca espera a internet), o estado (nova, em_dia, publicada_menor,
+                       desligada ou sem_conferir), ha_nova, pode_mexer e iniciado_em. POST, com as mesmas portas do
+                       POST de /api/configuracoes, corpo exatamente {"acao": "conferir"} (consulta na hora, com um
+                       minuto de intervalo mínimo → 429) ou {"acao": "consulta", "ligada": true|false} ("Conferir
+                       sozinho"); um pedido por vez → 409. Grava só em x_backup\observa\ do auto-bridge.
 id fora de letras, números, '-' e '_' → 400; id sem placar → 404; outro caminho → 404.
 
 Pontos das etapas (cores: ok verde feito; run azul em curso; warn âmbar feito com ressalva ou acima
@@ -143,7 +151,7 @@ da pasta da execução. "rodando" com o processo morto é PAROU, como a ponte mo
 regrava o estado.json (a ponte regrava; o observa só lê).
 
 Fora do POST /api/configuracoes (que grava só o bridge.yaml e o backup dele) e do POST /api/parar (que grava só
-o pedido e o evento dele na pasta da execução rodando), nada é gravado (o POST /api/doctor só roda o doctor, que só lê), em lugar nenhum: nem placar, nem cache, nem log em arquivo (o registro dos pedidos vai para a saída de erro do
+o pedido e o evento dele na pasta da execução rodando) e da aba Update (que grava só em x_backup\observa\), nada é gravado (o POST /api/doctor só roda o doctor, que só lê), em lugar nenhum: nem placar, nem cache, nem log em arquivo (o registro dos pedidos vai para a saída de erro do
 terminal; GET atendido com sucesso nas rotas /api/ não entra nele, para não crescer a cada 2 s com a
 página aberta; erros, recusas, a página e toda gravação, com campo, de e para, seguem). As rotas só leem bridge-notes\placares\*.json,
 bridge-notes\ponte.md, bridge-notes\andamento.md e, de cada bridge-notes\execucoes\<id>\ com id
@@ -187,6 +195,8 @@ sys.path.insert(0, str(PASTA.parent / "checagens"))
 
 import ajustes  # noqa: E402  (a aba Configurações: leitura e gravação do bridge.yaml)
 import ao_vivo  # noqa: E402  (o cálculo da aba Ao vivo)
+import atualizacao  # noqa: E402  (a aba Update: a versão publicada e o que a tela mostra)
+import atualizar  # noqa: E402  (a lista das etapas da atualização; o processo roda fora do observa)
 import configuracao  # noqa: E402
 import cruzada  # noqa: E402  (leitor de bilhetes das checagens)
 import linha_fixa  # noqa: E402  (a regra única das duas palavras: Release vira Onda na etapa)
@@ -1425,6 +1435,12 @@ class Observa:
         self._firewall_em = 0.0
         self._firewall_lendo = False
         self._firewall_trava = threading.Lock()
+        self.vigia: atualizacao.Vigia | None = None  # a versão publicada (criado na primeira leitura; os testes trocam)
+        self._update_trava = threading.Lock()  # um pedido da aba Update por vez
+        self.sprints_rodando = atualizacao.sprints_rodando  # (raiz) → as Sprints rodando neste computador (os testes trocam)
+        self.lancar_processo = lancar_processo  # (comando, pasta) → (pid, inicio) fora do observa (os testes trocam)
+        self.processo_vivo = atualizacao.processo_vivo  # (pid, inicio) → bool (os testes trocam)
+        self._sprints: tuple[float, list] | None = None  # (time.monotonic(), lista): lida no máximo a cada 10 s
 
     def pagina_vista(self, cliente: str) -> None:
         """Anota (só em memória) que a página pediu /api/ao-vivo, se o pedido veio desta máquina."""
@@ -1508,6 +1524,156 @@ class Observa:
             return rodar_doctor(comando, pasta or Path.cwd(), self.limite_doctor_s)
         finally:
             self._doctor_em_curso.release()
+
+    # ── a aba Update ──
+
+    def _update_base(self) -> tuple[Path, Path, dict]:
+        """(pasta do auto-bridge, x_backup\\observa dela, bridge.yaml lido)."""
+        if self.bridge_yaml is None:
+            raise ErroRota(404, "este observa não tem bridge.yaml (aba Update indisponível)")
+        try:
+            dados = yaml.safe_load(self.bridge_yaml.read_bytes())
+        except (OSError, yaml.YAMLError) as e:
+            raise ErroRota(422, f"não consegui ler o bridge.yaml ({type(e).__name__})") from e
+        raiz = self.bridge_yaml.resolve().parent
+        pasta = raiz / ajustes.PASTA_BACKUP
+        if self.vigia is None:
+            self.vigia = atualizacao.Vigia(pasta)
+        return raiz, pasta, _dict(dados)
+
+    def update(self, cliente: str) -> dict:
+        """GET /api/atualizacao. Só numa cópia instalada num projeto (projeto.pasta "..", a regra do update.ps1): na
+        oficina e no modelo, diz que aqui não se atualiza por esse caminho, e nenhuma consulta sai. Sem bridge.yaml, o
+        mesmo, com o motivo (a página pede esta rota ao abrir, pelo sino: um 404 viraria erro no console)."""
+        if self.bridge_yaml is None:
+            return {"versao": None, "pode_mexer": False, "iniciado_em": self.iniciado_em, "copia": False,
+                    "motivo": "Este observa não tem bridge.yaml: aqui não se atualiza por esse caminho."}  # fmt: skip
+        raiz, pasta, dados = self._update_base()
+        versao = dados.get("versao_metodo")
+        versao = None if versao is None else str(versao)
+        base = {"versao": versao, "pode_mexer": cliente_deste_computador(cliente), "iniciado_em": self.iniciado_em}
+        if _dict(dados.get("projeto")).get("pasta") != "..":
+            return {**base, "copia": False,
+                    "motivo": "Esta pasta é a do próprio auto-bridge (o modelo ou a oficina), e não a de um projeto: aqui não se atualiza por esse caminho. No modelo, a versão nova chega pelo git pull."}  # fmt: skip
+        ligada = atualizacao.consulta_ligada(pasta)
+        consulta = self.vigia.ver(ligada)
+        sit = atualizacao.situacao(consulta, versao)
+        consulta["novidades"] = atualizacao.novidades_desde(consulta.get("novidades"), versao)
+        sprints = [{"projeto": s["projeto"], "execucao": s["execucao"]} for s in self._sprints_agora(raiz)]
+        return {**base, "copia": True, "consulta": consulta, **sit, "sprints": sprints, "andamento": self._andamento(raiz, pasta)}
+
+    def _andamento(self, raiz: Path, pasta: Path) -> dict | None:
+        """O andamento do processo da atualização, com o "Falta só você" no pronto: o soul.md da cópia (só se o texto
+        mudou) e o pedido de handoff (com as opções novas só se a versão instalada as traz)."""
+        a = atualizacao.ler_andamento(pasta, vivo=self.processo_vivo)
+        if a is None:
+            return None
+        if a.get("instalada"):
+            f = a["fim"] = _dict(a.get("fim"))
+            f["pedido"] = atualizacao.pedido_de_handoff(a.get("de"), a.get("para"), f.get("campos_novos"))
+            f["soul"] = None
+            if f.get("soul_mudou"):
+                try:
+                    f["soul"] = (raiz / "bridge-notes" / "soul.md").read_text(encoding="utf-8-sig")
+                except (OSError, UnicodeDecodeError):
+                    f["soul"] = None
+        return a
+
+    def _sprints_agora(self, raiz: Path, *, ja: bool = False) -> list[dict]:
+        """As Sprints rodando neste computador, lidas no máximo a cada 10 s (a página pede a cada 2 s); ja=True lê
+        agora (antes de atualizar). Sem conseguir ler, a lista vazia: quem atualiza confere de novo."""
+        if not ja and self._sprints is not None and time.monotonic() - self._sprints[0] < 10:
+            return self._sprints[1]
+        try:
+            lista = self.sprints_rodando(raiz)
+        except Exception:  # noqa: BLE001 (o registro ilegível não derruba a aba)
+            lista = []
+        self._sprints = (time.monotonic(), lista)
+        return lista
+
+    def mexer_update(self, corpo: bytes) -> dict:
+        """POST /api/atualizacao (as portas de cliente, Origin, tipo e tamanho ficam no Pedido). O corpo é exatamente
+        um destes: {"acao": "conferir"}, {"acao": "consulta", "ligada": true|false}, {"acao": "atualizar"} ou
+        {"acao": "reiniciar"}. Um pedido por vez; atualizar e reiniciar iniciam o processo da atualização (o
+        atualizar.py, fora do observa) e nunca dois ao mesmo tempo."""
+        try:
+            d = json.loads(corpo.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
+            raise ErroRota(400, f"corpo não é JSON ({type(e).__name__})") from e
+        acao = d.get("acao") if isinstance(d, dict) else None
+        campos = {"conferir": {"acao"}, "consulta": {"acao", "ligada"}, "atualizar": {"acao"}, "reiniciar": {"acao"}}
+        if acao not in campos or set(d) != campos[acao]:
+            raise ErroRota(400, "pedido que a aba Update não conhece")
+        if acao == "consulta" and not isinstance(d["ligada"], bool):
+            raise ErroRota(400, "ligada precisa ser true ou false")
+        raiz, pasta, dados = self._update_base()
+        if _dict(dados.get("projeto")).get("pasta") != "..":
+            raise ErroRota(409, "esta pasta é a do próprio auto-bridge: aqui não se atualiza por esse caminho")
+        if not self._update_trava.acquire(blocking=False):
+            raise ErroRota(409, "outro pedido da aba Update está em curso: espere ele terminar")
+        try:
+            if acao == "consulta":
+                atualizacao.gravar_estado(pasta, consulta=d["ligada"])
+                return {"feito": acao, "ligada": d["ligada"]}
+            if acao in ("atualizar", "reiniciar"):
+                return {"feito": acao, "andamento": self._iniciar_atualizacao(raiz, pasta, acao, dados)}
+            return {"feito": acao, "consulta": self.vigia.de_novo(atualizacao.consulta_ligada(pasta))}
+        except atualizacao.ErroAtualizacao as e:
+            raise ErroRota(e.status, e.motivo) from e
+        except OSError as e:
+            raise ErroRota(500, f"não consegui gravar em {ajustes.PASTA_BACKUP} ({type(e).__name__})") from e
+        finally:
+            self._update_trava.release()
+
+    def _iniciar_atualizacao(self, raiz: Path, pasta: Path, acao: str, dados: dict) -> dict:
+        """Inicia o atualizar.py fora do observa (com a trava da aba já pega). atualizar: a lista inteira; reiniciar:
+        só as etapas do reinício, numa atualização já instalada, a partir da que parou."""
+        a = atualizacao.ler_andamento(pasta, vivo=self.processo_vivo)
+        if a is not None and a["estado"] in ("iniciando", "rodando"):
+            raise ErroRota(409, "a atualização já está rodando: acompanhe por esta aba")
+        desde = None
+        if acao == "reiniciar":
+            if a is None or not a.get("instalada") or a["estado"] == "pronto":
+                raise ErroRota(409, "não há atualização instalada esperando o reinício")
+            k = a.get("etapa") if isinstance(a.get("etapa"), int) else 0
+            desde = atualizar.CHAVES[max(k, atualizar.PRIMEIRA_DO_REINICIO)] if k < len(atualizar.CHAVES) else "observa"
+        sprints = self._sprints_agora(raiz, ja=True)
+        if sprints and acao == "atualizar":
+            nomes = ", ".join(sorted({s["projeto"] for s in sprints}))
+            raise ErroRota(409, f"há uma Sprint rodando ({nomes}): espere ela terminar")
+        para = _dict(self.vigia.resposta(atualizacao.ler_estado(pasta), True) if self.vigia else {}).get("publicada")
+        id_ = datetime.now().strftime("%Y%m%d-%H%M%S")
+        estado = pasta / atualizacao.PASTA_DO_ANDAMENTO
+        try:
+            codigo = copiar_o_processo(PASTA.parent, estado / "codigo")
+            if desde is None:
+                versao = dados.get("versao_metodo")
+                inicial = {"versao": 1, "id": id_, "pid": None, "inicio": None, "comecou_em": _agora_iso(), "de": None if versao is None else str(versao),
+                           "para": para or "?", "estado": "iniciando", "etapa": 0, "etapas": atualizar.etapas_novas(para or "?"), "motivo": None,
+                           "acao": None, "voltou": False, "instalada": False, "commit": None, "fim": None, "fim_em": None}  # fmt: skip
+            else:
+                inicial = {**a, "id": id_, "estado": "iniciando", "motivo": None, "acao": None}
+                inicial.pop("vale", None), inicial.pop("parou_em", None)
+            inicial["atualizado_em"] = _agora_iso()
+            atualizacao.gravar_json(estado / atualizacao.ARQ_ANDAMENTO, inicial)
+        except OSError as e:
+            raise ErroRota(500, f"não consegui preparar o processo em {ajustes.PASTA_BACKUP}\\{atualizacao.PASTA_DO_ANDAMENTO} ({type(e).__name__})") from e
+        python = raiz / "tools-bridge" / ".venv" / "Scripts" / "python.exe"
+        comando = [str(python if python.is_file() else Path(sys.executable)), str(codigo / "observa" / "atualizar.py"), "--copia", str(raiz), "--id", id_]
+        comando += ["--desde", desde] if desde else (["--para", para] if para else [])
+        try:
+            pid, inicio = self.lancar_processo(comando, raiz, estado / atualizar.ARQ_SAIDA)
+        except Exception as e:  # noqa: BLE001 (a tela diz por que não começou)
+            falhou = {**inicial, "estado": "falha", "motivo": f"O processo da atualização não começou ({type(e).__name__}: {e}).",
+                      "acao": "Tente de novo; se repetir, atualize pelo comando do guia 04.", "voltou": not inicial.get("instalada"), "fim_em": _agora_iso()}  # fmt: skip
+            atualizacao.gravar_json(estado / atualizacao.ARQ_ANDAMENTO, falhou)
+            raise ErroRota(500, falhou["motivo"]) from e
+        atual = atualizacao.ler_andamento(pasta, vivo=self.processo_vivo) or inicial
+        if atual.get("id") == id_ and atual.get("pid") is None:
+            atual = {**atual, "pid": pid, "inicio": inicio, "atualizado_em": _agora_iso()}
+            atual.pop("vale", None), atual.pop("parou_em", None)
+            atualizacao.gravar_json(estado / atualizacao.ARQ_ANDAMENTO, atual)  # o "iniciando" com o processo, até ele gravar o dele
+        return {"id": id_, "pid": pid, "desde": desde}
 
     def saude(self) -> dict:
         """A identidade deste servidor, para o lançador conferir antes de parar o processo."""
@@ -1713,6 +1879,8 @@ class Observa:
             return _json(self.backlog())
         if caminho == "/api/configuracoes":
             return _json(self.configuracoes(cliente))
+        if caminho == ROTA_UPDATE:
+            return _json(self.update(cliente))
         if caminho == "/":
             return "text/html; charset=utf-8", self.pagina
         if caminho == "/api/placares":
@@ -1819,6 +1987,38 @@ def hosts_aceitos(rede: bool) -> set[str]:
     return nomes
 
 
+def _agora_iso() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def copiar_o_processo(tools: Path, destino: Path) -> Path:
+    """Copia os .py de tools-bridge\\observa e tools-bridge\\ponte para `destino` (a mesma arrumação): o processo da
+    atualização roda dessa cópia, e a troca dos arquivos da cópia instalada não mexe no código que está rodando."""
+    import shutil
+
+    for sub in ("observa", "ponte"):
+        alvo = destino / sub
+        if alvo.exists():
+            shutil.rmtree(alvo)
+        alvo.mkdir(parents=True)
+        for arq in (tools / sub).glob("*.py"):
+            shutil.copy2(arq, alvo / arq.name)
+    return destino
+
+
+def lancar_processo(comando: list[str], pasta: Path, saida: Path) -> tuple[int, float | None]:
+    """Inicia `comando` fora do observa e do grupo do Claude Desktop (grupo.iniciar: Win32_Process.Create), sem
+    janela, com a saída num arquivo (pelo cmd /c, para o erro de antes do processo começar a gravar ficar
+    guardado). Fechar a página ou reiniciar o observa não o para."""
+    import grupo
+
+    linha = subprocess.list2cmdline(comando) + f' > "{saida}" 2>&1'
+    cmd = os.environ.get("ComSpec") or "cmd.exe"
+    amb = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"}
+    r = grupo.iniciar(f'"{cmd}" /d /s /c "{linha}"', pasta, amb)
+    return r.pid, r.inicio
+
+
 def cliente_deste_computador(cliente: str) -> bool:
     """O pedido veio desta máquina: loopback ou um IPv4 da própria máquina."""
     try:
@@ -1870,6 +2070,7 @@ CABECALHOS = {
 ROTA_GRAVA = "/api/configuracoes"  # POST: os limites de custo do bridge.yaml
 ROTA_PARAR = "/api/parar"  # POST: o pedido de parada do operador
 ROTA_DOCTOR = "/api/doctor"  # POST: Conferir instalação, o doctor por um botão
+ROTA_UPDATE = "/api/atualizacao"  # GET e POST: a aba Update
 
 
 class Pedido(BaseHTTPRequestHandler):
@@ -1931,7 +2132,7 @@ class Pedido(BaseHTTPRequestHandler):
             return
         self.close_connection = True
         self._descartar_corpo()
-        if urlsplit(self.path).path == ROTA_GRAVA:
+        if urlsplit(self.path).path in (ROTA_GRAVA, ROTA_UPDATE):
             self._enviar(405, *_json({"erro": f"método {self.command} não permitido: só GET e POST"}), {"Allow": "GET, POST"})  # fmt: skip
             return
         if urlsplit(self.path).path == ROTA_DOCTOR:
@@ -1981,6 +2182,9 @@ class Pedido(BaseHTTPRequestHandler):
             return
         if caminho == ROTA_DOCTOR:
             self._conferencia()
+            return
+        if caminho == ROTA_UPDATE:
+            self._pedido_da_aba_update()
             return
         if caminho != ROTA_GRAVA:
             self._nao_permitido()
@@ -2064,6 +2268,32 @@ class Pedido(BaseHTTPRequestHandler):
             return
         c = feito["contagem"]
         self.log_message("conferência da instalação: %s ✅ · %s ⚠️ · %s ❌ em %s s", c["certos"], c["atencao"], c["problema"], feito["duracao_s"])
+        self._enviar(200, *_json(feito))
+
+    def _pedido_da_aba_update(self) -> None:
+        """POST /api/atualizacao: as mesmas portas da gravação. Todo pedido vai para o log, sem o corpo."""
+        if not self._guarda():
+            self.log_message("update recusado: guarda de Host e cliente")
+            return
+        r = self._recusa_da_gravacao()
+        if r is not None:
+            self.close_connection = True
+            self._descartar_corpo()
+            self.log_message("update recusado: %s %s", r[0], r[1])
+            self._enviar(r[0], *_json({"erro": r[1]}))
+            return
+        corpo = self.rfile.read(int(self.headers["Content-Length"]))
+        try:
+            feito = self.server.observa.mexer_update(corpo)
+        except ErroRota as e:
+            self.log_message("update recusado: %s %s", e.status, e.motivo)
+            self._enviar(e.status, *_json({"erro": e.motivo}))
+            return
+        except Exception as e:  # noqa: BLE001 (erro visível, servidor de pé)
+            self.log_message("update com erro: %s: %s", type(e).__name__, e)
+            self._enviar(500, *_json({"erro": f"{type(e).__name__}: {e}"}))
+            return
+        self.log_message("update: %s", feito["feito"])
         self._enviar(200, *_json(feito))
 
     def __getattr__(self, nome: str):

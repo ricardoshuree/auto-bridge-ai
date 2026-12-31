@@ -570,11 +570,11 @@ def test_post_liga_a_parada_e_o_get_mostra(srv):
 # ── O tamanho do corpo só com algarismos de 0 a 9 ────────────────────────────
 
 
-@pytest.mark.parametrize("rota", ["/api/configuracoes", "/api/parar", "/api/doctor"])
+@pytest.mark.parametrize("rota", ["/api/configuracoes", "/api/parar", "/api/doctor", "/api/atualizacao"])
 @pytest.mark.parametrize("tamanho", ["²", "1²", "³"])
 def test_tamanho_com_algarismo_de_fora_e_413(srv, rota, tamanho):
     """Content-Length com ² passa no isdigit e o int() recusa: antes, erro interno e a conexão caía sem
-    resposta; agora, a recusa do corpo sem tamanho, nas três gravações."""
+    resposta; agora, a recusa do corpo sem tamanho, nas quatro gravações."""
     with socket.create_connection((observa.HOST, srv.server_port), timeout=10) as c:
         c.sendall(
             f"POST {rota} HTTP/1.1\r\nHost: 127.0.0.1:{srv.server_port}\r\n"
@@ -826,21 +826,12 @@ def test_comando_na_pasta_entre_aspas_simples_com_a_aspa_dobrada(tmp_path):
     assert linhas[1:] == [r"powershell -NoProfile -ExecutionPolicy Bypass -File .\update.ps1", "#pronto"]
 
 
-@pytest.mark.parametrize(("pasta", "mostra"), [('"."', False), ('".."', True), ("..", True), ('"../x"', False)])
-def test_atualizar_so_numa_copia_instalada(tmp_path, pasta, mostra):
-    """A regra do update.ps1: projeto.pasta ".." é uma cópia instalada; "." é o modelo ou a oficina."""
-    base = re.sub(rb'(?m)^  pasta: "\."', b"  pasta: " + pasta.encode(), MODELO, count=1)
-    arq = _yaml_temp(tmp_path, base)
-    u = ajustes.ler(arq)["atualizar"]
-    assert u["mostrar"] is mostra and u["versao"] == str(yaml.safe_load(MODELO)["versao_metodo"])
-    assert u["comando"].endswith("-File .\\update.ps1\n#pronto")
-    assert ajustes.ler(arq)["rede"]["reinicio"].endswith("-File .\\start.ps1 restart\n#pronto")
-
-
-def test_o_update_ps1_reconhece_a_copia_pela_mesma_regra():
-    """A tela não tem outra regra: o update.ps1 recusa o que não tem projeto.pasta '..' (o modelo e a oficina)."""
-    texto = (RAIZ / "update.ps1").read_text(encoding="utf-8-sig")
-    assert "(Read-CampoYaml $yaml 'projeto' 'pasta') -ne '..'" in texto and "é um modelo ou a oficina" in texto
+def test_a_atualizacao_saiu_da_aba_configuracoes(tmp_path):
+    """O bloco de atualização foi para a aba Update (atualizacao.py; a regra da cópia é testada em test_atualizacao)."""
+    arq = _yaml_temp(tmp_path, MODELO)
+    lido = ajustes.ler(arq)
+    assert "atualizar" not in lido and not hasattr(ajustes, "atualizacao")
+    assert lido["rede"]["reinicio"].endswith("-File .\\start.ps1 restart\n#pronto")
 
 
 def test_o_comando_do_firewall_e_o_mesmo_do_start_ps1():

@@ -8,7 +8,7 @@ bilhetes de uma janela para a outra.
 
 O trabalho roda num **executor destacado** (`executor.py`): um processo à parte, que no Windows nasce fora do grupo
 de processos do Claude Desktop (`grupo.py`, pelo `Win32_Process.Create`) e segue rodando com o Claude Desktop fechado.
-Se o caminho novo não der (um antivírus ou uma política que barra o WMI), a Sprint nasce como antes, dentro do grupo, e cai numa atualização: a resposta da
+**Quando o Claude Desktop se atualiza sozinho, a Sprint segue rodando** (provado numa reencenação da atualização, com o Claude Desktop fechado à força e um programa de teste iniciado do mesmo jeito que a Sprint). Se o caminho novo não der (um antivírus ou uma política que barra o WMI), a Sprint nasce como antes, dentro do grupo, e cai numa atualização: a resposta da
 entrega diz isso em `aviso_atualizacao`, e o doctor mostra o motivo. Se ela nasce pelo caminho novo, mas a ponte não
 consegue ler o grupo para conferir, segue assim, e o `aviso_atualizacao` diz que não deu para confirmar, com o motivo. Ele roda o Claude Code pelo Agent SDK, com o login do dono (assinatura, nunca a API), em
 modo automático, na raiz do projeto, com o `CLAUDE.md`, a memória e as permissões do projeto valendo.
@@ -36,6 +36,13 @@ Arquivos:
 | `acompanhar.ps1` | a janela ao vivo |
 | `registrar.py` | registra (ou remove) a ponte no Claude Desktop |
 | `diagnostico.py` | as conferências em Python do doctor (seção 3.1); só lê |
+
+Com `tester: true`, o executor sobe o tester (`tools-bridge\tester\tester.py`, um programa que não gasta modelo),
+entrega ao Claude Code os recados dele e só fecha a Sprint com o último commit de código passando. Com
+`execucao.suite_completa: no_fim`, cada commit roda só as partes rápidas, e o fechamento pede a suíte inteira no
+último commit de código, se ninguém pediu: só ela fecha. O tester que ainda não gravou o primeiro estado ganha alguns
+segundos antes de "não rodou"; o tester que morre no meio deixa a Sprint esperando resposta, sem veredicto. O guia 03
+("O tester mais econômico") e o `knowledge-bridge\regras\trabalho.md` (§10.1) contam a regra.
 
 ## 2. As ações
 

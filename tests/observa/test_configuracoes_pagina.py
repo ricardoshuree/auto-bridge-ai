@@ -597,42 +597,31 @@ def _como_copia_instalada(p: dict) -> str:
     b = re.sub(rb'(?m)^  pasta: "\."', b'  pasta: ".."', p["arq"].read_bytes(), count=1)
     p["arq"].write_bytes(b)
     js(p, "location.reload();true")
-    esperar(p, '!document.getElementById("up").hidden', 20000)
+    esperar(p, '!document.getElementById("cs").hidden', 20000)
     return yaml.safe_load(b)["versao_metodo"]
 
 
-def test_atualizar_nao_aparece_na_oficina(pagina):
+def test_conferir_sozinho_nao_aparece_na_oficina_e_o_bloco_antigo_saiu(pagina):
     p = pagina
     esperar(p, f'{AG % "tester"}.checked')
-    assert js(p, 'document.getElementById("up").hidden') is True
+    time.sleep(1)  # a primeira leitura da aba Update já voltou (ela é pedida ao abrir a página)
+    assert js(p, 'document.getElementById("cs").hidden') is True
+    assert js(p, '!document.getElementById("up")&&!document.getElementById("up-cmd")') is True
 
 
-def test_atualizar_numa_copia_mostra_a_versao_e_o_copiar_entrega_o_comando(pagina):
-    p = pagina
-    versao = _como_copia_instalada(p)
-    assert js(p, f'{TEXTO}("up-v")') == str(versao)
-    pasta = str(p["arq"].parent.resolve())
-    esperado = f"cd '{pasta}'\npowershell -NoProfile -ExecutionPolicy Bypass -File .\\update.ps1\n#pronto"
-    assert js(p, 'document.getElementById("up-cmd").textContent') == esperado
-    js(p, ESPIAO_CLIPBOARD)
-    js(p, 'document.querySelector("[data-copia=up-cmd]").click();true')
-    assert esperar(p, "window.__copiado") == esperado + "\n"  # com a quebra no fim: o #pronto também roda
-    assert js(p, 'document.querySelector("[data-copia=up-cmd]").textContent') == "Copiado"
-
-
-@pytest.mark.parametrize(("copiou", "botao"), [(False, "Selecionado: use Ctrl+C"), (True, "Copiado")])
-def test_copiar_sem_area_de_transferencia_deixa_o_texto_selecionado(pagina, copiou, botao):
-    """Em http pelo IP, o navegador não libera a área de transferência: o texto fica selecionado e, se nem o
-    execCommand copiou, a tela diz para usar Ctrl+C."""
+def test_conferir_sozinho_numa_copia_liga_e_desliga_sem_mexer_no_bridge_yaml(pagina):
+    """A escolha fica em x_backup\\observa\\atualizacao.json, e não no bridge.yaml (DN-32)."""
     p = pagina
     _como_copia_instalada(p)
-    js(p, f"{SEM_CLIPBOARD}({json.dumps(copiou)})")
-    js(p, 'document.querySelector("[data-copia=up-cmd]").click();true')
-    esperar(p, f'document.querySelector("[data-copia=up-cmd]").textContent==={json.dumps(botao)}')
-    assert js(p, "window.__selecionado") == js(p, 'document.getElementById("up-cmd").textContent')
-    if not copiou:
-        assert js(p, "getSelection().toString()") == js(p, 'document.getElementById("up-cmd").textContent')
-        assert js(p, f'{TEXTO}("cf-so")') == "O texto está selecionado: use Ctrl+C para copiar"
+    antes = p["arq"].read_bytes()
+    esperar(p, 'document.getElementById("cs-op").checked&&document.getElementById("cs-et").textContent==="ligado"')
+    js(p, 'document.getElementById("cs-op").click();true')
+    esperar(p, '!document.getElementById("cs-op").checked&&document.getElementById("cs-et").textContent==="desligado"&&!document.getElementById("cs-op").disabled')
+    estado = json.loads((p["arq"].parent / "x_backup" / "observa" / "atualizacao.json").read_text(encoding="utf-8"))
+    assert estado["consulta"] is False and p["arq"].read_bytes() == antes
+    js(p, 'document.getElementById("cs-op").click();true')
+    esperar(p, 'document.getElementById("cs-op").checked&&!document.getElementById("cs-op").disabled')
+    assert json.loads((p["arq"].parent / "x_backup" / "observa" / "atualizacao.json").read_text(encoding="utf-8"))["consulta"] is True
 
 
 def test_rede_desligada_ligar_salvar_e_o_comando_de_reinicio(pagina):
@@ -732,8 +721,7 @@ MEDE_ABA = r"""new Promise(ok=>setTimeout(()=>{const s=document.getElementById("
     if(r.width&&r.right>W+1&&e.childElementCount===0&&e.textContent.trim())fora.push(e.tagName+"#"+e.id+": "+e.textContent.trim().slice(0,40))}
   const cols=getComputedStyle(document.querySelector("#ag .ajs")).gridTemplateColumns.split(" ").length;
   ok({sobra:document.documentElement.scrollWidth-W,fora,cols,largura:innerWidth,fundo:getComputedStyle(document.body).backgroundColor,
-      aviso:getComputedStyle(document.querySelector("#ag-al .faixa")).color,et:getComputedStyle(document.querySelector("#ag .agi .et")).color,
-      pre:document.getElementById("up-cmd").scrollWidth>=document.getElementById("up-cmd").clientWidth})},300))"""
+      aviso:getComputedStyle(document.querySelector("#ag-al .faixa")).color,et:getComputedStyle(document.querySelector("#ag .agi .et")).color})},300))"""
 
 
 @pytest.mark.parametrize("tema", ["light", "dark"])

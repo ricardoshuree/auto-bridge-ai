@@ -200,13 +200,13 @@ def test_titulo_colunas_e_card_com_html_escapado(pagina):
     p = pagina
     esperar(p, PRONTO)
     r = js(p, """({titulo:document.title,h2:document.getElementById("bk-titulo").textContent,
-        aba:document.querySelector('nav a.on').textContent,ordem:[...document.querySelectorAll('nav a')].map(a=>a.textContent),
+        aba:document.querySelector('nav a.on').textContent,ordem:[...document.querySelectorAll('nav a')].map(a=>a.firstChild.textContent),
         colunas:[...document.querySelectorAll('#bk-kb .bk-cl h3 > span:first-child')].map(s=>s.textContent),
         xss:window.XSS===undefined,imgs:document.querySelectorAll('#aba-backlog img,#aba-backlog script,#aba-backlog i').length,
         card7:[...document.querySelectorAll('#bk-kb [data-id]')].find(b=>b.dataset.id==="TASK-7").innerText,
         sub:document.getElementById("bk-sub").textContent})""")
     assert r["titulo"] == f"{PROJETO} · Backlog" and r["h2"] == f"{PROJETO} · Backlog", r
-    assert r["aba"] == "Backlog" and r["ordem"] == ["Ao vivo", "Ciclo", "Terminal", "Trilha", "Métricas", "Backlog", "Configurações"]
+    assert r["aba"] == "Backlog" and r["ordem"] == ["Ao vivo", "Ciclo", "Terminal", "Trilha", "Métricas", "Backlog", "Configurações", "Update"]
     assert r["colunas"] == ["A fazer", "Especificar", "Em execução", "Em teste", "Entregue",
                             "<i>Revisão</i>fora das colunas do quadro"], r  # fmt: skip
     assert r["xss"] is True and r["imgs"] == 0, r

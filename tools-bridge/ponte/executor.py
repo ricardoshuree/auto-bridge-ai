@@ -332,6 +332,7 @@ def gancho_da_parada(pasta: Path, sinal: dict):
 TESTER = Path(__file__).resolve().parents[1] / "tester" / "tester.py"
 ESPERA_ENCERRAR_TESTER_S = 60  # quanto o executor espera o tester tirar as cópias e sair
 INTERVALO_TESTER_S = 1.0
+ESPERA_TESTER_JSON_S = 20  # no fechamento, quanto se espera o tester (vivo) gravar o primeiro tester.json antes de "não rodou"
 CAMPO_TESTER = "tester"  # estado.json: a configuração do tester no começo do lote
 _TESTERS: dict[str, subprocess.Popen] = {}  # pasta da execução → processo do tester
 
@@ -342,6 +343,19 @@ TEXTO_TESTER_LIGADO = (
     "volta, rode `{esperar}` e só feche a Sprint com o veredicto \"passou\" (se ele disser que ainda está "
     "testando, rode de novo). Se a ponte avisar que o tester não rodou, rode os testes como antes e diga isso "
     "no bilhete de volta."
+)
+TEXTO_TESTER_PEDIR = "Para testar de novo o mesmo commit com a suíte inteira (o commit vazio não serve), rode `{suite}`."
+TEXTO_TESTER_NO_FIM = (
+    "Modo desta Sprint (suite_completa: no_fim): a cada commit, o tester roda só as {n} partes rápidas, e o recado "
+    "de falha é o mesmo. A suíte inteira roda quando você pedir, com `{suite}`, e sempre no último commit de código "
+    "antes de a Sprint fechar: o `--esperar` do fim a pede sozinho, se você não pediu. Só a suíte inteira dá o "
+    "\"passou\" que fecha a Sprint; \"as partes rápidas passaram\" não é \"passou\"."
+)
+TEXTO_TESTER_NO_FIM_SEM_RAPIDAS = (
+    "Modo desta Sprint (suite_completa: no_fim, sem partes rápidas): os commits do meio não são testados, e isso não "
+    "quer dizer que passaram. A suíte inteira roda quando você pedir, com `{suite}`, e sempre no último commit de "
+    "código antes de a Sprint fechar: o `--esperar` do fim a pede sozinho, se você não pediu. Só ela dá o "
+    "\"passou\" que fecha a Sprint."
 )
 RECADO_TESTER_FALHA = (
     "Recado da ponte: o tester (o programa que roda os testes numa cópia) achou falha no commit {curto}{item}: "
@@ -377,12 +391,26 @@ def comando_esperar() -> str:
             f"{cfg.relativo(ferramentas / 'tester' / 'tester.py')} --esperar")  # fmt: skip
 
 
+def comando_suite() -> str:
+    """O comando que pede a suíte inteira ao tester da Sprint em curso, a partir da raiz do projeto."""
+    cfg = ponte.config()
+    ferramentas = cfg.raiz_auto_bridge / "tools-bridge"
+    return (f"uv run --project {cfg.relativo(ferramentas)} python "
+            f"{cfg.relativo(ferramentas / 'tester' / 'tester.py')} suite")  # fmt: skip
+
+
 def texto_do_tester(cfg_tester) -> str | None:
-    """O texto que o desenvolvedor recebe no começo: com o tester ligado, o TEXTO_TESTER_LIGADO; desligado,
-    nada muda."""
+    """O texto que o desenvolvedor recebe no começo: com o tester ligado, o TEXTO_TESTER_LIGADO, o modo em uso
+    (no_fim) e como pedir a suíte inteira; desligado, nada muda."""
     if cfg_tester is None or not cfg_tester.ligado:
         return None
-    return TEXTO_TESTER_LIGADO.format(esperar=comando_esperar())
+    texto = TEXTO_TESTER_LIGADO.format(esperar=comando_esperar())
+    suite = comando_suite()
+    if getattr(cfg_tester, "no_fim", False):
+        rapidas = len(getattr(cfg_tester, "partes_rapidas", []) or [])
+        modo = TEXTO_TESTER_NO_FIM.format(n=rapidas, suite=suite) if rapidas else TEXTO_TESTER_NO_FIM_SEM_RAPIDAS.format(suite=suite)
+        return f"{texto} {modo}"
+    return f"{texto} {TEXTO_TESTER_PEDIR.format(suite=suite)}"
 
 
 def config_do_tester(pasta: Path):
@@ -397,7 +425,9 @@ def config_do_tester(pasta: Path):
         ponte.registrar_evento(pasta, "aviso", aviso, campo="tester")
     ponte.atualizar_estado(pasta, **{CAMPO_TESTER: {
         "ligado": cfg.ligado, "partes": len(cfg.partes), "partes_juntas": cfg.partes_juntas,
-        "preparo": cfg.preparo, "timeout_s": cfg.timeout_s, "sem_testes": cfg.sem_testes, "invalido": cfg.invalido}})  # fmt: skip
+        "preparo": cfg.preparo, "timeout_s": cfg.timeout_s, "sem_testes": cfg.sem_testes, "invalido": cfg.invalido,
+        "suite_completa": getattr(cfg, "suite_completa", "a_cada_commit"),
+        "partes_rapidas": len(getattr(cfg, "partes_rapidas", []) or [])}})  # fmt: skip
     return cfg
 
 
@@ -478,7 +508,9 @@ def recados_do_tester(pasta: Path, sinal: dict) -> list[str]:
             textos.append(RECADO_TESTER_FALHA.format(
                 curto=c.get("curto") or str(c.get("commit"))[:7], item=f", da tarefa {c['item']}" if c.get("item") else "",
                 indice=p.get("indice"), comando=p.get("comando"),
-                estado="passou do tempo limite" if p.get("estado") == t.P_TEMPO else "falhou",
+                estado=("passou do tempo limite duas vezes, a segunda sozinha e com o dobro do tempo (falha por tempo, não um "
+                        "teste falhando: veja se a parte trava ou se a máquina está lenta)") if p.get("estado") == t.P_TEMPO and p.get("tentativa") == 2
+                else "passou do tempo limite" if p.get("estado") == t.P_TEMPO else "falhou",
                 testes=", ".join(p.get("testes_falhos") or []) or "a saída não traz os nomes",
                 saida=p.get("saida")))  # fmt: skip
             ponte.registrar_evento(pasta, "recado_tester", f"falha no commit {c.get('curto')}, parte {p.get('indice')}: recado entregue",
@@ -500,11 +532,15 @@ def veredicto_no_fim(pasta: Path, cfg_tester, espera_max_s: float | None = None)
     t = _modulo_tester()
     raiz = ponte.config().raiz_projeto
     notas = t.pasta_das_notas(raiz)
+    no_fim = bool(getattr(cfg_tester, "no_fim", False))
     if espera_max_s is None:
         voltas = math.ceil(max(1, len(cfg_tester.partes)) / max(1, cfg_tester.partes_juntas)) + 1
+        if no_fim:  # as partes rápidas do último commit antes da suíte pedida, e uma segunda vez (o dobro do limite)
+            voltas += math.ceil(len(getattr(cfg_tester, "partes_rapidas", []) or []) / max(1, cfg_tester.partes_juntas)) + 2
         espera_max_s = voltas * cfg_tester.timeout_s
     t0 = time.monotonic()
     ponte.atualizar_estado(pasta, tester_fechando=ponte.agora())
+    pediu = False
 
     def fim(tipo, commit=None, motivo=None):
         return {"tipo": tipo, "commit": commit, "motivo": motivo, "espera_s": round(time.monotonic() - t0, 1)}
@@ -515,14 +551,32 @@ def veredicto_no_fim(pasta: Path, cfg_tester, espera_max_s: float | None = None)
         h = commit_atual(raiz)
         if (pasta / ponte.ARQUIVO_PARAR).exists():
             return fim("parado", motivo="Parar com a Sprint esperando o veredicto do tester")
+        proc = _TESTERS.get(str(pasta))
+        vivo = proc is not None and proc.poll() is None
+        if not est and vivo and time.monotonic() - t0 < ESPERA_TESTER_JSON_S:
+            time.sleep(INTERVALO_TESTER_S)  # o tester acabou de subir e ainda não gravou: espera um pouco
+            continue
+        if est and proc is not None and not vivo and not est.get("fim"):
+            return fim("sem_veredicto", t.ultimo_commit_testado(est), f"o tester parou no meio (código {proc.poll()}) sem veredicto")
         if sit in (t.SEM_TESTES, t.PREPARO_FALHOU, t.NAO_RODOU, t.ERRO, t.DESLIGADO) or not est:  # não rodou (ex.: pasta sem git): fecha como antes
             return fim("nao_rodou", motivo=est.get("motivo") or est.get("texto") or "o tester não gravou o tester.json")
         alvo = est.get("ultimo_commit_codigo")
         inicio = est.get("commit_inicio")
-        if not alvo and h and (h == inicio or t.so_notas(raiz, inicio, h, notas)) and time.monotonic() - t0 >= 3:
+        registro = t.registro_do_estado(est, notas) if hasattr(t, "registro_do_estado") else notas
+        if not alvo and h and (h == inicio or t.so_notas(raiz, inicio, h, registro)) and time.monotonic() - t0 >= 3:
             return fim("sem_codigo")
         ultimo = t.ultimo_commit_testado(est)
-        em_dia = bool(alvo) and h is not None and (h == alvo or t.so_notas(raiz, alvo, h, notas))
+        em_dia = bool(alvo) and h is not None and (h == alvo or t.so_notas(raiz, alvo, h, registro))
+        if no_fim and em_dia and ultimo and ultimo.get("commit") == alvo and ultimo.get("veredicto") not in (t.FALHOU, t.NAO_RODOU):
+            # no_fim: a suíte inteira no último commit de código, pedida aqui se ninguém pediu; só ela fecha
+            if t.suite_do_commit(est, alvo) is None and not pediu and not t.pedido_pendente(pasta, est):
+                try:
+                    t.pedir_suite(pasta, t.ORIGEM_FECHAMENTO, alvo)
+                    ponte.registrar_evento(pasta, "tester", f"fechamento: a suíte inteira pedida no commit {alvo[:7]}", commit=alvo)
+                except OSError as e:
+                    ponte.registrar_evento(pasta, "aviso", f"o pedido da suíte inteira não se gravou: {e}")
+                pediu = True
+            ultimo = t.suite_do_commit(est, alvo) or ultimo
         if em_dia and ultimo and ultimo.get("commit") == alvo and ultimo.get("veredicto"):
             v = ultimo["veredicto"]
             if v == t.NAO_RODOU:
@@ -553,8 +607,20 @@ def fechar_com_tester(pasta: Path, cfg_tester, final: dict, espera_max_s: float 
     curto = c.get("curto") or "?"
     if r["tipo"] == "passou":
         nota = f"o último commit de código ({curto}) passou no tester, com as {len(c.get('partes') or [])} partes"
+        if getattr(cfg_tester, "no_fim", False):
+            nota += " da suíte inteira"
+        segundas = [str(p.get("indice")) for p in c.get("partes") or [] if p.get("segunda_vez")]
+        if segundas:
+            varias = len(segundas) > 1
+            nota += (f" (parte{'s' if varias else ''} {', '.join(segundas)}: {'passaram' if varias else 'passou'} na segunda vez, "
+                     "sozinha, depois de passar do tempo limite na primeira)")  # fmt: skip
+        if isinstance(c.get("aproveitado"), dict):
+            a = c["aproveitado"]
+            nota += (f" (resultado aproveitado do commit {a.get('curto')}, que passou às {_modulo_tester().hora_curta(a.get('hora'))} "
+                     f"na execução {a.get('execucao')}: o código é o mesmo, nada rodou de novo)")  # fmt: skip
     elif r["tipo"] == "falhou":
-        falhas = "; ".join(f"parte {p['indice']} ({p['comando']})" for p in c.get("partes") or [] if p.get("estado") in ("falhou", "tempo"))
+        falhas = "; ".join(f"parte {p['indice']} ({p['comando']})" + (" por tempo, duas vezes" if p.get("tentativa") == 2 and p.get("estado") == "tempo" else "")
+                           for p in c.get("partes") or [] if p.get("estado") in ("falhou", "tempo"))
         nota = f"o último commit de código ({curto}) falhou no tester: {falhas}"
         final = {"estado": ponte.ESPERANDO, "motivo": f"o tester: {nota}; a Sprint não fecha com teste falhando"}
     elif r["tipo"] == "sem_veredicto":

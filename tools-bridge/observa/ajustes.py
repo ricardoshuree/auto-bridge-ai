@@ -259,19 +259,9 @@ def comando_na_pasta(arq: Path, linha: str) -> str:
     return f"cd {_aspas_simples(str(Path(arq).resolve().parent))}\npowershell -NoProfile -ExecutionPolicy Bypass -File {linha}\n#pronto"
 
 
-def atualizacao(arq: Path, dados: dict) -> dict:
-    """O bloco "Atualizar o auto-bridge deste projeto": só numa cópia instalada num projeto, pela regra do
-    update.ps1 (projeto.pasta ".." no bridge.yaml; "." é o modelo ou a oficina, que o update.ps1 recusa). A versão
-    de hoje (versao_metodo) e o comando, já com a pasta deste auto-bridge."""
-    projeto = dados.get("projeto") if isinstance(dados.get("projeto"), dict) else {}
-    versao = dados.get("versao_metodo")
-    return {"mostrar": projeto.get("pasta") == "..", "versao": None if versao is None else str(versao),
-            "comando": comando_na_pasta(arq, r".\update.ps1")}  # fmt: skip
-
-
 def ler(arq: Path) -> dict:
-    """O que a aba mostra do bridge.yaml: o aviso, a parada, os ajudantes, a rede guardada, a atualização, os
-    campos de consulta e o sha256."""
+    """O que a aba mostra do bridge.yaml: o aviso, a parada, os ajudantes, a rede guardada, os campos de consulta e o
+    sha256. (A atualização saiu daqui para a aba Update: atualizacao.py.)"""
     arq = Path(arq)
     try:
         dados = arq.read_bytes()
@@ -279,8 +269,8 @@ def ler(arq: Path) -> dict:
         raise ErroAjuste(500, f"não consegui ler o {arq.name}: {e}") from e
     lido = _yaml(dados, arq)
     r = {**rede(lido), "reinicio": comando_na_pasta(arq, r".\start.ps1 restart")}
-    return {**valores(lido), "ajudantes": ajudantes(lido), "rede": r, "atualizar": atualizacao(arq, lido),
-            "consulta": consulta(lido), "sha256": sha256(dados), "arquivo": str(arq)}  # fmt: skip
+    return {**valores(lido), "ajudantes": ajudantes(lido), "rede": r, "consulta": consulta(lido), "sha256": sha256(dados),
+            "arquivo": str(arq)}
 
 
 # ── O pedido ─────────────────────────────────────────────────────────────────

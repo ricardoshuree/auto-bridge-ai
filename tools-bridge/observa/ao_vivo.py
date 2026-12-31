@@ -582,7 +582,8 @@ def bloco_onde(c: dict, dados: dict, commits: list[dict], ponte_ausente: bool = 
 # ── A faixa do tester (chave tester; desenho aprovado: docs\planejamento\tester_rascunho.html) ───────────
 
 COR_TESTER = {"testando": "run", "final": "run", "passou": "ok", "falhou": "laranja", "fila": "none", "sem": "warn",
-              "preparo": "err", "nao_rodou": "warn", "erro": "err", "encerrado": "none"}  # fmt: skip
+              "preparo": "err", "nao_rodou": "warn", "erro": "err", "encerrado": "none",
+              "rapidas": "run", "nao_testado": "warn"}  # fmt: skip (suite_completa no_fim: nenhum desenho novo, as cores de sempre)
 NAO_TESTADO = "nada foi testado: isto não quer dizer que passou"
 
 
@@ -610,7 +611,10 @@ def _passos_do_tester(commits: list) -> list[dict]:
         passaram = sum(p["passaram"] for p in partes if isinstance(p.get("passaram"), int))
         falhos = [str(x) for p in partes for x in (p.get("testes_falhos") or [])]
         v = c.get("veredicto")
-        if v == "passou":
+        a = c.get("aproveitado") if isinstance(c.get("aproveitado"), dict) else None
+        if v == "passou" and a:
+            texto = f"{rotulo}: resultado aproveitado do commit {a.get('curto')} (passou às {_hh(a.get('hora'))}); nada rodou de novo"
+        elif v == "passou":
             texto = f"{rotulo}: {passaram} testes passaram" if passaram else f"{rotulo}: passou"
         elif v == "falhou":
             n_f = sum(1 for p in partes if p.get("estado") in ("falhou", "tempo"))
@@ -658,6 +662,12 @@ def bloco_do_tester(t, estado: dict, eventos: list[dict], rodando: bool, agora: 
     avisos = [e for e in eventos if e.get("tipo") == "recado_tester" and e.get("commit") == (c or {}).get("commit")]
     aviso = (f"o desenvolvedor foi avisado às {_hh(avisos[0].get('hora'))}" if avisos
              else "o aviso ao desenvolvedor sai na próxima ferramenta dele" if rodando else "o desenvolvedor não chegou a ser avisado")  # fmt: skip
+    no_fim = t.get("suite_completa") == "no_fim"
+    qual = ("Testando as partes rápidas do commit " if (c or {}).get("tipo") == "rapidas" else
+            "Testando a suíte inteira do commit ") if no_fim else "Testando o commit "  # fmt: skip
+    esperando2 = [p for p in partes if p.get("estado") == "segunda_vez"]
+    segunda = (f" · {len(esperando2)} parte(s) passaram do tempo limite e rodam mais uma vez, sozinhas, no fim" if esperando2 else "")
+    ok2 = [p for p in partes if p.get("segunda_vez")]
     b = {"progresso": progresso, "barras": barras, "falhos": [], "erro": None, "passos": _passos_do_tester(commits),
          "partes": [{"nome": _nome_da_parte(p.get("comando"), p.get("indice") or i + 1), "estado": str(p.get("estado") or ""),
                      "comando": str(p.get("comando") or "")[:300]} for i, p in enumerate(partes[:60])]}  # fmt: skip
@@ -679,17 +689,35 @@ def bloco_do_tester(t, estado: dict, eventos: list[dict], rodando: bool, agora: 
                  progresso="")  # fmt: skip
     elif conta["f"] and sit in ("testando", "falhou"):
         resumo = (f"{sum(passaram)} testes passaram, {falharam} falhou" if passaram else f"{conta['f']} parte(s) falharam") + f" · {aviso}"
+        por_tempo = [p for p in partes if p.get("estado") == "tempo" and p.get("tentativa") == 2]
+        if por_tempo:
+            resumo += f" · {len(por_tempo)} parte(s) por tempo, duas vezes: falha por tempo, não um teste falhando"
         b.update(situacao="falhou", titulo="Falhou", linha=["Commit ", curto, item], resumo=resumo, falhos=falhos)
     elif sit == "testando" and rodando and estado.get("tester_fechando"):
         b.update(situacao="final", titulo="Testando o último commit",
-                 linha=["O desenvolvedor terminou; a Sprint só fecha com este commit ", curto, " passando"],
+                 linha=[("O desenvolvedor terminou; a Sprint só fecha com a suíte inteira deste commit " if no_fim else
+                         "O desenvolvedor terminou; a Sprint só fecha com este commit "), curto, " passando"],
                  resumo=f"{sum(passaram)} testes passaram até agora" if passaram else "nenhuma parte terminou ainda")  # fmt: skip
     elif sit == "testando":
-        b.update(situacao="testando", titulo="Testando", linha=["Testando o commit ", curto, item],
-                 resumo=f"{sum(passaram)} testes passaram até agora" if passaram else "nenhuma parte terminou ainda")  # fmt: skip
+        b.update(situacao="testando", titulo="Testando", linha=[qual, curto, item],
+                 resumo=(f"{sum(passaram)} testes passaram até agora" if passaram else "nenhuma parte terminou ainda") + segunda)  # fmt: skip
+    elif sit == "rapidas_passou":
+        b.update(situacao="rapidas", titulo="As partes rápidas passaram", linha=["Commit ", curto, item],
+                 resumo=(f"{sum(passaram)} testes passaram nas partes rápidas" if passaram else "as partes rápidas passaram")
+                 + "; a suíte inteira roda a pedido e no fim: isto ainda não é o \"passou\" que fecha a Sprint")  # fmt: skip
+    elif sit == "nao_testado":
+        b.update(situacao="nao_testado", titulo="Não testado", linha=["Commit ", curto, item],
+                 resumo="sem partes rápidas, os commits do meio não se testam; a suíte inteira roda a pedido e no fim: "
+                        + NAO_TESTADO, barras=None, progresso="")  # fmt: skip
+    elif sit == "passou" and isinstance((c or {}).get("aproveitado"), dict):
+        a = c["aproveitado"]
+        b.update(situacao="passou", titulo="Passou (resultado aproveitado)", linha=["Commit ", curto, item],
+                 resumo=f"o código é o mesmo do commit {a.get('curto')}, que passou na suíte inteira às {_hh(a.get('hora'))} "
+                        f"(execução {a.get('execucao')}): nada rodou de novo", progresso="")  # fmt: skip
     elif sit == "passou":
         b.update(situacao="passou", titulo="Passou", linha=["Commit ", curto, item],
-                 resumo=f"{sum(passaram)} testes passaram, 0 falhas" if passaram else "todas as partes passaram (a saída não traz a contagem)")  # fmt: skip
+                 resumo=(f"{sum(passaram)} testes passaram, 0 falhas" if passaram else "todas as partes passaram (a saída não traz a contagem)")
+                 + (f" · {len(ok2)} parte(s) passaram na segunda vez, sozinhas, por tempo" if ok2 else ""))  # fmt: skip
     else:  # encerrado sem veredicto (fim, Parar, executor morto) ou sem commit de código
         b.update(situacao="encerrado", titulo="Encerrado sem veredicto", linha=[str(t.get("motivo") or "o tester foi encerrado"), "", ""],
                  resumo=NAO_TESTADO)  # fmt: skip

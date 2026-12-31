@@ -204,3 +204,68 @@ def test_bloco_tester_html_no_nome_do_commit_nao_executa_e_muitas_partes_resumem
     assert "E mais: 17 passou · 1 na fila" in tes and '<details class="tlista" data-k="tst|partes"><summary>Ver as 20 partes</summary>' in tes
     aberto = _js("telaVivo(d,{abertos:new Set(['tst|partes'])})", d=d)
     assert '<details class="tlista" data-k="tst|partes" open>' in aberto
+
+
+# ── o tester mais econômico: só textos e estados novos, nas cores de sempre ─────────────
+
+
+def _rapida(c: dict, tipo: str = "rapidas", **extra) -> dict:
+    return {**c, "tipo": tipo, **extra}
+
+
+def test_no_fim_as_partes_rapidas_passando_nunca_parecem_passou(notas):
+    t = {"situacao": "rapidas_passou", "suite_completa": "no_fim",
+         "commits": [_rapida(_commit([_parte(1, "passou", 54), _parte(2, "passou", 98)], None, fim="14:29:00"), resultado="passou")]}
+    b = _dados(notas, t, {})["tester"]
+    assert b["situacao"] == "rapidas" and b["cor"] == "run" and b["titulo"] == "As partes rápidas passaram"
+    assert "152 testes passaram nas partes rápidas" in b["resumo"] and "ainda não é o \"passou\"" in b["resumo"]
+    assert b["cor"] != ao_vivo.COR_TESTER["passou"]
+
+
+def test_no_fim_testando_diz_se_sao_as_rapidas_ou_a_suite_inteira(notas):
+    t = {"situacao": "testando", "suite_completa": "no_fim", "commits": [_rapida(_commit([_parte(1, "rodando")]))]}
+    assert _dados(notas, t, {})["tester"]["linha"][0] == "Testando as partes rápidas do commit "
+    t["commits"] = [_rapida(_commit([_parte(1, "rodando"), _parte(2, "segunda_vez")]), tipo="suite")]
+    b = _dados(notas, t, {})["tester"]
+    assert b["linha"][0] == "Testando a suíte inteira do commit " and "rodam mais uma vez, sozinhas, no fim" in b["resumo"]
+    assert [p["estado"] for p in b["partes"]] == ["rodando", "segunda_vez"]
+    t["commits"] = [_rapida(_commit([_parte(1, "passou", 10)]), tipo="suite")]
+    b = _dados(notas, t, {"tester_fechando": _h("14:29:00")})["tester"]
+    assert b["situacao"] == "final" and "suíte inteira deste commit" in b["linha"][0]
+
+
+def test_de_fabrica_o_texto_de_testando_e_o_de_sempre(notas):
+    b = _dados(notas, SITUACOES["testando"][0], {})["tester"]
+    assert b["linha"][0] == "Testando o commit "
+
+
+def test_no_fim_sem_partes_rapidas_o_commit_fica_nao_testado(notas):
+    t = {"situacao": "nao_testado", "suite_completa": "no_fim",
+         "commits": [_rapida(_commit([], None, fim="14:29:00"), resultado="nao_testado", motivo="não testado: sem partes rápidas")]}
+    b = _dados(notas, t, {})["tester"]
+    assert b["situacao"] == "nao_testado" and b["cor"] == "warn" and b["titulo"] == "Não testado"
+    assert ao_vivo.NAO_TESTADO in b["resumo"] and b["barras"] is None
+
+
+def test_resultado_aproveitado_diz_de_onde_veio_e_que_nada_rodou(notas):
+    partes = [dict(_parte(i, "passou", 100), aproveitada=True) for i in (1, 2)]
+    c = _rapida(_commit(partes, "passou", fim="14:29:00"), tipo="suite",
+                aproveitado={"commit": "f" * 40, "curto": "fffffff", "execucao": "20270104-100000-000001", "hora": _h("10:15:00")})
+    b = _dados(notas, {"situacao": "passou", "suite_completa": "no_fim", "commits": [c]}, {})["tester"]
+    assert b["titulo"] == "Passou (resultado aproveitado)" and "fffffff" in b["resumo"] and "nada rodou de novo" in b["resumo"]
+    assert "20270104-100000-000001" in b["resumo"] and "10:15" in b["resumo"]
+    assert "aproveitado do commit fffffff" in b["passos"][0]["texto"]
+
+
+def test_segunda_vez_e_falha_por_tempo_ditas_assim(notas):
+    ok2 = dict(_parte(1, "passou", 100), segunda_vez=True, tentativa=2)
+    t = {"situacao": "passou", "suite_completa": "no_fim", "commits": [_rapida(_commit([ok2, _parte(2, "passou", 5)], "passou", fim="14:30:00"), tipo="suite")]}
+    assert "1 parte(s) passaram na segunda vez, sozinhas, por tempo" in _dados(notas, t, {})["tester"]["resumo"]
+    tempo2 = dict(_parte(1, "tempo"), tentativa=2)
+    t = {"situacao": "falhou", "suite_completa": "no_fim", "commits": [_rapida(_commit([tempo2], "falhou", fim="14:30:00"), tipo="suite")]}
+    assert "falha por tempo, não um teste falhando" in _dados(notas, t, {})["tester"]["resumo"]
+
+
+@precisa_node
+def test_a_pagina_conhece_o_estado_da_segunda_vez():
+    assert _js('V_PEST.segunda_vez[2]') == "espera a segunda vez"

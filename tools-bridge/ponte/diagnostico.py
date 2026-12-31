@@ -827,6 +827,7 @@ def conferir_tester(cfg: configuracao.Configuracao) -> list[Conferencia]:
         saida.append(Conferencia(OK, f"bridge.yaml: tester ligado (true): {len(c.partes)} parte{'s' if len(c.partes) != 1 else ''} "
                                      f"({cmds}), {c.partes_juntas} junta{'s' if c.partes_juntas != 1 else ''}, preparo "
                                      f"{c.preparo or 'nenhum'}, tempo limite de {c.timeout_s} s por parte"))  # fmt: skip
+        saida += _economia_do_tester(c)
         saida += _testes_esquecidos(cfg)
     for aviso in c.avisos:
         if aviso != c.invalido:
@@ -835,6 +836,31 @@ def conferir_tester(cfg: configuracao.Configuracao) -> list[Conferencia]:
         saida.append(Conferencia(AVISO, f"cópia do tester que sobrou da execução {s['execucao']}: {s['caminho']}",
                                  f"na raiz do projeto, rode: git worktree remove --force \"{s['caminho']}\" (ou deixe: o "
                                  "tester da próxima Sprint tira as sobras ao subir)"))  # fmt: skip
+    return saida
+
+
+def _economia_do_tester(c) -> list[Conferencia]:
+    """O tester mais econômico (suite_completa, partes_rapidas, pastas_de_registro), só quando algum está ligado:
+    de fábrica, nenhuma linha a mais. Os campos inválidos já saem nos avisos do tester."""
+    saida = []
+    rapidas = list(getattr(c, "partes_rapidas", []) or [])
+    registro = list(getattr(c, "pastas_registro", []) or [])
+    if getattr(c, "no_fim", False):
+        if rapidas:
+            texto = (f"a cada commit, só {len(rapidas)} parte{'s' if len(rapidas) != 1 else ''} rápida{'s' if len(rapidas) != 1 else ''}; "
+                     "a suíte inteira a pedido (tester.py suite) e sempre no último commit de código, e só ela fecha a Sprint")
+        else:
+            texto = ("nenhuma parte rápida: os commits do meio não se testam; a suíte inteira a pedido (tester.py suite) e sempre "
+                     "no último commit de código, e só ela fecha a Sprint")
+        saida.append(Conferencia(OK, f"bridge.yaml: tester com suite_completa: no_fim: {texto}; parte que passa do tempo "
+                                     "roda mais uma vez, sozinha, com o dobro do limite; código igual ao de um commit que já "
+                                     "passou na suíte inteira aproveita o resultado"))  # fmt: skip
+    elif rapidas:
+        saida.append(Conferencia(AVISO, f"bridge.yaml: {len(rapidas)} parte(s) rápida(s) em execucao.partes_rapidas, mas "
+                                        "suite_completa vale a_cada_commit: elas não mudam nada (a suíte inteira roda a cada commit)",
+                                 "escreva suite_completa: no_fim para ligar, ou tire as partes rápidas"))  # fmt: skip
+    if registro:
+        saida.append(Conferencia(OK, f"bridge.yaml: pastas de registro (commit só nelas não se testa): {', '.join(registro)}"))
     return saida
 
 

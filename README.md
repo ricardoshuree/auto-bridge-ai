@@ -40,7 +40,7 @@ O trabalho anda em Sprints pequenas (o nome vem do Scrum, mas a nossa Sprint dur
 1. **Backlog.** O Item do Backlog diz o que se quer. A primeira pergunta é se aquilo precisa existir.
 2. **Refinamento.** O Claude no chat pergunta, uma coisa por vez, e escreve objetivos, limites e decisões. **Gate 1: o seu sim.**
 3. **Sprint Planning.** A especificação vira um *bilhete*: poucas tarefas, com o que fazer, como testar e quando parar. **Gate 2: o seu sim** (com a autonomia ligada, o sim à fila de Sprints escrita no plano vale para o bilhete de cada Sprint dela).
-4. **Sprint.** O Claude Code (o *desenvolvedor*) recebe o bilhete pela ponte e trabalha tarefa por tarefa, com teste, commit e push em cada uma. Com o *tester* ligado (o padrão de uma instalação nova), um programa, que não gasta modelo, roda os testes numa cópia do projeto a cada commit, enquanto ele segue, e a Sprint só fecha com o último commit passando; para desligar, `tester: false` no `bridge.yaml` da cópia. Com o *revisor* ligado (também o padrão), outro Claude, numa sessão nova e só de leitura, revisa a entrega no fim da Sprint e grava um parecer, que é apoio: a revisão do chat continua sendo a que vale; para desligar, `revisor: false`. A Sprint roda num processo à parte, que nasce fora do grupo de processos do Claude Desktop: fechar o Claude Desktop não a para. Se o computador não deixar iniciar assim (um antivírus, por exemplo), ela nasce como antes, e a resposta da entrega avisa que não sobrevive a uma atualização do Claude Desktop.
+4. **Sprint.** O Claude Code (o *desenvolvedor*) recebe o bilhete pela ponte e trabalha tarefa por tarefa, com teste, commit e push em cada uma. Com o *tester* ligado (o padrão de uma instalação nova), um programa, que não gasta modelo, roda os testes numa cópia do projeto a cada commit, enquanto ele segue, e a Sprint só fecha com o último commit passando; para desligar, `tester: false` no `bridge.yaml` da cópia. Com o *revisor* ligado (também o padrão), outro Claude, numa sessão nova e só de leitura, revisa a entrega no fim da Sprint e grava um parecer, que é apoio: a revisão do chat continua sendo a que vale; para desligar, `revisor: false`. A Sprint roda num processo à parte, que nasce fora do grupo de processos do Claude Desktop: fechar o Claude Desktop não a para. **Quando ele se atualiza sozinho, ela segue rodando** (provado com o Claude Desktop fechado à força, como numa atualização). Se o computador não deixar iniciar assim (um antivírus, por exemplo), ela nasce como antes, e a resposta da entrega avisa que não sobrevive a uma atualização do Claude Desktop.
 5. **Incremento.** Ele devolve, no bilhete de volta, o que fez, o que decidiu e o que **não** verificou.
 6. **Sprint Review.** O Claude no chat confere os arquivos e os números, e explica o que ficou pronto. **Gate 3: o seu sim leva o Item do Backlog a "Entregue".** Com a autonomia ligada (o padrão de uma instalação nova), a revisão do chat que passa em todos os critérios do método vale como esse sim, e ele entrega a próxima Sprint da fila que você aprovou; para desligar, `autonomia: false` no `bridge.yaml` da cópia.
 7. **Retrospectiva.** Lições, sobras e custo medido alimentam a próxima Sprint.
@@ -78,7 +78,8 @@ O **observa** é uma página local que mostra o trabalho sem gastar modelo. Abre
 | Trilha | Quanto cada Sprint demorou |
 | Métricas | Custo, tempo, testes e tarefas de cada Sprint |
 | Backlog | O quadro do projeto, com o custo e os testes de cada Item do Backlog |
-| Configurações | O aviso de custo, a parada automática opcional, os ajudantes (Tester, Revisor, Fila e Autonomia), o comando de atualização, o acesso pela rede e a conferência da instalação |
+| Configurações | O aviso de custo, a parada automática opcional, os ajudantes (Tester, Revisor, Fila e Autonomia), a conferência da instalação, se o observa confere a versão nova e o acesso pela rede |
+| Update | A versão nova, com as novidades, e o botão que atualiza o projeto: confere, troca, reinicia o Claude Desktop e acompanha cada etapa até o que falta você fazer |
 
 [![A aba Terminal do observa: a conversa do Claude Code rola por trás de uma faixa desfocada, onde um bondinho laranja atravessa uma ponte da esquerda para a direita](docs/telas/terminal.svg)](https://ricardoshuree.github.io/auto-bridge-ai/docs/telas/terminal.html)
 
@@ -123,6 +124,26 @@ O que foi adotado e recusado de cada um, com a versão consultada, está em [ori
 Da mais nova para a mais antiga. Para trazer uma versão nova a um projeto que já usa o método, veja o
 [guia 04](docs/04-atualizar-o-metodo.md).
 
+### 0.8.0
+
+- A aba **Update** do observa avisa quando há versão nova (um 🔔 no menu) e atualiza o projeto com um clique: confere,
+  troca os arquivos, reinicia o observa e o Claude Desktop e acompanha cada etapa até o que falta você fazer, com o
+  Copiar das Instruções do Project e do pedido da conversa nova. O
+  [guia 04](docs/04-atualizar-o-metodo.md#o-caminho-de-um-botão-a-aba-update) conta cada etapa.
+- O observa confere a versão publicada no máximo uma vez por dia, sem levar nada do projeto. Na aba Configurações, a
+  caixa **Conferir sozinho** desliga toda consulta.
+- Quem está numa versão anterior atualiza para a 0.8.0 **uma vez pelo comando** (o `update.ps1`, com o comando pronto
+  da aba Configurações); dali em diante, pelo botão.
+- O botão foi testado em cópias, com um Claude Desktop de mentira; o primeiro teste com o de verdade ainda não foi
+  feito. Até lá, o comando (`update.ps1`) é o caminho recomendado.
+- **O tester mais econômico**, opcional: com `suite_completa: no_fim`, cada commit roda só as partes rápidas, e a suíte
+  inteira roda a pedido e sempre no último commit de código, que é o único "passou" que fecha a Sprint. Uma parte que
+  só passa do tempo limite roda mais uma vez, sozinha e com o dobro do tempo; código igual ao de um commit que já passou
+  na suíte inteira aproveita o resultado; `pastas_de_registro` diz o que é só registro. Sem ligar nada, o tester é o de
+  sempre. O [guia 03](docs/03-dia-a-dia.md) tem o passo a passo para escolher as partes rápidas.
+- A prova de que a Sprint sobrevive à atualização do Claude Desktop: numa reencenação, com o Claude Desktop fechado à
+  força como numa atualização, um programa de teste iniciado pela ponte do mesmo jeito que a Sprint seguiu rodando.
+
 ### 0.7.0
 
 - O método, as telas e as mensagens usam os nomes do Scrum: Sprint, Tarefa, Item do Backlog, Métricas, Product Owner
@@ -133,7 +154,9 @@ Da mais nova para a mais antiga. Para trazer uma versão nova a um projeto que j
   senha.
 - O comando que atualiza o auto-bridge do projeto aparece pronto na aba Configurações, com o botão de copiar.
 - O `start.ps1` sobe o observa mais rápido: confere o firewall em menos de um segundo.
-- A Sprint nasce fora do grupo de processos do Claude Desktop: fechar o Claude Desktop não a para.
+- A Sprint nasce fora do grupo de processos do Claude Desktop: fechar o Claude Desktop não a para, **e quando ele se
+  atualiza sozinho, ela segue rodando** (provado depois numa reencenação da atualização, com um programa de teste
+  iniciado do mesmo jeito que a Sprint).
 - Para atualizar: nenhuma Sprint rodando, a mudança do `bridge.yaml` guardada num commit, o `update.ps1`, o reinício do
   Claude Desktop e do observa e o `soul.md` colado de novo nas Instruções do Project, porque os nomes mudaram nele.
 

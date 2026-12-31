@@ -160,8 +160,9 @@ function Write-Enderecos($Saude, [int]$Porta) {
     Write-Linha "   neste computador: http://127.0.0.1:$Porta/"
     if ($Saude.rede) {
         $ip = Get-IpDaRede
-        Write-Linha "   pelo nome:        http://$($env:COMPUTERNAME):$Porta/"
+        # o IP antes do nome: é o que abre em qualquer aparelho (o nome depende da rede resolver), como na aba Configurações
         if ($ip) { Write-Linha "   pelo IP:          http://${ip}:$Porta/" } else { Write-Linha '   pelo IP:          sem rota padrão agora' }
+        Write-Linha "   pelo nome:        http://$($env:COMPUTERNAME):$Porta/"
         Write-Linha '   rede local ligada: quem estiver na mesma rede vê a tela (só leitura, sem senha)'
     }
 }

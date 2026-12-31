@@ -40,7 +40,7 @@ Work moves in small Sprints (the name comes from Scrum, but our Sprint lasts hou
 1. **Backlog.** The Backlog Item says what is wanted. The first question is whether it needs to exist.
 2. **Refinement.** Claude in the chat asks one thing at a time and writes down goals, limits and decisions. **Gate 1: your yes.**
 3. **Sprint Planning.** The specification becomes a *ticket*: a few tasks, each with what to do, how to test it and when to stop. **Gate 2: your yes** (with autonomy on, your yes to the queue of Sprints written in the plan counts for the ticket of each Sprint in it).
-4. **Sprint.** Claude Code (the *developer*) receives the ticket through the bridge and works task by task, with a test, a commit and a push for each. With the *tester* on (the default for a new installation), a program that uses no model runs the tests in a copy of the project at every commit while the developer keeps going, and the Sprint only closes with the last commit passing; to turn it off, set `tester: false` in the copy's `bridge.yaml`. With the *reviewer* on (also the default), another Claude, in a fresh read-only session, reviews the delivery at the end of the Sprint and writes an opinion, which is support only: the chat's review is still the one that counts; to turn it off, set `revisor: false` in the copy's `bridge.yaml`. The Sprint runs in a separate process that starts outside Claude Desktop's process group: closing Claude Desktop does not stop it. If the computer does not allow starting it that way (an antivirus, for example), it starts the old way, and the delivery's answer warns that it will not survive a Claude Desktop update.
+4. **Sprint.** Claude Code (the *developer*) receives the ticket through the bridge and works task by task, with a test, a commit and a push for each. With the *tester* on (the default for a new installation), a program that uses no model runs the tests in a copy of the project at every commit while the developer keeps going, and the Sprint only closes with the last commit passing; to turn it off, set `tester: false` in the copy's `bridge.yaml`. With the *reviewer* on (also the default), another Claude, in a fresh read-only session, reviews the delivery at the end of the Sprint and writes an opinion, which is support only: the chat's review is still the one that counts; to turn it off, set `revisor: false` in the copy's `bridge.yaml`. The Sprint runs in a separate process that starts outside Claude Desktop's process group: closing Claude Desktop does not stop it. **When Claude Desktop updates itself, the Sprint keeps running** (proven with Claude Desktop force-closed, the way an update closes it). If the computer does not allow starting it that way (an antivirus, for example), it starts the old way, and the delivery's answer warns that it will not survive a Claude Desktop update.
 5. **Increment.** In the return ticket, it reports what it did, what it decided and what it did **not** verify.
 6. **Sprint Review.** Claude in the chat checks the files and the numbers, and explains what is ready. **Gate 3: your yes moves the Backlog Item to "Delivered".** With autonomy on (the default for a new installation), a chat review that passes every criterion of the method counts as that yes, and the chat delivers the next Sprint of the queue you approved; to turn it off, set `autonomia: false` in the copy's `bridge.yaml`.
 7. **Retrospective.** Lessons, leftovers and measured cost feed the next Sprint.
@@ -78,7 +78,8 @@ portrait of the project before the first change.
 | Trilha (timeline) | How long each Sprint took |
 | Métricas (metrics) | Cost, time, tests and tasks for each Sprint |
 | Backlog | The project board, with the cost and tests of each Backlog Item |
-| Configurações (settings) | The cost warning, the optional automatic stop, the helpers (Tester, Revisor, Fila and Autonomia), the update command, network access and the installation check |
+| Configurações (settings) | The cost warning, the optional automatic stop, the helpers (Tester, Revisor, Fila and Autonomia), the installation check, whether observa checks for a new version, and network access |
+| Update | The new version, with what changed, and the button that updates the project: it checks, swaps the files, restarts Claude Desktop and follows each step up to what is left for you to do |
 
 [![The observa Terminal tab: Claude Code's conversation scrolls behind a blurred strip, where an orange tram crosses a bridge from left to right](docs/telas/terminal.svg)](https://ricardoshuree.github.io/auto-bridge-ai/docs/telas/terminal.html)
 
@@ -124,6 +125,27 @@ What was adopted and rejected from each one, with the version consulted, is in [
 Newest first. To bring a new version into a project that already uses the method, see
 [guide 04](docs/04-atualizar-o-metodo.md).
 
+### 0.8.0
+
+- observa's **Update** tab tells you when there is a new version (a 🔔 in the menu) and updates the project with one
+  click: it checks, swaps the files, restarts observa and Claude Desktop and follows each step up to what is left for
+  you to do, with Copy buttons for the Project's Instructions and for the new-conversation request.
+  [Guide 04](docs/04-atualizar-o-metodo.md#o-caminho-de-um-botão-a-aba-update) (in Portuguese) explains each step.
+- observa checks the published version at most once a day, sending nothing about the project. In the Configurações
+  tab, the **Conferir sozinho** (check by itself) box turns every check off.
+- If you are on an earlier version, you update to 0.8.0 **once by the command** (`update.ps1`, with the ready command
+  in the Configurações tab); from then on, by the button.
+- The button was tested on copies, with a stand-in Claude Desktop; the first test with the real one has not been done
+  yet. Until then, the command (`update.ps1`) is the recommended path.
+- **The thriftier tester**, optional: with `suite_completa: no_fim`, each commit runs only the fast parts, and the
+  whole suite runs on request and always on the last code commit, which is the only "passed" that closes the Sprint.
+  A part that only goes over the time limit runs once more, alone and with twice the time; code identical to a commit
+  that already passed the whole suite reuses that result; `pastas_de_registro` says what is only a record. If you turn
+  nothing on, the tester is the same as always. [Guide 03](docs/03-dia-a-dia.md) (in Portuguese) has the steps to
+  pick the fast parts.
+- The proof that a Sprint survives a Claude Desktop update: in a re-enactment, with Claude Desktop force-closed as an
+  update does, a test program started by the bridge the same way as a Sprint kept running.
+
 ### 0.7.0
 
 - The method, the screens and the messages use Scrum names: Sprint, Task, Backlog Item, Metrics, Product Owner and
@@ -136,7 +158,9 @@ Newest first. To bring a new version into a project that already uses the method
 - The command that updates the project's auto-bridge appears ready in the Configurações tab, with a copy
   button.
 - `start.ps1` brings observa up faster: it checks the firewall in under a second.
-- The Sprint starts outside Claude Desktop's process group: closing Claude Desktop does not stop it.
+- The Sprint starts outside Claude Desktop's process group: closing Claude Desktop does not stop it, **and when Claude
+  Desktop updates itself, the Sprint keeps running** (proven later in a re-enactment of the update, with a test program
+  started the same way as a Sprint).
 - To update: no Sprint running, your `bridge.yaml` change saved in a commit, `update.ps1`, a restart of Claude Desktop
   and observa, and `soul.md` pasted again into the Project's Instructions, because the names changed in it.
 

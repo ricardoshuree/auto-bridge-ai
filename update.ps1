@@ -2,7 +2,7 @@
 #
 # Uso, na pasta do modelo (a pasta de onde você instalou):
 #     powershell -NoProfile -ExecutionPolicy Bypass -File .\update.ps1
-#     powershell -NoProfile -ExecutionPolicy Bypass -File .\update.ps1 -Projeto 'C:\projetos\x' [-SoConferir] [-Sim]
+#     powershell -NoProfile -ExecutionPolicy Bypass -File .\update.ps1 -Projeto 'C:\projetos\x' [-SoConferir] [-Sim] [-Andamento <arquivo>]
 # ou dentro da cópia (<projeto>\auto-bridge), que cuida do próprio projeto:
 #     powershell -NoProfile -ExecutionPolicy Bypass -File .\update.ps1 [-SoConferir] [-Sim]
 #
@@ -26,6 +26,11 @@
 #   -SoConferir  tudo, menos mudar (nem o git pull do modelo; dentro de uma cópia sem a pasta do modelo, não
 #                baixa: diz que falta e qual comando baixa);
 #   -Sim         não pergunta (o sim já foi dado no chat). Nunca passa por cima de uma recusa.
+#   -Andamento   conta cada passo na hora, num arquivo (uma linha JSON por evento: hora, chave, situacao, detalhe,
+#                acao; "rodando" ao começar cada passo da atualização, a situação do passo ao terminar, cada recusa
+#                com a chave "recusa" (a das mudanças por guardar, com a lista em pendentes) e a última linha com a
+#                chave "fim"). É o que a aba Update do observa lê enquanto a atualização roda. Não muda nada do
+#                que o update.ps1 faz, das recusas nem da volta; a cópia passa a opção ao update.ps1 do modelo.
 #
 # Recusa antes de mudar qualquer coisa, com o motivo e a ação: pasta sem auto-bridge; o próprio modelo ou
 # uma pasta que não é cópia instalada (a oficina); lote rodando nessa ponte; pasta fora do git ou fora de um
@@ -55,13 +60,14 @@
 #
 # Roda no Windows PowerShell 5.1 (salvo em UTF-8 com BOM e CRLF).
 
-param([string]$Projeto, [switch]$SoConferir, [switch]$Sim)
+param([string]$Projeto, [switch]$SoConferir, [switch]$Sim, [string]$Andamento)
 
 # Nomes só do update.ps1: o uninstall.ps1, carregado com ".", usa $ArgumentoProjeto e $ArgumentoSoConferir e os
 # zeraria (e o param() dele e o do install.ps1 zeram $Projeto e $SoConferir).
 $UpdateArgumentoProjeto = $Projeto
 $UpdateArgumentoSoConferir = $SoConferir.IsPresent
 $UpdateArgumentoSim = $Sim.IsPresent
+$UpdateArgumentoAndamento = $Andamento
 $UpdateComProjeto = $PSBoundParameters.ContainsKey('Projeto')
 $UpdateCarregado = ($MyInvocation.InvocationName -eq '.')
 . (Join-Path $PSScriptRoot 'uninstall.ps1')   # carrega também o install.ps1
@@ -69,6 +75,7 @@ $Projeto = $UpdateArgumentoProjeto
 $SoConferir = $UpdateArgumentoSoConferir
 $Sim = $UpdateArgumentoSim
 $ComProjeto = $UpdateComProjeto
+$ArquivoDoAndamento = $UpdateArgumentoAndamento   # -Andamento (vazio: nada é contado em arquivo)
 
 $PastaPadraoDoModelo = 'C:\project-claude\auto-bridge-ai'   # a do prompt de instalação ($modelo)
 $OrigemPublica = 'https://github.com/ricardoshuree/auto-bridge-ai.git'
@@ -197,7 +204,8 @@ function Get-MudancasDaBase([string]$Modelo, [string]$Copia) {
 }
 
 function Get-CamposDoYaml([string]$Arquivo) {
-    # Os campos do primeiro nível e os de dentro de cada seção ("secao.campo"), sem os itens de lista.
+    # Os campos do primeiro nível e os de dentro de cada seção ("secao.campo"), sem os itens de lista. O campo de
+    # seção comentado com o valor de fábrica ("  # campo: valor", como os do tester mais econômico no modelo) conta.
     if (-not (Test-Path -LiteralPath $Arquivo -PathType Leaf)) { return @() }
     $campos = New-Object System.Collections.ArrayList
     $secao = $null
@@ -205,6 +213,7 @@ function Get-CamposDoYaml([string]$Arquivo) {
         $l = $l.TrimStart([char]0xFEFF)
         if ($l -match '^([A-Za-z_][A-Za-z0-9_]*)\s*:') { $secao = $Matches[1]; [void]$campos.Add($secao); continue }
         if ($secao -and $l -match '^  ([A-Za-z_][A-Za-z0-9_]*)\s*:') { [void]$campos.Add("$secao.$($Matches[1])") }
+        elseif ($secao -and $l -cmatch '^  #\s?([a-z_][a-z0-9_]*): \S') { [void]$campos.Add("$secao.$($Matches[1])") }
     }
     return @($campos)
 }
@@ -291,6 +300,7 @@ function Invoke-AtualizacaoDoModelo([string]$Modelo, [string]$Proj, [bool]$SoCon
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Modelo 'update.ps1'), '-Projeto', $Proj)
     if ($SoConferir) { $a += '-SoConferir' }
     if ($Sim) { $a += '-Sim' }
+    if ($ArquivoDoAndamento) { $a += @('-Andamento', $ArquivoDoAndamento) }
     $linha = ($a | ForEach-Object { if ($_ -match '[\s"]') { '"' + (ConvertTo-ArgumentoNativo $_) + '"' } else { $_ } }) -join ' '
     $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $linha -NoNewWindow -PassThru
     $null = $p.Handle   # no 5.1, sem guardar o Handle antes, o ExitCode volta vazio
@@ -423,16 +433,27 @@ function Invoke-AtualizacaoVolta($Estado) {
 
 # ── A saída ──────────────────────────────────────────────────────────────────
 
+function Write-AndamentoDoPasso([string]$Chave, [string]$Situacao, [string]$Detalhe = '', [string]$Acao = '', $Pendentes = $null) {
+    # -Andamento: uma linha JSON por evento, gravada na hora (UTF-8 sem BOM). Sem -Andamento, nada; uma falha ao gravar
+    # não muda a atualização.
+    if (-not $ArquivoDoAndamento) { return }
+    $o = [ordered]@{ hora = (Get-Date -Format 'yyyy-MM-ddTHH:mm:ssK'); chave = $Chave; situacao = $Situacao; detalhe = $Detalhe; acao = $Acao }
+    if ($null -ne $Pendentes) { $o.pendentes = @($Pendentes) }
+    try { [IO.File]::AppendAllText($ArquivoDoAndamento, (ConvertTo-Json -InputObject $o -Compress -Depth 3) + "`n", (New-Object Text.UTF8Encoding($false))) } catch { }
+}
+
 function Add-PassoDaAtualizacao([string]$Chave, [string]$Texto, [string]$Situacao, [string]$Detalhe = '', [string]$Acao = '') {
     [void]$script:PassosDaAtualizacao.Add([ordered]@{ chave = $Chave; passo = $Texto; situacao = $Situacao; detalhe = $Detalhe; acao = $Acao })
+    Write-AndamentoDoPasso $Chave $Situacao $Detalhe $Acao
     $nivel = if ($Situacao -eq 'falta') { $ERRO } else { $OK }
     $extra = if ($Detalhe) { " · $Detalhe" } else { '' }
     Write-Conferencia $nivel "$Texto`: $Situacao$extra" $Acao
 }
 
-function Add-RecusaDaAtualizacao([string]$Texto, [string]$Acao) {
+function Add-RecusaDaAtualizacao([string]$Texto, [string]$Acao, $Pendentes = $null) {
     $script:Faltas += 1
     [void]$script:PassosDaAtualizacao.Add([ordered]@{ chave = 'recusa'; passo = 'recusado'; situacao = 'falta'; detalhe = $Texto; acao = $Acao })
+    Write-AndamentoDoPasso 'recusa' 'falta' $Texto $Acao $Pendentes
     Write-Conferencia $ERRO "recusado: $Texto" "$Acao; nada foi mudado"
 }
 
@@ -495,6 +516,7 @@ function Complete-Atualizacao([string]$Final, [int]$Codigo) {
     Write-Output ''
     Write-Output "Resumo: $($script:Contagem[$OK]) $OK · $($script:Contagem[$AVISO]) $AVISO · $($script:Contagem[$ERRO]) $ERRO"
     Save-Atualizacao $Final
+    Write-AndamentoDoPasso 'fim' $Final
     Write-Output ''
     Write-Output $Final
     $script:CodigoSaida = $Codigo
@@ -688,7 +710,7 @@ function Invoke-Atualizacao([string]$ProjetoBruto, [bool]$ComProjeto, [switch]$S
         $fora = @(Get-PendentesDaCopia $proj)
         $instr = @(Get-StatusDoProjeto $proj | Where-Object { $_ -ieq 'auto-bridge/bridge-notes/soul.md' -or $_ -ieq 'auto-bridge/bridge-notes/CLAUDE.md' })
         $fora = @(@($fora) + @($instr) | Select-Object -Unique)
-        if ($fora.Count -gt 0) { Add-RecusaDaAtualizacao "a auto-bridge tem mudanças por guardar que a atualização trocaria: $(Get-ListaCurta $fora)" 'guarde num commit seu (ou desfaça a mudança); depois rode de novo' }
+        if ($fora.Count -gt 0) { Add-RecusaDaAtualizacao "a auto-bridge tem mudanças por guardar que a atualização trocaria: $(Get-ListaCurta $fora)" 'guarde num commit seu (ou desfaça a mudança); depois rode de novo' $fora }
         if ($ramo) {
             $null = & git -C $proj rev-parse -q --verify "refs/heads/$($info.BranchNovo)" 2>$null
             if ($LASTEXITCODE -eq 0) { Add-RecusaDaAtualizacao "o branch $($info.BranchNovo) já existe" "se é de uma atualização anterior, junte-o ao $ramo (ou apague-o: git branch -D $($info.BranchNovo)) e rode de novo" }
@@ -753,19 +775,23 @@ function Invoke-Atualizacao([string]$ProjetoBruto, [bool]$ComProjeto, [switch]$S
     $estado.Caminhos = $caminhos
     $falhou = $null
     try {
+        Write-AndamentoDoPasso 'branch' 'rodando'
         $r = Invoke-AtualizacaoBranch $proj $info.BranchNovo
         if ($r.Codigo -ne 0) { $falhou = @('branch', 'o branch novo', (Get-LinhaDeErro $r)); throw 'passo' }
         $estado.TrocouBranch = $true
         Add-PassoDaAtualizacao 'branch' 'o branch novo' 'feito' "$($info.BranchNovo), a partir do $($info.BranchAntes)"
 
+        Write-AndamentoDoPasso 'backup' 'rodando'
         try { $info.Backup = Invoke-AtualizacaoCopiaDeSeguranca $copia $mudancas.Mudam $mudancas.Entram; $estado.Backup = $info.Backup }
         catch { $falhou = @('backup', 'a cópia de segurança', $_.Exception.Message); throw 'passo' }
         Add-PassoDaAtualizacao 'backup' 'a cópia de segurança' 'feito' $info.Backup
 
+        Write-AndamentoDoPasso 'troca' 'rodando'
         try { Invoke-AtualizacaoTroca $Raiz $copia (@($mudancas.Mudam) + @($mudancas.Entram)) }
         catch { $falhou = @('troca', 'a troca da base', $_.Exception.Message); throw 'passo' }
         Add-PassoDaAtualizacao 'troca' 'a troca da base' 'feito' "$(@($mudancas.Mudam).Count) mudaram, $(@($mudancas.Entram).Count) entraram, $($mudancas.Iguais) iguais"
 
+        Write-AndamentoDoPasso 'regerar' 'rodando'
         $r = Invoke-AtualizacaoRegerar $copia
         Write-Linhas $r
         if ($r.Codigo -ne 0) { $falhou = @('regerar', 'as instruções (iniciar.py --regerar)', (Get-LinhaDeErro $r)); throw 'passo' }
@@ -773,12 +799,14 @@ function Invoke-Atualizacao([string]$ProjetoBruto, [bool]$ComProjeto, [switch]$S
         $txt = if ($info.InstrucoesMudaram) { 'a base do soul.md mudou: as Instruções do Project precisam ser coladas de novo' } else { 'as Instruções do Project não mudaram' }
         Add-PassoDaAtualizacao 'regerar' 'as instruções (iniciar.py --regerar)' 'feito' $txt
 
+        Write-AndamentoDoPasso 'versao_metodo' 'rodando'
         try { Invoke-AtualizacaoVersao $copia $info.VersaoDepois }
         catch { $falhou = @('versao', 'a linha versao_metodo', $_.Exception.Message); throw 'passo' }
         Add-PassoDaAtualizacao 'versao_metodo' 'a linha versao_metodo' 'feito' "versao_metodo: $($info.VersaoDepois) (o resto do bridge.yaml igual)"
 
         # a volta só refaz o uv sync se a troca mudou as dependências (sem isso, ele não muda nada)
         $estado.UvSincronizou = @(@($mudancas.Mudam) + @($mudancas.Entram) | Where-Object { $_ -ieq 'tools-bridge\pyproject.toml' -or $_ -ieq 'tools-bridge\uv.lock' }).Count -gt 0
+        Write-AndamentoDoPasso 'uv' 'rodando'
         $r = Invoke-AtualizacaoUvSync $copia
         if ($r.Codigo -ne 0) {
             Write-Linhas $r
@@ -791,6 +819,7 @@ function Invoke-Atualizacao([string]$ProjetoBruto, [bool]$ComProjeto, [switch]$S
         }
         Add-PassoDaAtualizacao 'uv' 'as ferramentas da cópia (uv sync)' 'feito'
 
+        Write-AndamentoDoPasso 'doctor' 'rodando'
         $r = Invoke-AtualizacaoDoctor $copia
         Write-Linhas $r
         if ($r.Codigo -ne 0) {
@@ -799,6 +828,7 @@ function Invoke-Atualizacao([string]$ProjetoBruto, [bool]$ComProjeto, [switch]$S
         }
         Add-PassoDaAtualizacao 'doctor' 'o doctor da cópia' 'feito' 'nenhum ❌'
 
+        Write-AndamentoDoPasso 'commit' 'rodando'
         $estado.Indexou = $true
         $msg = "auto-bridge: método atualizado da $($info.VersaoAntes) para a $($info.VersaoDepois)"
         $r = Invoke-AtualizacaoCommit $proj $caminhos $msg

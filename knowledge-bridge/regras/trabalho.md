@@ -305,6 +305,26 @@ Os campos de `execucao`: `partes_testes` (um comando por parte; vazia, o `comand
 uma vez na cópia antes dos testes). Arquivos fora do git (dependências instaladas, dados) não vão para a cópia: o
 preparo cria o que os testes usarem. Com `false`, vale o que está acima, como antes.
 
+**O tester mais econômico** (opcional; sem ligar nada, tudo fica como acima). Três campos de `execucao`, pela mesma
+regra (ausente vale o de hoje, sem aviso; inválido vale o de hoje, com aviso). **A economia muda quando se testa,
+nunca o que se testa:** nenhuma Sprint fecha sem a suíte inteira passar no último código.
+
+- `suite_completa`: `a_cada_commit` (de fábrica: a suíte inteira a cada commit) ou `no_fim`. Com `no_fim`, cada
+  commit de código roda só as **partes rápidas**, com o mesmo recado de falha; a **suíte inteira** roda a pedido do
+  desenvolvedor (`tester.py suite`, que também serve para testar de novo o mesmo commit) e **sempre no último commit
+  de código**, pedida sozinha pelo `--esperar` e pelo fechamento se ninguém pediu. Só ela dá o "passou" que fecha;
+  "as partes rápidas passaram" não é "passou". Parte que passa do tempo limite roda mais uma vez, sozinha e com o
+  dobro do limite, depois das outras: passou, conta como passou, com a marca; estourou de novo, é falha por tempo,
+  dita assim. Teste que falha de verdade não ganha segunda vez. Código igual ao de um commit que já passou na suíte
+  inteira (nenhuma diferença no git fora das pastas de registro, com as mesmas partes e o mesmo preparo) aproveita o
+  resultado, que aparece como aproveitado, com o commit de onde veio e a hora; o pedido do desenvolvedor roda de verdade.
+- `partes_rapidas`: os comandos das partes que rodam a cada commit, escritos igual aos de `partes_testes`. Com
+  `no_fim` e nenhuma parte rápida, os commits do meio não se testam, e isso fica escrito, nunca como "passou".
+- `pastas_de_registro`: pastas do projeto, além das notas do método, que são só registro; commit só nelas não se
+  testa. A raiz, caminho fora do projeto e pasta que alguma parte dos testes cita são recusados, com aviso.
+
+Como escolher e conferir: guia 03, "O tester mais econômico".
+
 O campo `revisor` do `bridge.yaml` (no primeiro nível, depois de `tester`) liga e desliga o revisor, pela mesma regra:
 `true` de fábrica numa instalação nova; ausente vale `false`, sem aviso; valor que não é `true` nem `false` vale
 `false`, com aviso. Com `true`:

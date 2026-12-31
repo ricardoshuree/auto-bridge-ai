@@ -2,7 +2,7 @@
 # Este é o do próprio modelo: o auto-bridge usa a sua ponte para se construir.
 # O iniciar deixa este arquivo de fora ao copiar o modelo para um projeto novo.
 
-versao_metodo: 0.7.0            # versão do auto-bridge de onde a cópia veio
+versao_metodo: 0.8.0            # versão do auto-bridge de onde a cópia veio
 projeto:
   nome: "auto-bridge"
   pasta: "."                    # raiz do projeto: "." é o próprio modelo (num projeto, "..")
@@ -30,23 +30,28 @@ mcp:
   prefixo_tools: "ponte_abai_"  # vira ponte_abai_entregar, ponte_abai_andamento...
 execucao:
   # a suíte inteira passa do limite de um comando: cada parte num comando, em primeiro plano (trabalho.md §10)
-  comando_testes: 'uv run --project tools-bridge pytest tests/ajuda -q, uma pasta por comando (também checagens, iniciar, placar, ponte e publicar); install e observa, um arquivo por comando; tests/install/test_uninstall.py em duas partes: -k "volta or recusa or conferir" e -k "not (volta or recusa or conferir)"'
+  comando_testes: 'uv run --project tools-bridge pytest tests/ajuda -q, uma pasta por comando (também checagens, iniciar, placar, ponte e publicar); install e observa, um arquivo por comando; tests/install/test_uninstall.py em duas partes: -k "volta or recusa or conferir" e -k "not (volta or recusa or conferir)"; tests/ponte em duas: test_ponte.py e o resto da pasta (--ignore=tests/ponte/test_ponte.py); tests/install/test_update.py em duas: -k "recusa or falha or conferir" e -k "not (recusa or falha or conferir)"'
   partes_testes:                # lista de comandos, um por parte (o tester roda cada um à parte); vazia: o comando_testes é a parte única
     - 'uv run --project tools-bridge pytest tests/ajuda -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/checagens -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/iniciar -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/placar -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/publicar -q -p no:cacheprovider'
-    - 'uv run --project tools-bridge pytest tests/ponte -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/ponte/test_ponte.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/ponte --ignore=tests/ponte/test_ponte.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/install/test_install.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/install/test_instalar_projeto.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/install/test_projeto_com_codigo.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/install/test_uninstall.py -k "volta or recusa or conferir" -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/install/test_uninstall.py -k "not (volta or recusa or conferir)" -q -p no:cacheprovider'
-    - 'uv run --project tools-bridge pytest tests/install/test_update.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/install/test_update.py -k "recusa or falha or conferir" -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/install/test_update.py -k "not (recusa or falha or conferir)" -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/observa/test_ajustes.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/observa/test_ao_vivo.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_atualizacao.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_atualizar.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/observa/test_backlog_pagina.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_claude_desktop.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/observa/test_custo_e_log.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/observa/test_configuracoes_pagina.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/observa/test_doctor_pagina.py -q -p no:cacheprovider'
@@ -60,11 +65,16 @@ execucao:
     - 'uv run --project tools-bridge pytest tests/observa/test_start.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/observa/test_terminal.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/observa/test_terminal_pagina.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_update_pagina.py -q -p no:cacheprovider'
+    - 'uv run --project tools-bridge pytest tests/observa/test_update_tela.py -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/tester -q -p no:cacheprovider'
     - 'uv run --project tools-bridge pytest tests/revisor -q -p no:cacheprovider'
   partes_juntas: 2              # quantas partes o tester roda ao mesmo tempo (1 de fábrica; 2 aqui, medido em duas Sprints de verdade: metade do tempo da suíte em série)
   preparo_testes: 'uv sync --project tools-bridge --locked'  # null, ou o comando que o tester roda uma vez na cópia antes dos testes (ex.: uv sync)
   timeout_testes_s: 590         # testes sempre em primeiro plano
+  # suite_completa: a_cada_commit  # a_cada_commit (de fábrica): a suíte inteira a cada commit; no_fim: a cada commit só as partes rápidas, e a suíte inteira a pedido e sempre no último commit de código (docs\03, "O tester mais econômico")
+  # partes_rapidas: []             # com no_fim, as partes que rodam a cada commit, escritas igual às de partes_testes
+  # pastas_de_registro: []         # pastas só de registro, além do bridge-notes: commit só nelas não se testa
   porta_reservada: null         # o modelo não tem app próprio
   porta_observa: 8799  # porta do observa do modelo; os projetos usam a primeira livre a partir da 8702
   rede_observa: false  # true: o observa abre também pela rede local (celular no mesmo Wi-Fi, só olhar), ao reiniciar; muda na aba Configurações

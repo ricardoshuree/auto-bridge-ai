@@ -95,6 +95,54 @@ e diz isso no bilhete de volta. A regra inteira: `knowledge-bridge\regras\trabal
 `preparo_testes` (o comando que prepara a cópia, como instalar as dependências). O `doctor.ps1` mostra numa linha o
 valor em vigor, os comandos e as partes juntas, e avisa se sobrou uma cópia de outra execução.
 
+**O tester mais econômico** (opcional; quem não liga nada tem o tester de sempre). Com a suíte inteira a cada commit,
+uma Sprint de muitos commits gasta muito tempo de máquina. Três campos de `execucao` mudam **quando** se testa, nunca
+**o que** se testa: nenhuma Sprint fecha sem a suíte inteira passar no último commit de código.
+
+- `suite_completa: no_fim`: a cada commit, só as partes rápidas; a suíte inteira roda quando o desenvolvedor pede e,
+  sempre, no último commit de código, antes de a Sprint fechar. Só ela dá o "passou" que fecha. Uma parte que passa do
+  tempo limite roda mais uma vez, sozinha e com o dobro do limite, antes de contar como falha (por tempo, dita assim).
+  Código igual ao de um commit que já passou na suíte inteira (uma junção, por exemplo) aproveita o resultado, e a
+  tela diz de onde ele veio.
+- `partes_rapidas`: as partes que rodam a cada commit, escritas igual às de `partes_testes`.
+- `pastas_de_registro`: pastas que são só registro (um plano, rascunhos), além do `bridge-notes`: commit só nelas não
+  se testa. Nunca ponha aqui uma pasta que um teste lê. O tester recusa, com aviso, a pasta que uma parte dos
+  testes cita e a que fica dentro de uma pasta que eles rodam (`tests/unit` com `pytest tests`). Se uma parte não
+  diz pasta nenhuma (`pytest`, `npm test`, um script), não dá para saber o que ela lê: a pasta vale, com um aviso no
+  doctor e no começo da Sprint. A raiz, escrita de qualquer jeito (`pytest .`, `pytest .\`, `go test ./...`,
+  `pytest **/test_*.py`), roda o projeto inteiro: nenhuma pasta vale. Uma variável, um caminho absoluto ou `..`
+  (`$PWD`, `C:\projeto`) podem ser o projeto inteiro: contam como parte que não diz pasta, com o aviso.
+
+Passo a passo, para um projeto que já usa o método (sem Sprint rodando):
+
+1. **Meça.** Abra o `tester.json` da última Sprint com o tester ligado (`auto-bridge\bridge-notes\execucoes\<a
+   execução>\tester.json`): cada parte tem `duracao_s`. Uma Sprint de verdade já basta; prefira uma em que a suíte
+   inteira passou.
+2. **Escolha as partes rápidas.** As de poucos segundos, que pegam o erro mais comum do projeto (a lógica, os
+   textos), e nenhuma que abra navegador, instale coisas ou espere a rede. Uma regra simples: as que levam até cerca de
+   1/40 do tempo limite (`timeout_testes_s`). Some as durações delas: é o tempo de cada commit no modo novo.
+3. **Escreva no `bridge.yaml`**, em `execucao`, logo depois de `timeout_testes_s` (o modelo traz as três linhas
+   comentadas, com o valor de fábrica):
+
+   ```yaml
+     suite_completa: no_fim
+     partes_rapidas:
+       - 'uv run pytest tests/logica -q'      # copie o comando igual ao de partes_testes
+     pastas_de_registro:
+       - 'docs/plano'                          # só se nenhum teste lê esta pasta
+   ```
+
+4. **Confira.** Rode o `doctor.ps1`: a linha do tester diz `suite_completa: no_fim` e quantas partes rápidas; parte
+   rápida escrita diferente da de `partes_testes`, ou pasta de registro recusada (a raiz, fora do projeto, citada por
+   uma parte dos testes), vira aviso, com o motivo. Para ver o tempo das partes rápidas sem esperar uma Sprint:
+   `uv run --project tools-bridge python tools-bridge\tester\tester.py testar --rapidas` (dentro de `auto-bridge`).
+   Vale na Sprint seguinte.
+5. **Na Sprint**, a faixa do tester na aba Ao vivo diz "As partes rápidas passaram" (isto ainda não é o "passou" que
+   fecha), "Testando a suíte inteira do commit …" e, no fim, "Passou". O desenvolvedor pede a suíte inteira com
+   `tester.py suite`, também para testar de novo o mesmo commit.
+6. **Para desligar**, apague as linhas (ou escreva `suite_completa: a_cada_commit`): volta a suíte inteira a cada
+   commit. As pastas de registro valem nos dois modos; para tirar, apague a linha da pasta.
+
 **O revisor.** Com `revisor: true` no `bridge.yaml` (o padrão de uma instalação nova), quando a Sprint termina, depois
 do veredicto do tester, outro Claude lê o bilhete, a mudança da Sprint e o resultado dos testes, numa sessão nova, sem a
 conversa do desenvolvedor e **sem poder gravar nada**, e grava um **parecer**: tarefa a tarefa, o que foi cumprido, as
@@ -176,11 +224,12 @@ execução. As Métricas ficam fora do commit da Sprint: entra na tarefa 1 da Sp
 - **Quem faz:** pessoa ou Claude Code. **Onde:** qualquer PowerShell (o `start.ps1` devolve o terminal; o observa
   fica no ar sozinho, sem janela, mesmo com o terminal fechado) e o navegador.
 
-O observa é uma página local com sete abas: **Ao vivo** (a Sprint rodando agora: o bloco **Onde estamos**, tarefas,
+O observa é uma página local com oito abas: **Ao vivo** (a Sprint rodando agora: o bloco **Onde estamos**, tarefas,
 relógio com a faixa medida e, por agente, o que está fazendo, a última fala e o passo a passo), **Ciclo** (em que etapa está a Sprint e
 os 3 Gates), **Terminal** (a conversa corrida do Claude Code, abaixo), **Trilha** (as execuções, as durações medidas e a projeção), **Métricas** (as Métricas de cada Sprint, com o custo de cada tarefa e o do fechamento), **Backlog** (o quadro do
-projeto, só leitura) e **Configurações** (o custo por Sprint, quem trabalha em cada Sprint, a atualização e o acesso pela
-rede: o único lugar em que a página grava). Na
+projeto, só leitura), **Configurações** (o custo por Sprint, quem trabalha em cada Sprint, a conferência da versão
+nova e o acesso pela rede: o único lugar em que a página grava no `bridge.yaml`) e **Update** (a versão nova e o botão
+que atualiza o projeto, abaixo). Na
 entrega de um bilhete, a ponte já roda o `start.ps1` sozinha e abre a aba Ao vivo; se a página já está aberta, não
 abre outra: a aba se destaca (título com a tarefa em curso; no ícone, um olho que pisca e olha para os lados, na cor
 do estado; e, se você permitir no botão **Avisar neste navegador**, uma notificação quando a Sprint espera você, para
@@ -357,10 +406,16 @@ Sim. Entregue o bilhete pela ponte com janela=true e me diga o id da execução.
   - **Quando roda:** só ao clicar (abrir a aba não roda nada), uma conferência por vez, com limite de 150 s. Durante,
     o botão fica parado e diz "Conferindo…". Sem resposta no limite, a aba mostra o erro e diz como rodar no terminal.
   - **De outro aparelho:** o botão não aparece, com o motivo; a conferência só roda no computador do observa.
-- **Atualizar o auto-bridge deste projeto**, depois do Conferir instalação (só numa cópia instalada num projeto; no
-  modelo, não aparece): a versão de hoje e o comando já com a pasta deste projeto, com o **Copiar**. Cole no
-  PowerShell e responda S (o guia 04 conta o resto).
+- **Update**, depois do Conferir instalação (só numa cópia instalada num projeto; no modelo, não aparece): a caixa
+  **Conferir sozinho**, marcada de fábrica. Desmarcada, o observa nunca consulta a versão publicada. Grava só em
+  `x_backup\observa\` (fora do git), sem mexer no `bridge.yaml`.
 - **Acesso pela rede**, por último: a opção e a situação de agora (acima, "No celular").
+- **A aba Update**, a última do menu: a versão de hoje e a publicada. Quando há versão nova, um 🔔 aparece ao lado do
+  nome no menu, e a aba mostra as novidades, o aviso de que o Claude Desktop vai fechar e abrir sozinho e o botão
+  **Atualizar para a <versão>**. O clique corre a lista inteira (conferir, atualizar e reiniciar), e a aba acompanha
+  etapa por etapa até **Falta só você**: as Instruções do Project (se o texto mudou) e o pedido da conversa nova, cada
+  um com o **Copiar**. Com uma Sprint rodando em qualquer projeto, o botão fica desligado e a aba diz qual; de outro
+  aparelho, a aba só mostra. O guia 04 ("O caminho de um botão") conta cada etapa e o que fazer se parar.
 - **O próximo é** o passo 4.
 
 ## Passo 4 · Backup
@@ -392,7 +447,9 @@ A conversa ficou longa: escreva o handoff para um chat novo, no modelo de handof
 ## Passo 6 · O que nunca fazer com uma Sprint rodando
 
 - **Fechar o Claude Desktop não para a Sprint.** Ela roda num processo à parte, que nasce fora do grupo de processos
-  do Claude Desktop. O chat volta a falar com a ponte quando o Claude Desktop abrir de novo.
+  do Claude Desktop. **Quando o Claude Desktop se atualiza sozinho, a Sprint segue rodando**: a prova fechou o Claude
+  Desktop à força, como uma atualização faz, e um programa de teste que a ponte iniciou do mesmo jeito que inicia uma
+  Sprint seguiu rodando. O chat volta a falar com a ponte quando o Claude Desktop abrir de novo.
 - **Com o aviso, não reiniciar nem atualizar o Claude Desktop.** Se a resposta da entrega trouxer "Esta Sprint não
   sobrevive a uma atualização do Claude Desktop" (o computador não deixou o caminho novo; o doctor mostra o motivo), a
   Sprint nasceu como antes, dentro do grupo: o reinício ou a atualização a derrubam, e a sessão antiga não volta

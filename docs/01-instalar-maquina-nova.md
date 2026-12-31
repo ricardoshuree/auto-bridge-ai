@@ -13,7 +13,8 @@ No fim deste guia, a máquina tem tudo o que o auto-bridge usa (Git, Node, Backl
 Serve a dois leitores: uma pessoa (um consultor, por exemplo) e o Claude Code, lendo esta pasta. Cada passo diz:
 
 - **Quem faz:** "pessoa ou Claude Code" (qualquer um dos dois) ou "só pessoa" (login, reinício do Claude Desktop,
-  Project, Add folder e aprovações: o Claude Code não faz).
+  Project, Add folder e aprovações: o Claude Code não faz). O reinício do Claude Desktop é da pessoa, pelo botão da aba
+  Update do observa ou à mão; o chat e o Claude Code continuam sem poder.
 - **Onde:** no Windows PowerShell (menu Iniciar → digite "PowerShell" → Windows PowerShell), no chat ou na tela do
   Claude Desktop.
 - **O bloco completo**, o que esperar, o que fazer se der errado e qual é o próximo passo.

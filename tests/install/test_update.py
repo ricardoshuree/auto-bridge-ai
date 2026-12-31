@@ -755,6 +755,25 @@ def test_campo_novo_da_rede_numa_copia_de_antes(caso, git_cfg, tmp_path):
     assert yaml.read_bytes() == dados.replace(f"versao_metodo: {ANTIGA}".encode(), f"versao_metodo: {NOVA}".encode(), 1)
 
 
+def test_campos_comentados_do_tester_economico_numa_copia_de_antes(caso, git_cfg, tmp_path):
+    """Uma cópia sem as três linhas comentadas do tester mais econômico: os campos aparecem entre os campos novos
+    (é deles que o pedido de handoff fala), e o bridge.yaml da cópia não ganha as linhas (só a versão muda)."""
+    p = caso()
+    yaml = p / "auto-bridge" / "bridge.yaml"
+    dados = yaml.read_bytes()
+    for campo in (b"suite_completa", b"partes_rapidas", b"pastas_de_registro"):
+        dados, n = re.subn(rb"(?m)^  # " + campo + rb":[^\n]*\n", b"", dados, count=1)
+        assert n == 1, campo
+    yaml.write_bytes(dados)
+    _git(p, git_cfg, "commit", "-q", "-am", "antes do tester mais econômico")
+    r = atualizar(p, git_cfg, tmp_path, sim=True)
+    assert r["ultima"] == PRONTA, r["saida"]
+    novos = _json(p)["campos_novos"]
+    for campo in ("execucao.suite_completa", "execucao.partes_rapidas", "execucao.pastas_de_registro"):
+        assert campo in novos and campo in r["saida"], (campo, novos)
+    assert yaml.read_bytes() == dados.replace(f"versao_metodo: {ANTIGA}".encode(), f"versao_metodo: {NOVA}".encode(), 1)
+
+
 # ── A cópia, a vitrine e o prompt ────────────────────────────────────────────
 
 
@@ -823,7 +842,7 @@ def test_a_caixa_da_atualizacao_e_powershell_valido_e_so_usa_opcoes_do_update(tm
     linhas = r.stdout.splitlines()
     assert "ERROS=0" in linhas, r.stdout + r.stderr
     params = set(next(x for x in linhas if x.startswith("PARAMS=")).split("=", 1)[1].split(","))
-    assert params == {"Projeto", "SoConferir", "Sim"}
+    assert params == {"Projeto", "SoConferir", "Sim", "Andamento"}  # o -Andamento é da aba Update (Sprint 50): a caixa não o usa
     ultima = [x for x in caixa.splitlines() if "update.ps1" in x and "-File" in x][0]
     assert set(re.findall(r"\s-([A-Za-z]+)\b", ultima.split('update.ps1"', 1)[1])) == {"Projeto", "Sim"}
     assert "C:\\project-claude\\auto-bridge-ai" in caixa and "https://github.com/ricardoshuree/auto-bridge-ai.git" in caixa
@@ -868,3 +887,78 @@ def test_por_file_as_opcoes_chegam_inteiras_com_espaco_no_caminho(tmp_path):
         saida = r.stdout.decode("utf-8", "replace")
         assert r.returncode == 1 and modo in saida, saida + r.stderr.decode("utf-8", "replace")
         assert f"a pasta {alvo} não tem o auto-bridge instalado" in saida and "Projetos com auto-bridge registrados" not in saida, saida
+
+
+# ── -Andamento: cada passo contado na hora (a aba Update do observa lê) ─────
+
+
+def _andamento(arq: Path) -> list[dict]:
+    return [json.loads(x) for x in arq.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+
+CHAVES_DA_ATUALIZACAO = ["branch", "backup", "troca", "regerar", "versao_metodo", "uv", "doctor", "commit"]
+
+
+def test_andamento_conta_cada_passo_ao_comecar_e_ao_terminar(caso, git_cfg, tmp_path):
+    p = caso()
+    arq = tmp_path / "andamento com espaço" / "update.jsonl"
+    arq.parent.mkdir()
+    r = atualizar(p, git_cfg, tmp_path, sim=True, antes=f"$ArquivoDoAndamento = {_ps(arq)}\n")
+    assert r["codigo"] == 0 and r["ultima"] == PRONTA, r["saida"]
+    linhas = _andamento(arq)
+    passos = [(x["chave"], x["situacao"]) for x in linhas if x["chave"] in CHAVES_DA_ATUALIZACAO]
+    assert passos == [par for c in CHAVES_DA_ATUALIZACAO for par in ((c, "rodando"), (c, "feito"))], passos
+    assert linhas[-1]["chave"] == "fim" and linhas[-1]["situacao"] == PRONTA  # com o acento, em UTF-8
+    regerar = next(x for x in linhas if x["chave"] == "regerar" and x["situacao"] == "feito")
+    assert "mudou" in regerar["detalhe"] and "Instruções" in regerar["detalhe"]
+    commit = next(x for x in linhas if x["chave"] == "commit" and x["situacao"] == "feito")
+    assert _git(p, git_cfg, "rev-parse", "--short", "HEAD").strip() in commit["detalhe"]
+    assert all(re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[-+]\d\d:\d\d$", x["hora"]) for x in linhas), linhas[0]
+
+
+def test_andamento_da_recusa_traz_a_lista_do_que_falta_guardar(caso, git_cfg, tmp_path):
+    p = caso()
+    _yaml(p, git_cfg)
+    arq = tmp_path / "update.jsonl"
+    antes = _foto(p, git_cfg)
+    r = atualizar(p, git_cfg, tmp_path, so_conferir=True, antes=f"$ArquivoDoAndamento = {_ps(arq)}\n")
+    assert r["codigo"] == 1 and r["ultima"] == "FALTA RESOLVER: 1", r["saida"]
+    recusas = [x for x in _andamento(arq) if x["chave"] == "recusa"]
+    assert len(recusas) == 1 and recusas[0]["pendentes"] == ["auto-bridge/bridge.yaml"] and "guarde num commit" in recusas[0]["acao"]
+    assert _andamento(arq)[-1] == {**_andamento(arq)[-1], "chave": "fim", "situacao": "FALTA RESOLVER: 1"}
+    assert _foto(p, git_cfg) == antes
+
+
+def test_andamento_do_passo_que_falha_e_sem_a_opcao_nada_e_gravado(caso, git_cfg, tmp_path):
+    p = caso()
+    arq = tmp_path / "update.jsonl"
+    r = atualizar(p, git_cfg, tmp_path, sim=True, antes=f"$script:Falhar['uv'] = $true\n$ArquivoDoAndamento = {_ps(arq)}\n")
+    assert r["codigo"] == 1, r["saida"]
+    linhas = _andamento(arq)
+    assert [(x["chave"], x["situacao"]) for x in linhas if x["chave"] == "uv"] == [("uv", "rodando"), ("uv", "falta")]
+    assert linhas[-1]["chave"] == "fim" and linhas[-1]["situacao"].startswith("NÃO ATUALIZEI")
+    assert not any(x["chave"] == "doctor" for x in linhas)
+    antes = set(tmp_path.rglob("*.jsonl"))  # o projeto voltou ao que era: sem a opção, a mesma atualização não grava nada
+    assert atualizar(p, git_cfg, tmp_path, sim=True)["ultima"] == PRONTA
+    assert set(tmp_path.rglob("*.jsonl")) == antes
+
+
+def test_a_copia_passa_o_andamento_ao_update_do_modelo(caso, git_cfg, tmp_path):
+    p = caso()
+    m = tmp_path / "modelo de mentira"
+    m.mkdir()
+    (m / "update.ps1").write_bytes(("param([string]$Projeto, [switch]$SoConferir, [switch]$Sim, [string]$Andamento)\r\n"
+                                    "\"MODELO CHAMADO: $Projeto | $($Sim.IsPresent) | $Andamento\"\r\nexit 0\r\n").encode("utf-8-sig"))  # fmt: skip
+    arq = tmp_path / "pasta com espaço" / "update.jsonl"
+    r = atualizar(None, git_cfg, tmp_path, sim=True, script=p / "auto-bridge" / "update.ps1",
+                  antes=f"$PastaPadraoDoModelo = {_ps(m)}\n$ArquivoDoAndamento = {_ps(arq)}\n")  # fmt: skip
+    assert r["codigo"] == 0 and f"MODELO CHAMADO: {p} | True | {arq}" in r["saida"], r["saida"]
+
+
+def test_a_opcao_andamento_pela_linha_de_comando_nao_se_perde_ao_carregar_o_uninstall(tmp_path):
+    """O update.ps1 carrega o uninstall.ps1 e o install.ps1 com ".": o param() deles não pode zerar o -Andamento."""
+    arq = tmp_path / "x.jsonl"
+    caso_ps = tmp_path / "caso.ps1"
+    caso_ps.write_bytes(f". {_ps(UPDATE)} -Andamento {_ps(arq)}\r\n'ANDAMENTO=' + $ArquivoDoAndamento\r\n".encode("utf-8-sig"))
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(caso_ps)], capture_output=True, timeout=120, check=False)
+    assert f"ANDAMENTO={arq}" in r.stdout.decode("utf-8", "replace"), r.stdout + r.stderr

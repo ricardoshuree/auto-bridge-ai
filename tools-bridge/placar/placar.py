@@ -451,6 +451,24 @@ def bloco_do_tester(pasta: Path, estado: dict) -> tuple[dict | None, str]:
             except (ValueError, AttributeError):
                 continue
     conf = t.get("config") if isinstance(t.get("config"), dict) else {}
+    extra = {}
+    if "suite_completa" in t:  # o tester mais econômico em diante: o modo, as rodadas, o aproveitado e a segunda vez
+        def _tipo(c):
+            return c.get("tipo", "suite")
+        rodou = [c for c in commits if any(p.get("inicio") and not p.get("aproveitada") for p in c.get("partes") or [])]
+        extra = {
+            "suite_completa": t.get("suite_completa"),
+            "rodadas_rapidas": sum(1 for c in rodou if _tipo(c) == "rapidas"),
+            "suites_inteiras": sum(1 for c in rodou if _tipo(c) == "suite"),
+            "nao_testados": sum(1 for c in commits if c.get("resultado") == "nao_testado"),
+            "aproveitados": [{"commit": c.get("curto"), "de": (c.get("aproveitado") or {}).get("curto"),
+                              "execucao": (c.get("aproveitado") or {}).get("execucao"), "hora": (c.get("aproveitado") or {}).get("hora")}
+                             for c in commits if isinstance(c.get("aproveitado"), dict)],
+            "partes_na_segunda_vez": sum(1 for p in partes if p.get("segunda_vez")),
+            "falhas_por_tempo_duas_vezes": sum(1 for p in partes if p.get("estado") == "tempo" and p.get("tentativa") == 2),
+            "tempo_de_maquina_s": round(sum((p.get("duracao_s") or 0) + (p.get("primeira_s") or 0) for p in partes
+                                            if not p.get("aproveitada")), 1),
+        }  # fmt: skip
     return {
         "ligado": bool(cfg.get("ligado", conf.get("ligado", True))),
         "situacao": t.get("situacao"),
@@ -463,6 +481,7 @@ def bloco_do_tester(pasta: Path, estado: dict) -> tuple[dict | None, str]:
         "espera_desenvolvedor_s": round(sum(x for x in esperas if x is not None), 1) if esperas else None,
         "espera_fechamento_s": _numero(estado.get("tester_espera_fim_s")),
         "fechamento": estado.get("tester_fechamento"),
+        **extra,
     }, FONTE_TESTER
 
 

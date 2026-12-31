@@ -385,3 +385,118 @@ def test_ajudantes_salvos_no_meio_da_sprint_valem_na_proxima_e_a_autonomia_na_ho
     import revisor as modulo_revisor
 
     assert tester.ler_config(arq).ligado is False and modulo_revisor.ler_config(arq).ligado is False  # a próxima lê assim
+
+
+# ── suite_completa: no_fim ──────────────────────────────────────
+
+NO_FIM = (f"tester: true\nexecucao:\n  partes_testes: ['{PY} parte.py um', '{PY} parte.py dois']\n  partes_juntas: 2\n"
+          f"  timeout_testes_s: 60\n  suite_completa: no_fim\n  partes_rapidas: ['{PY} parte.py dois']\n")
+
+
+def test_no_fim_o_fechamento_pede_a_suite_e_so_ela_fecha(ab):
+    raiz = ab(NO_FIM)
+    est, pasta = _lote([("commit", "codigo.txt", "bom \n", "Fase 1 · Lote 1 · item 1/2: um"), ("item", 1), ("item", 2),
+                        ("bilhete",)])  # fmt: skip
+    assert est["estado"] == ponte.TERMINADO and est["tester_veredicto"] == "passou", est.get("tester_fechamento")
+    assert "da suíte inteira" in est["tester_fechamento"] and est["tester"]["suite_completa"] == "no_fim"
+    t = tester.ler_json(pasta / "tester.json")
+    h = _git(raiz, "rev-parse", "HEAD")
+    suite = tester.suite_do_commit(t, h)
+    assert suite and suite["origem"] == tester.ORIGEM_FECHAMENTO and len(suite["partes"]) == 2 and suite["veredicto"] == "passou"
+    assert [c["tipo"] for c in t["commits"]][-1] == tester.SUITE and _sem_copias(raiz)
+    pedido = _lote.cliente.pedidos[0]
+    assert "suite_completa: no_fim" in pedido and "1 partes rápidas" in pedido and "tester.py suite" in pedido
+    assert executor.TEXTO_TESTER_LIGADO.split("{")[0] in pedido
+
+
+def test_no_fim_falha_rapida_no_fim_nao_fecha_e_nao_pede_a_suite(ab):
+    raiz = ab(NO_FIM.replace("partes_rapidas: ['" + f"{PY} parte.py dois" + "']", "partes_rapidas: ['" + f"{PY} parte.py um" + "']"))
+    est, pasta = _lote([("commit", "codigo.txt", "ruim\n", "Fase 1 · Lote 1 · item 1/2: quebra"), ("recado", "achou falha"),
+                        ("item", 1), ("item", 2), ("bilhete",)])  # fmt: skip
+    assert est["estado"] == ponte.ESPERANDO and est["tester_veredicto"] == "falhou" and "parte 1" in est["motivo"]
+    assert not (pasta / tester.ARQUIVO_PEDIDOS).exists() and _sem_copias(raiz)
+
+
+def test_no_fim_sem_partes_rapidas_o_texto_diz_que_o_meio_nao_se_testa_e_o_fim_testa(ab):
+    raiz = ab(NO_FIM.replace(f"  partes_rapidas: ['{PY} parte.py dois']\n", ""))
+    est, pasta = _lote([("commit", "codigo.txt", "bom \n", "Fase 1 · Lote 1 · item 1/2: um"), ("item", 1), ("item", 2),
+                        ("bilhete",)])  # fmt: skip
+    assert "os commits do meio não são testados" in _lote.cliente.pedidos[0]
+    assert est["estado"] == ponte.TERMINADO and est["tester_veredicto"] == "passou"
+    t = tester.ler_json(pasta / "tester.json")
+    assert [c.get("resultado") for c in t["commits"]][0] == tester.NAO_TESTADO
+
+
+def test_de_fabrica_o_texto_diz_como_testar_de_novo_o_mesmo_commit(ab):
+    ab()
+    est, pasta = _lote([("commit", "codigo.txt", "bom \n", "Fase 1 · Lote 1 · item 1/2: um"), ("item", 1), ("item", 2),
+                        ("veredicto",), ("bilhete",)])  # fmt: skip
+    pedido = _lote.cliente.pedidos[0]
+    assert executor.TEXTO_TESTER_PEDIR.split("{")[0] in pedido and "tester.py suite" in pedido and "no_fim" not in pedido
+    assert est["tester"]["suite_completa"] == "a_cada_commit"
+
+
+def _matar_tester():
+    pasta = ponte.ultima_execucao()
+    fim = time.monotonic() + 30
+    while not (pasta / "tester.json").exists() and time.monotonic() < fim:
+        time.sleep(0.1)
+    proc = executor._TESTERS[str(pasta)]
+    ponte.encerrar_arvore(proc.pid)
+    proc.wait(30)
+
+
+def test_tester_que_morre_no_meio_nao_fecha_terminado(ab):
+    raiz = ab(NO_FIM)
+    est, pasta = _lote([("commit", "codigo.txt", "bom \n", "Fase 1 · Lote 1 · item 1/2: um"), ("chamar", _matar_tester),
+                        ("item", 1), ("item", 2), ("bilhete",)])  # fmt: skip
+    assert est["estado"] == ponte.ESPERANDO and est["tester_veredicto"] == "sem_veredicto", est.get("tester_fechamento")
+    assert "parou no meio" in est["tester_fechamento"]
+
+
+def test_no_fim_continuacao_depois_de_queda_fecha_com_a_suite(ab):
+    raiz = ab(NO_FIM)
+    h = _git(raiz, "rev-parse", "HEAD")
+    est, pasta = _lote([("item", 1), ("item", 2), ("bilhete",)], resume=True)
+    t = tester.ler_json(pasta / "tester.json")
+    assert t["commits"][0]["commit"] == h and t["commits"][0]["tipo"] == tester.RAPIDAS
+    assert est["estado"] == ponte.TERMINADO and est["tester_veredicto"] == "passou"
+    assert tester.suite_do_commit(t, h)["origem"] == tester.ORIGEM_FECHAMENTO
+
+
+def test_no_fim_commit_depois_do_pedido_a_suite_e_a_do_ultimo_commit(ab):
+    raiz = ab(NO_FIM.replace("parte.py um'", "parte.py um 2'"))
+
+    def pedir():
+        tester.pedir_suite(ponte.ultima_execucao(), tester.ORIGEM_DESENVOLVEDOR, None)
+
+    est, pasta = _lote([("commit", "codigo.txt", "bom \n", "Fase 1 · Lote 1 · item 1/2: um"), ("chamar", pedir),
+                        ("commit", "codigo.txt", "bom  \n", "Fase 1 · Lote 1 · item 2/2: dois"), ("item", 1), ("item", 2),
+                        ("bilhete",)])  # fmt: skip
+    h = _git(raiz, "rev-parse", "HEAD")
+    t = tester.ler_json(pasta / "tester.json")
+    assert est["estado"] == ponte.TERMINADO and est["tester_veredicto"] == "passou", est.get("tester_fechamento")
+    assert tester.suite_do_commit(t, h)["veredicto"] == "passou" and h[:7] in est["tester_fechamento"]
+
+
+def _volta_nova():
+    with ponte.config().ponte_md.open("a", encoding="utf-8") as f:
+        f.write(f"\n---\n\n{ponte.CABECALHO_VOLTA}\nFase: 1 · Lote: 1\n\nfeito de novo\n")
+
+
+def test_no_fim_o_fechamento_aproveita_o_mesmo_codigo_de_outra_sprint_e_diz(ab):
+    raiz = ab(NO_FIM)
+    est1, pasta1 = _lote([("commit", "codigo.txt", "bom \n", "Fase 1 · Lote 1 · item 1/2: um"), ("item", 1), ("item", 2),
+                          ("bilhete",)])  # fmt: skip
+    assert est1["tester_veredicto"] == "passou"
+    a = _git(raiz, "rev-parse", "HEAD")
+    with ponte.config().ponte_md.open("a", encoding="utf-8") as f:  # o bilhete da Sprint seguinte
+        f.write("\n---\n\n" + PONTE_MD.split("# Ponte\n")[1])
+    _commit(raiz, "codigo.txt", "bom  \n", "um commit de código fora das Sprints")  # a Sprint 2 começa noutro código
+    est2, pasta2 = _lote([("commit", "codigo.txt", "bom \n", "Fase 1 · Lote 1 · item 1/2: volta ao código que passou"),
+                          ("chamar", _volta_nova)])  # fmt: skip
+    assert est2.get("tester_veredicto") == "passou", {k: est2.get(k) for k in ("estado", "motivo", "tester_fechamento")}
+    assert "aproveitado" in est2["tester_fechamento"] and pasta1.name in est2["tester_fechamento"]
+    assert "nada rodou de novo" in est2["tester_fechamento"]
+    t = tester.ler_json(pasta2 / "tester.json")
+    assert t["commits"][-1]["aproveitado"]["commit"] in {a, *[c["commit"] for c in tester.ler_json(pasta1 / "tester.json")["commits"]]}

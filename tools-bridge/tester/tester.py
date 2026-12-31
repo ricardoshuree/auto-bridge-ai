@@ -9,7 +9,12 @@ inválido vale desligado, com aviso; nunca derruba o lote):
   - execucao.partes_testes: lista de comandos, um por parte; vazia ou ausente, o comando_testes;
   - execucao.partes_juntas: quantas partes rodam ao mesmo tempo (1 de fábrica; inválido vale 1, com aviso);
   - execucao.preparo_testes: null, ou um comando rodado uma vez em cada cópia antes dos testes;
-  - execucao.timeout_testes_s: o tempo limite de cada parte (e o do --esperar).
+  - execucao.timeout_testes_s: o tempo limite de cada parte (e o do --esperar);
+  - execucao.suite_completa: a_cada_commit (o de fábrica e o de hoje: a suíte inteira a cada commit) ou no_fim
+    (a cada commit só as partes rápidas; a suíte inteira a pedido do desenvolvedor e, sempre, no último commit
+    de código antes de a Sprint fechar: só ela dá o "passou" que fecha). Inválido vale a_cada_commit, com aviso;
+  - execucao.partes_rapidas: lista de comandos, os mesmos escritos em partes_testes (o que não está lá não
+    entra, com aviso). Com no_fim e nenhuma parte rápida, os commits do meio não se testam, e isso fica escrito.
 Os limites valem do começo da execução: o tester lê o bridge.yaml uma vez, ao subir. Um commit do lote
 que muda as partes (execucao.partes_testes, ou o comando_testes quando não há partes) não muda o lote: o
 tester segue com as partes do começo e avisa (partes_mudadas no tester.json, no --esperar e no recado ao
@@ -40,11 +45,16 @@ notas do método (bridge-notes\) não se testa: o código dele é o do último c
 O estado vai em <pasta da execução>\tester.json, gravado inteiro de uma vez (arquivo temporário e troca).
 
 Linha de comando (na raiz do projeto, com o Python do auto-bridge):
-  python tools-bridge/tester/tester.py testar [<commit>] [--partes-juntas N] [--pasta <dir>]
-      testa um commit à mão (de fábrica, o HEAD) e mostra cada parte, o tempo e o veredicto;
+  python tools-bridge/tester/tester.py testar [<commit>] [--partes-juntas N] [--pasta <dir>] [--rapidas]
+      testa um commit à mão (de fábrica, o HEAD) e mostra cada parte, o tempo e o veredicto (--rapidas: só as
+      partes rápidas);
+  python tools-bridge/tester/tester.py suite [<pasta da execução>]
+      pede a suíte inteira ao tester da Sprint em curso, no último commit de código: roda de verdade, também
+      para testar de novo o mesmo commit (o commit vazio não serve: é só de notas);
   python tools-bridge/tester/tester.py --esperar [<pasta da execução>]
       volta com o veredicto do último commit de código; perto do tempo limite, diz que ainda está
-      testando (código 0 passou, 1 falhou, 2 ainda testando, 3 não rodou ou sem veredicto);
+      testando (código 0 passou, 1 falhou, 2 ainda testando, 3 não rodou ou sem veredicto); com no_fim, pede
+      a suíte inteira desse commit, se ninguém pediu, e só ela dá o "passou";
   python tools-bridge/tester/tester.py vigiar <pasta da execução> [--pid-pai N] [--continuacao] [--desde <commit>]
       o modo do lote (o executor sobe e encerra).
 """
@@ -55,6 +65,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -94,6 +105,18 @@ SEM_TESTES, PREPARO_FALHOU, NAO_RODOU, ERRO, ENCERRADO = "sem_testes", "preparo_
 NA_FILA, RODANDO, P_PASSOU, P_FALHOU, P_TEMPO, P_NAO_RODOU = "na_fila", "rodando", "passou", "falhou", "tempo", "nao_rodou"
 P_MOVIDA = "movida"  # não começou: passou para o commit mais novo
 P_INTERROMPIDA = "interrompida"  # o tester foi encerrado (fim do lote, Parar, executor morto) com a parte rodando
+P_SEGUNDA = "segunda_vez"  # no_fim: passou do tempo limite; espera rodar mais uma vez, sozinha, com o dobro do limite
+PENDENTES = (NA_FILA, RODANDO, P_SEGUNDA)
+
+# a suíte inteira na hora certa (execucao.suite_completa; ausente ou inválido: a_cada_commit, o de hoje)
+A_CADA_COMMIT, NO_FIM = "a_cada_commit", "no_fim"
+SUITE, RAPIDAS = "suite", "rapidas"  # o tipo de cada rodada de um commit: a suíte inteira ou só as partes rápidas
+RAPIDAS_PASSOU = "rapidas_passou"  # situação: as partes rápidas passaram; a suíte inteira ainda não rodou (não é "passou")
+NAO_TESTADO = "nao_testado"  # situação: no_fim sem partes rápidas, o commit do meio não se testa (não é "passou")
+ARQUIVO_PEDIDOS = "tester_pedidos.jsonl"  # cada pedido da suíte inteira acrescenta uma linha (desenvolvedor, --esperar, fechamento)
+ORIGEM_DESENVOLVEDOR, ORIGEM_ESPERAR, ORIGEM_FECHAMENTO = "desenvolvedor", "esperar", "fechamento"
+ORIGEM_COMMIT, ORIGEM_TESTAR = "commit", "testar"
+MAX_EXECUCOES_APROVEITAR = 60  # quantas execuções (as mais novas) se olham para aproveitar um resultado
 
 
 def agora() -> str:
@@ -143,11 +166,20 @@ class Config:
     avisos: list[str] = field(default_factory=list)
     sem_testes: str | None = None  # o motivo, quando o projeto não tem comando de testes
     invalido: str | None = None  # o motivo, quando um campo inválido desliga o tester
+    suite_completa: str = A_CADA_COMMIT  # no_fim: a cada commit só as partes rápidas; a suíte inteira a pedido e no fim
+    partes_rapidas: list[str] = field(default_factory=list)  # comandos de partes (os mesmos de partes), na ordem delas
+    pastas_registro: list[str] = field(default_factory=list)  # pastas só de registro (além das notas): commit só nelas não se testa
+
+    @property
+    def no_fim(self) -> bool:
+        return self.suite_completa == NO_FIM
 
     def como_dict(self) -> dict:
         return {"ligado": self.ligado, "partes": self.partes, "partes_juntas": self.partes_juntas,
                 "preparo": self.preparo, "timeout_s": self.timeout_s, "avisos": self.avisos,
-                "sem_testes": self.sem_testes, "invalido": self.invalido}  # fmt: skip
+                "sem_testes": self.sem_testes, "invalido": self.invalido,
+                "suite_completa": self.suite_completa, "partes_rapidas": self.partes_rapidas,
+                "pastas_registro": self.pastas_registro}  # fmt: skip
 
 
 def _pendente(texto: str) -> bool:
@@ -215,13 +247,213 @@ def config_do_projeto(dados: dict, forcar: bool = False) -> Config:
             cfg.ligado = False
             return cfg
         cfg.partes = [x.strip() for x in partes]
+        _campos_da_economia(cfg, execucao)
+        _pastas_de_registro(cfg, execucao)
         return cfg
     c = execucao.get("comando_testes")
     if isinstance(c, str) and c.strip() and not _pendente(c):
         cfg.partes = [c.strip()]
+        _campos_da_economia(cfg, execucao)
+        _pastas_de_registro(cfg, execucao)
     else:
         cfg.sem_testes = "este projeto não tem comando de testes no bridge.yaml (execucao.comando_testes)"
     return cfg
+
+
+def _campos_da_economia(cfg: Config, execucao: dict) -> None:
+    """suite_completa e partes_rapidas, pela regra de sempre: ausente vale o de hoje (a suíte inteira a cada
+    commit), sem aviso; inválido vale o de hoje, com aviso. Parte rápida que não está nas partes não entra, com
+    aviso; as outras valem."""
+    s = execucao.get("suite_completa")
+    if s == NO_FIM:
+        cfg.suite_completa = NO_FIM
+    elif s not in (None, A_CADA_COMMIT):
+        cfg.avisos.append(_aviso("execucao.suite_completa", s, f"vale {A_CADA_COMMIT} ou {NO_FIM}",
+                                 f"Vale {A_CADA_COMMIT}: a suíte inteira a cada commit, como antes."))  # fmt: skip
+    r = execucao.get("partes_rapidas")
+    if r in (None, []):
+        return
+    if not isinstance(r, list):
+        cfg.avisos.append(_aviso("execucao.partes_rapidas", r, "não é uma lista de comandos (textos)",
+                                 "Nenhuma parte rápida: com no_fim, os commits do meio não se testam."))  # fmt: skip
+        return
+    for x in r:
+        if not isinstance(x, str) or not x.strip():
+            cfg.avisos.append(_aviso("execucao.partes_rapidas", x, "não é um comando (texto)", "Esta não entra."))
+        elif x.strip() not in cfg.partes:
+            cfg.avisos.append(_aviso("execucao.partes_rapidas", x, "não está em execucao.partes_testes, escrito igual",
+                                     "Esta não entra; as outras valem."))  # fmt: skip
+        elif x.strip() not in cfg.partes_rapidas:
+            cfg.partes_rapidas.append(x.strip())
+    cfg.partes_rapidas.sort(key=cfg.partes.index)
+
+
+def _pastas_de_registro(cfg: Config, execucao: dict) -> None:
+    """execucao.pastas_de_registro: pastas do projeto (caminho a partir da raiz, com / ou \\) que são só
+    registro. Recusadas, com aviso, cada uma: a raiz, caminho fora do projeto (absoluto ou com ..), pasta que
+    alguma parte dos testes (ou o preparo) cita e pasta que fica dentro de uma que eles citam. As outras valem.
+    Parte que não cita pasta nenhuma ("pytest", "npm test", um script): não dá para saber o que ela lê; a pasta
+    vale, com um aviso (o doctor e o começo da Sprint mostram). Ausente ou []: nenhuma, como hoje."""
+    r = execucao.get("pastas_de_registro")
+    if r in (None, []):
+        return
+    if not isinstance(r, list):
+        cfg.avisos.append(_aviso("execucao.pastas_de_registro", r, "não é uma lista de pastas (textos)",
+                                 "Nenhuma pasta de registro: todo commit fora das notas se testa, como antes."))  # fmt: skip
+        return
+    comandos = [*cfg.partes, *([cfg.preparo] if cfg.preparo else [])]
+    for x in r:
+        motivo = motivo_pasta_de_registro(x, comandos)
+        if motivo:
+            cfg.avisos.append(_aviso("execucao.pastas_de_registro", x, motivo, "Esta não vale; as outras valem."))
+            continue
+        n = normalizar_pasta(x)
+        if n in cfg.pastas_registro:
+            continue
+        cfg.pastas_registro.append(n)
+        sem_pasta = [c for c in cfg.partes if not cita_alguma_pasta(c)]
+        if sem_pasta:
+            cfg.avisos.append(f"execucao.pastas_de_registro: {x!r} vale, mas não dá para saber se os testes leem esta "
+                              f"pasta: {'a parte' if len(sem_pasta) == 1 else 'as partes'} {'; '.join(sem_pasta)} não "
+                              f"cita{'' if len(sem_pasta) == 1 else 'm'} pasta nenhuma. Se ler, uma mudança só nela "
+                              "fecharia a Sprint sem teste: escreva a pasta dos testes no comando, ou tire esta do registro.")  # fmt: skip
+
+
+def normalizar_pasta(x: str) -> str:
+    n = x.strip().replace("\\", "/")
+    while n.startswith("./"):
+        n = n[2:]
+    return n.strip("/")
+
+
+def motivo_pasta_de_registro(x, comandos: list[str]) -> str | None:
+    """Por que a pasta não vale como registro (None: vale)."""
+    if not isinstance(x, str) or not x.strip():
+        return "não é uma pasta (texto)"
+    bruto = x.strip().replace("\\", "/")
+    if bruto.startswith("/") or re.match(r"^[A-Za-z]:", bruto) or bruto.startswith("~"):
+        return "caminho fora do projeto: escreva a pasta a partir da raiz do projeto"
+    n = normalizar_pasta(x)
+    if n in ("", "."):
+        return "é a raiz do projeto: tudo seria registro e nada se testaria"
+    if ".." in n.split("/"):
+        return "caminho fora do projeto (..)"
+    alvo = n.lower()
+    for c in comandos:
+        texto = c.replace("\\", "/").lower()
+        if re.search(r"(?<![\w.-])" + re.escape(alvo) + r"(?![\w.-])", texto):
+            return f"uma parte dos testes cita esta pasta ({c})"
+        for t in _caminhos_do_comando(c):
+            if t == "." or alvo.startswith(t + "/"):
+                return f"uma parte dos testes roda a pasta {t}, que contém esta ({c})"
+    return None
+
+
+# o que não é caminho num comando de testes: os programas e as palavras que os chamam
+_PALAVRAS_DE_PROGRAMA = {"uv", "uvx", "run", "python", "python3", "py", "pytest", "py.test", "poetry", "pipenv",
+                         "hatch", "tox", "nox", "npx", "npm", "yarn", "pnpm", "node", "deno", "bun", "test", "go",
+                         "cargo", "make", "dotnet", "mvn", "gradle", "bash", "sh", "pwsh", "powershell", "cmd", "/c",
+                         "call", "&"}  # fmt: skip
+# opções que levam o valor no termo seguinte (o valor não é caminho a rodar; -k e -m levam expressões)
+_OPCOES_COM_VALOR = {"-k", "-m", "-c", "-p", "-o", "-n", "-w", "-r", "--tb", "--maxfail", "--deselect", "--rootdir",
+                     "--ignore", "--ignore-glob", "--basetemp", "--timeout", "--durations", "--project",
+                     "--directory", "--with", "--python", "--confcutdir", "--junitxml", "--cov", "--cov-report",
+                     "--import-mode", "--log-level", "--color"}  # fmt: skip
+
+
+def _termos(comando: str) -> list[str]:
+    """Os termos do comando, sem aspas, com / no lugar de \\ e em minúsculas."""
+    texto = comando.replace("\\", "/")
+    try:
+        termos = shlex.split(texto, posix=True)
+    except ValueError:  # aspas sem par: separa por espaço e tira as aspas
+        termos = [t.strip("'\"") for t in texto.split()]
+    return [t.lower() for t in termos if t]
+
+
+_RX_CORINGA = re.compile(r"[*?\[]")
+
+
+def _caminho_limpo(t: str, coringa_e_raiz: bool = True) -> str:
+    """O caminho que o termo roda, a partir da raiz, sem o ::teste do pytest. "." é o projeto inteiro: ".",
+    "./", ".\\", ".//", "./." e o "./..." do Go; também "*" e "**" sozinhos no começo ("pytest *", "**/test_*.py").
+    Depois de uma pasta, "..." (Go), "*" e "**" ficam com a pasta antes (tests/... e tests/** → tests). Um coringa
+    no meio do nome (test_*.py) fica com a pasta antes; no começo, sem pasta antes, não sobra caminho (""). Com
+    coringa_e_raiz=False (valor de opção, como --ignore-glob=**/x), coringa no começo também não sobra caminho."""
+    t = t.split("::", 1)[0]
+    absoluto = t.startswith("/")
+    pedacos = [p for p in t.split("/") if p not in ("", ".")]
+    for i, p in enumerate(pedacos):
+        if p == "..." or _RX_CORINGA.search(p):
+            pedacos = pedacos[:i]
+            if not pedacos and not absoluto:
+                return "." if coringa_e_raiz and p in ("...", "*", "**") else ""
+            break
+    if absoluto:
+        return "/" + "/".join(pedacos) if pedacos else "."
+    if pedacos:
+        return "/".join(pedacos)
+    return "." if t.strip() else ""
+
+
+def _termo_duvidoso(t: str) -> bool:
+    """Termo que pode ser o projeto inteiro, mas não dá para saber só pelo texto: variável ($PWD, $(pwd),
+    %CD%, {toxinidir}), caminho absoluto (/…, ~, C:) e caminho que sai da raiz (..)."""
+    return (any(c in t for c in "$%{}`") or t.startswith(("/", "~")) or bool(re.match(r"^[a-z]:", t))
+            or t.split("/", 1)[0] == "..")  # fmt: skip
+
+
+def _caminhos_do_comando(comando: str) -> list[str]:
+    """Todo termo do comando que pode ser um caminho que os testes rodam (na dúvida, conta: serve para
+    recusar): os que não são opção e os valores de opção (com = ou no termo seguinte)."""
+    saida = []
+    valor_de_opcao = False
+    for t in _termos(comando):
+        de_opcao = valor_de_opcao
+        valor_de_opcao = False
+        if t.startswith("-"):
+            if "=" not in t:
+                valor_de_opcao = t in _OPCOES_COM_VALOR
+                continue
+            t, de_opcao = t.split("=", 1)[1], True
+        t = _caminho_limpo(t, coringa_e_raiz=not de_opcao)
+        if t:
+            saida.append(t)
+    return saida
+
+
+def cita_alguma_pasta(comando: str) -> bool:
+    """O comando diz em que pasta estão os testes que roda: um termo, fora o programa e as palavras que o chamam,
+    que é pasta (sem extensão de arquivo), "." ou arquivo de teste dentro de uma pasta (tests/a/test_x.py).
+    "pytest", "npm test" ou um script (rodar_testes.ps1): não cita. Um termo que pode ser o projeto inteiro sem
+    que o texto diga ($PWD, C:/…, ..): não dá para saber, e o comando conta como "não cita" (sai o aviso)."""
+    termos = _termos(comando)
+    pular = False
+    cita = False
+    for i, t in enumerate(termos):
+        if pular:
+            pular = False
+            continue
+        if t.startswith("-"):
+            pular = t in _OPCOES_COM_VALOR
+            continue
+        if i == 0 or t in _PALAVRAS_DE_PROGRAMA:
+            continue
+        if _termo_duvidoso(t):
+            return False
+        cita = cita or _cita_pasta(t)
+    return cita
+
+
+def _cita_pasta(t: str) -> bool:
+    """O termo é pasta (sem extensão de arquivo), "." ou arquivo de teste dentro de uma pasta."""
+    t = _caminho_limpo(t)
+    if not t:
+        return False
+    nome = t.rsplit("/", 1)[-1]
+    if t == "." or ("." not in nome.lstrip(".") and re.fullmatch(r"[\w./-]+", t)):
+        return True
+    return "/" in t and nome.startswith("test")
 
 
 def ler_config(arquivo: Path | None = None, forcar: bool = False) -> Config:
@@ -308,19 +540,50 @@ def pasta_das_notas(raiz: Path) -> str:
         return configuracao.NOTAS
 
 
-def so_notas(raiz: Path, de: str | None, para: str, notas: str) -> bool:
-    """O commit `para` só mexe nas notas do método, desde `de`? Sem `de` (nada testado ainda), não."""
+def _prefixos(pastas) -> list[str]:
+    lista = [pastas] if isinstance(pastas, str) else list(pastas or [])
+    return [p.strip("/") + "/" for p in lista if p and p.strip("/")]
+
+
+def so_notas(raiz: Path, de: str | None, para: str, notas) -> bool:
+    """O commit `para` só mexe nas notas do método (e nas pastas de registro: `notas` pode ser uma lista),
+    desde `de`? Sem `de` (nada testado ainda), não. Sem detecção de renomeação (os dois nomes contam), com os
+    submódulos e a mudança de modo."""
     if not de:
         return False
     try:
-        r = _git(raiz, "diff", "--name-only", de, para, timeout=60)
+        r = _git(raiz, "diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", de, para, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return False
     if r.returncode != 0:
         return False
-    nomes = [x.strip().strip('"') for x in r.stdout.splitlines() if x.strip()]
-    prefixo = notas.rstrip("/") + "/"
-    return bool(nomes) and all(n.startswith(prefixo) for n in nomes)
+    nomes = [x for x in r.stdout.split("\0") if x.strip()]
+    prefixos = _prefixos(notas)
+    return bool(nomes) and all(any(n.startswith(p) for p in prefixos) for n in nomes)
+
+
+def registro_do_estado(est: dict, notas: str) -> list[str]:
+    """As notas e as pastas de registro gravadas no tester.json (o de antes do campo: só as notas)."""
+    cfg = est.get("config") if isinstance(est.get("config"), dict) else {}
+    extra = cfg.get("pastas_registro") if isinstance(cfg.get("pastas_registro"), list) else []
+    return [notas, *[x for x in extra if isinstance(x, str)]]
+
+
+def assinatura_do_codigo(raiz: Path, commit: str, registro) -> str | None:
+    """O código do commit fora das notas e das pastas de registro: um hash da lista do git (modo, tipo, objeto e
+    caminho de cada arquivo, submódulo incluído). Igual: nenhuma diferença no git fora do registro. None: não
+    se lê."""
+    import hashlib
+
+    try:
+        r = _git(raiz, "ls-tree", "-r", "-z", "--full-tree", commit, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    prefixos = _prefixos(registro)
+    linhas = sorted(x for x in r.stdout.split("\0") if x and not any(x.split("\t", 1)[-1].startswith(p) for p in prefixos))
+    return hashlib.sha256("\0".join(linhas).encode("utf-8")).hexdigest()
 
 
 # ── O ambiente e os processos ───────────────────────────────────────────────
@@ -485,6 +748,8 @@ class Tester:
         self.pid_pai = pid_pai
         self.pid_pai_inicio = inicio_do_processo(pid_pai)  # o executor de agora: se o pid for reaproveitado, não é ele
         self.notas = notas if notas is not None else pasta_das_notas(self.raiz)
+        self.registro = [self.notas, *cfg.pastas_registro]  # commit só nestas pastas não se testa
+        self._assinaturas: dict[str, str | None] = {}
         self.base_copias = Path(base_copias or tempfile.gettempdir())
         self.arquivo_config = Path(arquivo_config) if arquivo_config else None  # o bridge.yaml (o aviso das partes); None: sem aviso
         self.copias: list[dict] = []  # {"caminho", "commit", "rodando", "preparo": None|"rodando"|"ok"|"falhou", "proc"}
@@ -493,12 +758,13 @@ class Tester:
         self.base_codigo: str | None = None  # o último commit de código visto
         self.ultimo_resultado: dict[int, str] = {}  # índice da parte → estado do último resultado
         self.n_copia = 0
+        self.pedidos_lidos = 0  # linhas do tester_pedidos.jsonl já lidas (as de antes de subir não valem)
         self.estado: dict = {
             "versao": 1, "execucao": self.ident, "pid": os.getpid(), "inicio": agora(), "fim": None,
             "config": cfg.como_dict(), "situacao": DESLIGADO, "texto": "", "motivo": None,
             "commits": [], "ultimo_commit_codigo": None, "veredicto": None,
             "copias": [], "copias_que_ficaram": [], "processos_que_ficaram": [], "arquivos_fora_do_git": None,
-            "partes_mudadas": None,
+            "partes_mudadas": None, "suite_completa": cfg.suite_completa, "pedidos": [],
         }  # fmt: skip
 
     # o estado
@@ -609,35 +875,59 @@ class Tester:
         return tiradas
 
     # os commits
-    def _entrada(self, commit: str) -> dict:
+    def _entrada(self, commit: str, tipo: str = SUITE, origem: str = ORIGEM_COMMIT) -> dict:
         texto = assunto(self.raiz, commit)
+        comandos = self.cfg.partes_rapidas if tipo == RAPIDAS else self.cfg.partes
         return {"commit": commit, "curto": commit[:7], "assunto": texto, "item": item_do_assunto(texto),
                 "visto": agora(), "inicio": None, "fim": None, "veredicto": None, "motivo": None,
-                "partes": [{"indice": i + 1, "comando": c, "estado": NA_FILA, "inicio": None, "fim": None,
-                            "duracao_s": None, "codigo": None, "saida": None, "passaram": None, "falharam": None,
-                            "pulados": None, "testes_falhos": [], "motivo": None} for i, c in enumerate(self.cfg.partes)],
+                "tipo": tipo, "origem": origem, "resultado": None,
+                "partes": [{"indice": self.cfg.partes.index(c) + 1, "comando": c, "estado": NA_FILA, "inicio": None,
+                            "fim": None, "duracao_s": None, "codigo": None, "saida": None, "passaram": None,
+                            "falharam": None, "pulados": None, "testes_falhos": [], "motivo": None} for c in comandos],
                 "ordem": []}  # fmt: skip
 
-    def novo_alvo(self, commit: str) -> None:
-        """Commit novo: as partes em curso terminam no commit delas; as que não começaram passam para o novo,
-        e as que falharam por último vão primeiro."""
-        entrada = self._entrada(commit)
+    def tipo_do_commit(self) -> str:
+        """O tipo da rodada de um commit de código novo: a suíte inteira (a_cada_commit, o de hoje; ou, no no_fim,
+        quando uma suíte pedida ainda não terminou: a que está em curso não vale para o commit novo, e a suíte
+        passa para ele) ou só as partes rápidas (no_fim)."""
+        if not self.cfg.no_fim:
+            return SUITE
+        a = self.alvo
+        if a is not None and a.get("tipo") == SUITE and a.get("veredicto") is None and not a.get("fim"):
+            return SUITE
+        return RAPIDAS
+
+    def novo_alvo(self, commit: str, tipo: str | None = None, origem: str = ORIGEM_COMMIT) -> None:
+        """Commit novo (ou suíte pedida): as partes em curso terminam no commit delas; as que não começaram passam
+        para o novo, e as que falharam por último vão primeiro."""
+        tipo = tipo or self.tipo_do_commit()
+        entrada = self._entrada(commit, tipo, origem)
         anterior = self.alvo
         if anterior is not None:
+            para = f"o commit {commit[:7]}" if anterior["commit"] != commit else "a suíte inteira pedida"
             for p in anterior["partes"]:
-                if p["estado"] == NA_FILA:
-                    p["estado"], p["motivo"] = P_MOVIDA, f"não começou: passou para o commit {commit[:7]}"
-            if anterior["veredicto"] is None:
-                anterior["motivo"] = f"{SEM_VEREDICTO}: nem todas as partes rodaram neste commit (veio o {commit[:7]})"
+                if p["estado"] in (NA_FILA, P_SEGUNDA):
+                    p["estado"], p["motivo"] = P_MOVIDA, f"não começou{' a segunda vez' if p['estado'] == P_SEGUNDA else ''}: passou para {para}"
+            if anterior["veredicto"] is None and not anterior.get("resultado"):
+                veio = f"veio o {commit[:7]}" if anterior["commit"] != commit else "veio a suíte inteira pedida"
+                anterior["motivo"] = f"{SEM_VEREDICTO}: nem todas as partes rodaram neste commit ({veio})"
+        indices = [p["indice"] for p in entrada["partes"]]
         falhas = [i for i, s in self.ultimo_resultado.items() if s in (P_FALHOU, P_TEMPO)]
-        ordem = [i for i in range(1, len(self.cfg.partes) + 1) if i in falhas]
-        ordem += [i for i in range(1, len(self.cfg.partes) + 1) if i not in falhas]
-        entrada["ordem"] = ordem
+        entrada["ordem"] = [i for i in indices if i in falhas] + [i for i in indices if i not in falhas]
         self.estado["commits"].append(entrada)
         self.alvo = entrada
         self.base_codigo = commit
         self.estado["ultimo_commit_codigo"] = commit
         self.estado["veredicto"] = None
+        if self.cfg.no_fim and origem not in (ORIGEM_DESENVOLVEDOR, ORIGEM_TESTAR) and self.aproveitar(entrada):
+            return
+        if not entrada["partes"]:  # no_fim sem partes rápidas: o commit do meio não se testa, e isso fica escrito
+            entrada.update(fim=agora(), resultado=NAO_TESTADO,
+                           motivo=f"{SEM_VEREDICTO}: com suite_completa no_fim e nenhuma parte rápida, os commits do meio "
+                                  "não se testam; a suíte inteira roda a pedido e no fim")  # fmt: skip
+            self.situacao(NAO_TESTADO, f"Commit {entrada['curto']} não testado: sem partes rápidas, a suíte inteira roda "
+                          "a pedido e no fim (isto não quer dizer que passou)")  # fmt: skip
+            return
         self.situacao(TESTANDO, self._texto_testando())
 
     def _diferenca(self, partes: list[str]) -> tuple[list[str], list[str]]:
@@ -697,25 +987,104 @@ class Tester:
                                          "texto": texto_partes_mudadas(origem[:7], entraram, sairam, len(self.cfg.partes))}  # fmt: skip
         self.gravar()
 
+    # o aproveitamento (no_fim): código igual ao de um commit que já passou na suíte inteira
+    def assinatura(self, commit: str) -> str | None:
+        if commit not in self._assinaturas:
+            self._assinaturas[commit] = assinatura_do_codigo(self.raiz, commit, self.registro)
+        return self._assinaturas[commit]
+
+    def candidatos(self) -> list[dict]:
+        """As suítes inteiras que passaram, desta execução e das outras da mesma pasta (as mais novas primeiro),
+        com as mesmas partes e o mesmo preparo: [{"commit", "execucao", "hora", "partes"}]. Arquivo apagado,
+        cortado ou ilegível: fica de fora."""
+        achados: list[dict] = []
+        fontes = [(self.ident, self.estado)]
+        try:
+            outras = sorted((d for d in self.pasta.parent.iterdir() if d.is_dir() and d != self.pasta), key=lambda d: d.name, reverse=True)
+        except OSError:
+            outras = []
+        for d in outras[:MAX_EXECUCOES_APROVEITAR]:
+            fontes.append((d.name, ler_json(d / ARQUIVO_ESTADO)))
+        for nome, est in fontes:
+            cfg = est.get("config") if isinstance(est.get("config"), dict) else {}
+            if sorted(cfg.get("partes") or []) != sorted(self.cfg.partes) or (cfg.get("preparo") or None) != self.cfg.preparo:
+                continue
+            for c in reversed(est.get("commits") or []):
+                if not isinstance(c, dict) or c.get("tipo", SUITE) != SUITE or c.get("veredicto") != PASSOU:
+                    continue
+                partes = c.get("partes") or []
+                if sorted(p.get("comando") or "" for p in partes) != sorted(self.cfg.partes):
+                    continue
+                if not all(p.get("estado") == P_PASSOU for p in partes):  # parcial ou com falha não se aproveita
+                    continue
+                origem = c.get("aproveitado") if isinstance(c.get("aproveitado"), dict) else None
+                achados.append({"commit": (origem or {}).get("commit") or c.get("commit"),
+                                "execucao": (origem or {}).get("execucao") or nome,
+                                "hora": (origem or {}).get("hora") or c.get("fim"), "partes": partes})  # fmt: skip
+        return achados
+
+    def aproveitar(self, entrada: dict) -> bool:
+        """Grava na entrada o resultado de uma suíte inteira que passou com o mesmo código, se houver: as partes
+        copiadas (com a marca aproveitada), o commit de onde veio, a execução e a hora. Nunca levanta."""
+        try:
+            minha = self.assinatura(entrada["commit"])
+            if minha is None:
+                return False
+            for c in self.candidatos():
+                if not c["commit"] or resolver(self.raiz, c["commit"]) is None or self.assinatura(c["commit"]) != minha:
+                    continue
+                partes = []
+                for p in c["partes"]:
+                    q = {k: v for k, v in p.items() if not k.startswith("_")}
+                    q["aproveitada"] = True
+                    partes.append(q)
+                    self.ultimo_resultado[q.get("indice")] = P_PASSOU
+                partes.sort(key=lambda q: q.get("indice") or 0)
+                fonte = {"commit": c["commit"], "curto": c["commit"][:7], "execucao": c["execucao"], "hora": c["hora"]}
+                entrada.update(tipo=SUITE, partes=partes, ordem=[q.get("indice") for q in partes], veredicto=PASSOU,
+                               resultado=PASSOU, fim=agora(), aproveitado=fonte,
+                               motivo=None)  # fmt: skip
+                self.estado["veredicto"] = PASSOU
+                self.situacao(PASSOU, texto_aproveitado(entrada))
+                return True
+        except Exception as e:  # noqa: BLE001 (aproveitar nunca derruba o tester: sem aproveitar, roda de verdade)
+            self.estado.setdefault("avisos_aproveitar", []).append(f"{type(e).__name__}: {e}")
+        return False
+
     def _texto_testando(self) -> str:
         a = self.alvo
         if a is None:
             return ""
         item = f", da tarefa {a['item']}" if a.get("item") else ""
-        return f"Testando o commit {a['curto']}{item}"
+        if not self.cfg.no_fim:
+            return f"Testando o commit {a['curto']}{item}"
+        if a.get("tipo") == RAPIDAS:
+            return f"Testando as partes rápidas do commit {a['curto']}{item}"
+        return f"Testando a suíte inteira do commit {a['curto']}{item}"
 
     def _proxima_parte(self) -> dict | None:
+        """A próxima parte da fila; sem nenhuma, a que espera a segunda vez, só com nada rodando (sozinha)."""
         if self.alvo is None:
             return None
         partes = {p["indice"]: p for p in self.alvo["partes"]}
         for i in self.alvo["ordem"]:
             if partes[i]["estado"] == NA_FILA:
                 return partes[i]
+        if not self.processos:
+            for i in self.alvo["ordem"]:
+                if partes[i]["estado"] == P_SEGUNDA:
+                    return partes[i]
         return None
 
+    def _limite(self, parte: dict) -> int:
+        return self.cfg.timeout_s * (2 if parte.get("tentativa") == 2 else 1)
+
     def agendar(self) -> None:
-        """Sobe partes do alvo enquanto houver vaga (partes_juntas)."""
+        """Sobe partes do alvo enquanto houver vaga (partes_juntas). A segunda vez de uma parte roda sozinha:
+        nada sobe junto com ela."""
         while self.alvo is not None and len(self.processos) < self.cfg.partes_juntas:
+            if any(p.get("tentativa") == 2 for _, p, _ in self.processos):
+                return
             parte = self._proxima_parte()
             if parte is None:
                 return
@@ -725,7 +1094,11 @@ class Tester:
             if copia["preparo"] != "ok":
                 return  # o preparo ainda roda
             alvo = self.alvo
-            saida = self.pasta / PASTA_SAIDAS / f"{alvo['curto']}-parte{parte['indice']}.txt"
+            segunda = parte["estado"] == P_SEGUNDA
+            sufixo = "-segunda" if segunda else ""
+            saida = self.pasta / PASTA_SAIDAS / f"{alvo['curto']}-parte{parte['indice']}{sufixo}.txt"
+            if segunda:
+                parte["tentativa"] = 2
             parte.update(estado=RODANDO, inicio=agora(), saida=str(saida), _t0=time.monotonic(), _copia=copia["caminho"])
             alvo["inicio"] = alvo["inicio"] or parte["inicio"]
             try:
@@ -744,13 +1117,30 @@ class Tester:
         parte.update(estado=estado, fim=agora(), codigo=codigo, motivo=motivo,
                      duracao_s=round(time.monotonic() - t0, 1) if t0 else None, **contagem(texto))  # fmt: skip
         parte["testes_falhos"] = testes_falhos(texto) if estado in (P_FALHOU, P_TEMPO) else []
+        if parte.get("tentativa") == 2 and estado == P_PASSOU:
+            parte["segunda_vez"] = True
+            parte["motivo"] = (f"passou na segunda vez, sozinha, com {2 * self.cfg.timeout_s} s (a primeira passou do "
+                               f"limite de {self.cfg.timeout_s} s)")  # fmt: skip
         self.ultimo_resultado[parte["indice"]] = estado
+        self._veredicto(commit)
+
+    def _segunda_vez(self, parte: dict, commit: dict) -> None:
+        """A parte passou do tempo limite pela primeira vez (no_fim): espera rodar mais uma vez, sozinha, com o
+        dobro do limite, depois das outras. Ainda não é falha nem recado."""
+        t0 = parte.pop("_t0", None)
+        parte.pop("_copia", None)
+        texto = ler_saida(Path(parte["saida"])) if parte.get("saida") else ""
+        parte.update(estado=P_SEGUNDA, primeira_s=round(time.monotonic() - t0, 1) if t0 else None,
+                     primeira_saida=parte.get("saida"), primeira_testes_falhos=testes_falhos(texto),
+                     motivo=(f"passou do tempo limite de {self.cfg.timeout_s} s: roda mais uma vez, sozinha, com "
+                             f"{2 * self.cfg.timeout_s} s, depois das outras"))  # fmt: skip
         self._veredicto(commit)
 
     def _veredicto(self, commit: dict) -> None:
         """O veredicto só existe com todas as partes no commit; parte movida deixa o commit sem veredicto."""
         estados = [p["estado"] for p in commit["partes"]]
-        if any(s in (NA_FILA, RODANDO) for s in estados):
+        if any(s in PENDENTES for s in estados):
+            self.gravar()
             return
         commit["fim"] = commit["fim"] or agora()
         if any(s in (P_MOVIDA, P_INTERROMPIDA) for s in estados):
@@ -761,8 +1151,20 @@ class Tester:
         elif any(s == P_NAO_RODOU for s in estados):
             commit["veredicto"] = NAO_RODOU
             commit["motivo"] = "; ".join(f"parte {p['indice']}: {p['motivo']}" for p in commit["partes"] if p["estado"] == P_NAO_RODOU)
+        elif commit.get("tipo") == RAPIDAS:  # as partes rápidas passando nunca são o "passou" que fecha
+            commit["veredicto"], commit["resultado"] = None, PASSOU
+            rapidas = texto_rapidas(len(estados))
+            commit["motivo"] = f"{SEM_VEREDICTO} pela suíte inteira: {rapidas}"
+            if commit is self.alvo:
+                self.situacao(RAPIDAS_PASSOU, f"Commit {commit['curto']}" + (f", da tarefa {commit['item']}" if commit.get("item") else "")
+                              + f": {rapidas}; a suíte inteira roda a pedido e no fim")  # fmt: skip
+            else:
+                self.gravar()
+            return
         else:
             commit["veredicto"], commit["motivo"] = PASSOU, None
+        if commit.get("tipo") == RAPIDAS:
+            commit["resultado"] = commit["veredicto"]
         if commit is self.alvo:
             self.estado["veredicto"] = commit["veredicto"]
             if commit["veredicto"] == PASSOU:
@@ -803,13 +1205,20 @@ class Tester:
             proc, parte, commit = item
             codigo = proc.poll()
             decorrido = time.monotonic() - parte.get("_t0", time.monotonic())
-            if codigo is None and decorrido <= self.cfg.timeout_s:
+            if codigo is None and decorrido <= self._limite(parte):
                 continue
             copia = next((c for c in self.copias if c["caminho"] == parte.get("_copia")), None)
             if codigo is None:
                 self._anotar_vivos(encerrar_arvore(proc.pid))
                 fechar_saida(proc)
-                self._fim_da_parte(parte, commit, P_TEMPO, None, f"passou do tempo limite de {self.cfg.timeout_s} s")
+                if parte.get("tentativa") == 2:
+                    self._fim_da_parte(parte, commit, P_TEMPO, None,
+                                       f"falha por tempo: passou do limite duas vezes ({self.cfg.timeout_s} s e, sozinha, "
+                                       f"{2 * self.cfg.timeout_s} s); não é um teste falhando")  # fmt: skip
+                elif self.cfg.no_fim:
+                    self._segunda_vez(parte, commit)
+                else:
+                    self._fim_da_parte(parte, commit, P_TEMPO, None, f"passou do tempo limite de {self.cfg.timeout_s} s")
             else:
                 fechar_saida(proc)
                 estado, motivo = classificar(parte["comando"], codigo, ler_saida(Path(parte["saida"])))
@@ -854,7 +1263,7 @@ class Tester:
                 self.estado["copias_que_ficaram"].append(falha)
         if self.alvo is not None and self.alvo["veredicto"] is None:
             for p in self.alvo["partes"]:
-                if p["estado"] == NA_FILA:
+                if p["estado"] in (NA_FILA, P_SEGUNDA):
                     p["estado"], p["motivo"] = P_INTERROMPIDA, f"não começou: o tester foi encerrado ({motivo or 'fim'})"
             self.alvo["motivo"] = self.alvo.get("motivo") or f"{SEM_VEREDICTO}: o tester foi encerrado antes do fim ({motivo or 'fim'})"
         self.estado["fim"] = agora()
@@ -889,6 +1298,37 @@ class Tester:
             return False
         return True
 
+    # os pedidos da suíte inteira
+    def ler_pedidos(self) -> list[dict]:
+        """Os pedidos novos do tester_pedidos.jsonl (desde a última leitura). Linha ilegível: pulada."""
+        linhas = ler_linhas(self.pasta / ARQUIVO_PEDIDOS)
+        novos = linhas[self.pedidos_lidos:]
+        self.pedidos_lidos = len(linhas)
+        return novos
+
+    def atender_pedido(self, pedido: dict) -> None:
+        """A suíte inteira no último commit de código. Já em curso nesse commit: não começa outra. Já rodada nele:
+        só o pedido do desenvolvedor roda de novo (testar de novo o mesmo commit, sem commit vazio)."""
+        origem = pedido.get("origem") or ORIGEM_DESENVOLVEDOR
+        commit = self.base_codigo or head(self.raiz)
+        registro = {"hora": pedido.get("hora") or agora(), "lido": agora(), "origem": origem,
+                    "commit": commit, "curto": (commit or "")[:7], "resultado": None}  # fmt: skip
+        a = self.alvo
+        mesma = a is not None and a["commit"] == commit and a.get("tipo") == SUITE
+        if commit is None:
+            registro["resultado"] = "sem commit: nada a testar"
+        elif mesma and a.get("veredicto") is None and not a.get("fim"):
+            registro["resultado"] = "a suíte inteira deste commit já está rodando"
+        elif mesma and origem != ORIGEM_DESENVOLVEDOR:
+            registro["resultado"] = "a suíte inteira deste commit já rodou"
+        else:
+            registro["resultado"] = "a suíte inteira começou"
+            self.estado["pedidos"].append(registro)
+            self.novo_alvo(commit, SUITE, origem)
+            return
+        self.estado["pedidos"].append(registro)
+        self.gravar()
+
     # os modos
     def parar_pedido(self) -> str | None:
         """O motivo para encerrar: o pedido do executor, o Parar do operador ou o executor morto."""
@@ -909,13 +1349,15 @@ class Tester:
             return self.estado
         self.estado["sobras_tiradas"] = self.limpar_sobras()
         self.estado["arquivos_fora_do_git"] = self.arquivos_fora_do_git()
+        self.pedidos_lidos = len(ler_linhas(self.pasta / ARQUIVO_PEDIDOS))  # os de antes de subir (outra conexão) não valem
+        self.estado["pedidos_ignorados_ao_subir"] = self.pedidos_lidos
         agora_ = head(self.raiz)
         inicio = desde or agora_
         self.estado["commit_inicio"] = inicio
         visto = agora_
         if continuacao and agora_:
             self.novo_alvo(agora_)
-        elif agora_ and agora_ != inicio and not so_notas(self.raiz, inicio, agora_, self.notas):
+        elif agora_ and agora_ != inicio and not so_notas(self.raiz, inicio, agora_, self.registro):
             self.base_codigo = inicio
             self.novo_alvo(agora_)  # commit de código feito antes de o tester subir
         else:
@@ -933,11 +1375,13 @@ class Tester:
                 if h and h != visto:
                     anterior, visto = visto, h
                     self.conferir_partes(h, anterior)
-                    if not so_notas(self.raiz, self.base_codigo, h, self.notas):
+                    if not so_notas(self.raiz, self.base_codigo, h, self.registro):
                         self.novo_alvo(h)
                     else:
                         self.estado.setdefault("so_notas", []).append(h)
                         self.gravar()
+                for pedido in self.ler_pedidos():
+                    self.atender_pedido(pedido)
                 if self.estado["situacao"] in (PREPARO_FALHOU, ERRO):
                     time.sleep(INTERVALO_S)
                     continue
@@ -950,7 +1394,10 @@ class Tester:
             return self.estado
         self.estado["encerrado_por"] = motivo
         sit = self.estado["situacao"]
-        if sit == TESTANDO:  # encerrado sem veredicto do último commit: nunca parece "passou"
+        if sit in (RAPIDAS_PASSOU, NAO_TESTADO):  # no_fim: sem a suíte inteira no último código, nunca parece "passou"
+            self.encerrar(ENCERRADO, f"{SEM_VEREDICTO}: o tester foi encerrado ({motivo}) sem a suíte inteira no commit "
+                          f"{self.alvo['curto'] if self.alvo else '?'}")  # fmt: skip
+        elif sit == TESTANDO:  # encerrado sem veredicto do último commit: nunca parece "passou"
             self.encerrar(ENCERRADO, f"{SEM_VEREDICTO}: o tester foi encerrado ({motivo}) com o commit "
                           f"{self.alvo['curto'] if self.alvo else '?'} sem todas as partes")  # fmt: skip
         elif sit == ESPERANDO_COMMIT:
@@ -959,14 +1406,15 @@ class Tester:
             self.encerrar()
         return self.estado
 
-    def testar(self, commit: str) -> dict:
-        """Testa um commit só, com todas as partes, e volta com o veredicto."""
+    def testar(self, commit: str, rapidas: bool = False) -> dict:
+        """Testa um commit só, com todas as partes (ou, com `rapidas`, só as partes rápidas), e volta com o
+        veredicto. Nunca aproveita resultado de outro commit: à mão, roda de verdade."""
         if not self._pode_rodar():
             return self.estado
         self.estado["arquivos_fora_do_git"] = self.arquivos_fora_do_git()
-        self.novo_alvo(commit)
+        self.novo_alvo(commit, RAPIDAS if rapidas else SUITE, ORIGEM_TESTAR)
         try:
-            while self.alvo["veredicto"] is None and self.estado["situacao"] not in (PREPARO_FALHOU, ERRO):
+            while self.alvo["veredicto"] is None and not self.alvo.get("resultado") and self.estado["situacao"] not in (PREPARO_FALHOU, ERRO):
                 if self.parar_pedido():
                     break
                 self.colher()
@@ -982,6 +1430,74 @@ class Tester:
 
 
 # ── Leitura de fora (executor, observa, doctor, --esperar) ──────────────────
+
+
+def texto_rapidas(n: int) -> str:
+    return "a parte rápida passou" if n == 1 else f"as {n} partes rápidas passaram"
+
+
+def hora_curta(iso) -> str:
+    try:
+        return datetime.fromisoformat(str(iso)).strftime("%d/%m %H:%M")
+    except (TypeError, ValueError):
+        return "?"
+
+
+def texto_aproveitado(c: dict) -> str:
+    """O texto de uma rodada aproveitada: nunca se confunde com ter rodado."""
+    a = c.get("aproveitado") or {}
+    item = f", da tarefa {c['item']}" if c.get("item") else ""
+    return (f"Commit {c.get('curto')}{item}: resultado aproveitado da suíte inteira do commit {a.get('curto')}, que passou "
+            f"às {hora_curta(a.get('hora'))} (execução {a.get('execucao')}); o código é o mesmo e nada rodou de novo")  # fmt: skip
+
+
+def ler_linhas(arquivo: Path) -> list[dict]:
+    """As linhas JSON de um .jsonl (a ilegível vira {} e conta, para a contagem das lidas não andar para trás)."""
+    try:
+        texto = arquivo.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    linhas = []
+    for x in texto.splitlines():
+        if not x.strip():
+            continue
+        try:
+            d = json.loads(x)
+        except ValueError:
+            d = {}
+        linhas.append(d if isinstance(d, dict) else {})
+    return linhas
+
+
+def pedir_suite(pasta: Path, origem: str = ORIGEM_DESENVOLVEDOR, commit: str | None = None) -> dict:
+    """Grava um pedido da suíte inteira (uma linha no tester_pedidos.jsonl da execução); o tester atende no
+    último commit de código. Levanta OSError se não gravar."""
+    pedido = {"hora": agora(), "origem": origem, "commit": commit}
+    with (Path(pasta) / ARQUIVO_PEDIDOS).open("a", encoding="utf-8") as f:
+        f.write(json.dumps(pedido, ensure_ascii=False) + "\n")
+    return pedido
+
+
+def suite_do_commit(estado: dict, commit: str | None) -> dict | None:
+    """A última rodada da suíte inteira desse commit (no tester.json de antes do campo tipo, toda rodada é a
+    suíte inteira). None: o commit não teve suíte inteira."""
+    for c in reversed(estado.get("commits") or []):
+        if c.get("commit") == commit and c.get("tipo", SUITE) == SUITE:
+            return c
+    return None
+
+
+def ultima_do_commit(estado: dict, commit: str | None) -> dict | None:
+    for c in reversed(estado.get("commits") or []):
+        if c.get("commit") == commit:
+            return c
+    return None
+
+
+def pedido_pendente(pasta: Path, estado: dict) -> bool:
+    """Há pedido da suíte gravado que o tester ainda não leu."""
+    lidos = len(estado.get("pedidos") or [])
+    return len(ler_linhas(Path(pasta) / ARQUIVO_PEDIDOS)) > lidos + int(estado.get("pedidos_ignorados_ao_subir") or 0)
 
 
 def copias_registradas(raiz: Path) -> list[str]:
@@ -1037,6 +1553,7 @@ def esperar(pasta: Path, raiz: Path, limite_s: float, intervalo_s: float = 2.0, 
     inicio = agora()
     notas = notas if notas is not None else pasta_das_notas(raiz)
     resultado, codigo, texto = "sem veredicto", 3, ""
+    pediu = False
     while True:
         est = ler_json(pasta / ARQUIVO_ESTADO)
         sit = est.get("situacao")
@@ -1051,12 +1568,23 @@ def esperar(pasta: Path, raiz: Path, limite_s: float, intervalo_s: float = 2.0, 
             texto = f"o tester não testou ({sit}: {est.get('motivo') or est.get('texto')}): nada foi testado; rode os testes como antes"
             break
         inicio_exec = est.get("commit_inicio")
-        sem_codigo = sit == ESPERANDO_COMMIT and h is not None and (h == inicio_exec or so_notas(raiz, inicio_exec, h, notas))
+        sem_codigo = sit == ESPERANDO_COMMIT and h is not None and (h == inicio_exec or so_notas(raiz, inicio_exec, h, registro_do_estado(est, notas)))
         if sem_codigo and time.monotonic() - t0 >= 5:  # 5 s: o tempo de o tester ver um commit recém-feito
             resultado, codigo = "nada a testar", 3
             texto = "nenhum commit de código nesta execução ainda: nada foi testado (isto não quer dizer que passou)"
             break
-        em_dia = h is not None and (h == alvo or (alvo and so_notas(raiz, alvo, h, notas)))
+        registro = registro_do_estado(est, notas)
+        em_dia = h is not None and (h == alvo or (alvo and so_notas(raiz, alvo, h, registro)))
+        no_fim = est.get("suite_completa") == NO_FIM
+        if em_dia and no_fim and ultimo and ultimo.get("commit") == alvo and ultimo.get("veredicto") not in (FALHOU, NAO_RODOU):
+            # no_fim: só a suíte inteira dá o "passou"; sem ela neste commit, o --esperar a pede (uma vez)
+            if suite_do_commit(est, alvo) is None and not pediu and not pedido_pendente(pasta, est):
+                try:
+                    pedir_suite(pasta, ORIGEM_ESPERAR, alvo)
+                    pediu = True
+                except OSError:
+                    pass
+            ultimo = suite_do_commit(est, alvo) or ultimo
         if em_dia and ultimo and ultimo.get("commit") == alvo and ultimo.get("veredicto"):
             v = ultimo["veredicto"]
             resultado = v
@@ -1069,9 +1597,11 @@ def esperar(pasta: Path, raiz: Path, limite_s: float, intervalo_s: float = 2.0, 
             break
         if time.monotonic() - t0 >= limite_s:
             resultado, codigo = "ainda testando", 2
-            feitas = sum(1 for p in (ultimo or {}).get("partes", []) if p.get("estado") not in (NA_FILA, RODANDO))
+            feitas = sum(1 for p in (ultimo or {}).get("partes", []) if p.get("estado") not in PENDENTES)
             total = len((ultimo or {}).get("partes", []))
-            texto = (f"ainda testando o commit {str(alvo or h)[:7]} ({feitas} de {total} partes): rode --esperar de novo; "
+            qual = "a suíte inteira do commit" if no_fim and (ultimo or {}).get("tipo") == SUITE else (
+                "as partes rápidas do commit" if no_fim else "o commit")  # fmt: skip
+            texto = (f"ainda testando {qual} {str(alvo or h)[:7]} ({feitas} de {total} partes): rode --esperar de novo; "
                      "isto não quer dizer que passou")  # fmt: skip
             break
         time.sleep(intervalo_s)
@@ -1092,12 +1622,17 @@ def resumo_do_commit(c: dict) -> str:
     partes = c.get("partes") or []
     passaram = [p.get("passaram") for p in partes]
     soma = sum(x for x in passaram if isinstance(x, int)) if any(isinstance(x, int) for x in passaram) else None
-    linhas = [f"commit {c.get('curto')}: {len(partes)} partes, veredicto {c.get('veredicto') or SEM_VEREDICTO}"
+    qual = {SUITE: "suíte inteira, ", RAPIDAS: "só as partes rápidas, "}.get(c.get("tipo"), "") if "tipo" in c else ""
+    linhas = [f"commit {c.get('curto')}: {qual}{len(partes)} partes, veredicto {c.get('veredicto') or SEM_VEREDICTO}"
               + (f", {soma} testes passaram" if soma is not None else "")]
+    if isinstance(c.get("aproveitado"), dict):
+        linhas.append(texto_aproveitado(c))
     for p in partes:
         if p.get("estado") in (P_FALHOU, P_TEMPO, P_NAO_RODOU):
             falhos = ", ".join(p.get("testes_falhos") or []) or "—"
             linhas.append(f"parte {p['indice']} ({p['comando']}): {p['estado']} · {p.get('motivo') or ''} · testes: {falhos} · saída: {p.get('saida')}")
+        elif p.get("segunda_vez"):
+            linhas.append(f"parte {p['indice']} ({p['comando']}): passou na segunda vez, sozinha (a primeira passou do tempo limite)")
     return " | ".join(linhas)
 
 
@@ -1164,6 +1699,9 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("commit", nargs="?", default="HEAD")
     t.add_argument("--partes-juntas", type=int, default=None)
     t.add_argument("--pasta", default=None, help="onde gravar o tester.json e as saídas (de fábrica, uma pasta temporária)")
+    t.add_argument("--rapidas", action="store_true", help="só as partes rápidas (execucao.partes_rapidas)")
+    s_ = sub.add_parser("suite", help="pede a suíte inteira no último commit de código da Sprint em curso (também para testar de novo o mesmo commit)")
+    s_.add_argument("pasta", nargs="?", default=None, help="a pasta da execução (de fábrica, a em curso)")
     v = sub.add_parser("vigiar", help="o modo da Sprint (o executor sobe e encerra)")
     v.add_argument("pasta")
     v.add_argument("--pid-pai", type=int, default=None)
@@ -1186,12 +1724,33 @@ def main(argv: list[str] | None = None) -> int:
         if commit is None:
             print(f"tester: o commit {a.commit!r} não existe neste repositório ({raiz})")
             return 3
+        if a.rapidas and not cfg.partes_rapidas:
+            print("tester: nenhuma parte rápida no bridge.yaml (execucao.partes_rapidas): nada a testar com --rapidas")
+            return 3
         pasta = Path(a.pasta) if a.pasta else Path(tempfile.mkdtemp(prefix="ab-tester-manual-estado-"))
-        estado = Tester(raiz, pasta, cfg, ident="manual" + datetime.now().strftime("%H%M%S")).testar(commit)
+        estado = Tester(raiz, pasta, cfg, ident="manual" + datetime.now().strftime("%H%M%S")).testar(commit, rapidas=a.rapidas)
         print(_tabela(estado))
         print(f"estado: {pasta / ARQUIVO_ESTADO}")
-        v_ = (ultimo_commit_testado(estado) or {}).get("veredicto")
+        ult = ultimo_commit_testado(estado) or {}
+        v_ = ult.get("veredicto") or (PASSOU if ult.get("tipo") == RAPIDAS and ult.get("resultado") == PASSOU else None)
         return {PASSOU: 0, FALHOU: 1}.get(v_, 3)
+    if a.modo == "suite":
+        pasta = Path(a.pasta) if a.pasta else _pasta_em_curso()
+        if pasta is None:
+            print("tester: sem execução em curso: nenhum tester para pedir a suíte; rode testar à mão")
+            return 3
+        est = ler_json(pasta / ARQUIVO_ESTADO)
+        if not est or est.get("fim"):
+            print("tester: o tester não está rodando nesta execução: rode testar à mão")
+            return 3
+        try:
+            pedir_suite(pasta, ORIGEM_DESENVOLVEDOR, head(_raiz_do_projeto()))
+        except OSError as e:
+            print(f"tester: não consegui gravar o pedido ({e})")
+            return 3
+        print("tester: pedido gravado: a suíte inteira roda no último commit de código (de verdade, mesmo que já tenha "
+              "rodado nele); veja o veredicto com --esperar")  # fmt: skip
+        return 0
     if a.modo == "vigiar":
         pasta = Path(a.pasta).resolve()
         raiz = _raiz_do_projeto()

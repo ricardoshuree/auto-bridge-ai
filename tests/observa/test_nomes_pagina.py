@@ -234,8 +234,9 @@ def test_os_nomes_novos_estao_la(tela):
     for nome in ("Backlog", "Refinamento", "Sprint Planning", "Incremento", "Sprint Review", "Retrospectiva", "Gate 1",
                  "Gate 3", "Fase 7 · Sprint 1", "Fase 6 · Sprint 1", "Status das tarefas por Sprint"):  # fmt: skip
         assert nome.lower() in ciclo, nome
-    assert js(tela, '[...document.querySelectorAll("nav a")].map(a=>a.getAttribute("href")+" "+a.textContent).join("|")') == (
-        "#ao-vivo Ao vivo|#ciclo Ciclo|#terminal Terminal|#trilha Trilha|#placar Métricas|#backlog Backlog|#config Configurações")
+    # o nome de cada aba sem o sino da aba Update (um span à parte, escondido sem versão nova)
+    assert js(tela, '[...document.querySelectorAll("nav a")].map(a=>a.getAttribute("href")+" "+a.firstChild.textContent).join("|")') == (
+        "#ao-vivo Ao vivo|#ciclo Ciclo|#terminal Terminal|#trilha Trilha|#placar Métricas|#backlog Backlog|#config Configurações|#update Update")
     _abrir(tela, "placar", ABAS[4][1])
     assert "o4 · métricas da sprint, por tarefa" in js(tela, f'{TEXTO}("placar")').lower()
 

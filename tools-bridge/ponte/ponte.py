@@ -557,13 +557,16 @@ FORA_DO_GRUPO = "AUTO_BRIDGE_FORA_DO_GRUPO"  # "1" só no start.ps1 que a entreg
 
 def aviso_do_observa(pid: int, conferir=None) -> str | None:
     """O observa que o start.ps1 acabou de subir ficou no grupo do Claude Desktop? Então o aviso (cai numa
-    atualização). Fora, já terminado ou sem grupo a deixar: None. Nunca levanta."""
+    atualização). Sem conseguir conferir (a lista do grupo não se leu, ou a conferência deu erro), o aviso diz isso,
+    como o doctor e a entrega dizem da Sprint. Fora, já terminado ou sem grupo a deixar: None. Nunca levanta."""
     try:
-        resultado, _ = (conferir or grupo.conferir)(pid)
-    except Exception:  # noqa: BLE001 (a conferência nunca derruba a página)
-        return None
+        resultado, motivo = (conferir or grupo.conferir)(pid)
+    except Exception as e:  # noqa: BLE001 (a conferência nunca derruba a página)
+        resultado, motivo = grupo.NAO_CONFERIDO, f"{type(e).__name__}: {e}"
     if resultado == grupo.DENTRO:
         return "AVISO  o observa ficou no grupo do Claude Desktop: ele cai se o Claude Desktop se atualizar"
+    if resultado == grupo.NAO_CONFERIDO:
+        return f"AVISO  não deu para conferir se o observa ficou fora do grupo do Claude Desktop ({motivo}): se ficou dentro, ele cai se o Claude Desktop se atualizar"
     return None
 
 

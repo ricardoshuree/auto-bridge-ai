@@ -377,15 +377,18 @@ def test_encerrar_marcados_so_com_a_marca_inteira_como_argumento(tmp_path):
         pedaco.kill()
 
 
-def test_aviso_do_observa_so_quando_ficou_no_grupo():
+def test_aviso_do_observa_quando_ficou_no_grupo_ou_quando_nao_conferiu():
     assert "ficou no grupo do Claude Desktop" in ponte.aviso_do_observa(1, conferir=lambda pid: (grupo.DENTRO, ""))
     for r in (grupo.FORA, grupo.ACABOU, grupo.SEM_GRUPO):
         assert ponte.aviso_do_observa(1, conferir=lambda pid, r=r: (r, "")) is None
+    aviso = ponte.aviso_do_observa(1, conferir=lambda pid: (grupo.NAO_CONFERIDO, "a lista do grupo não se leu"))
+    assert aviso.startswith("AVISO  não deu para conferir se o observa ficou fora do grupo") and "a lista do grupo não se leu" in aviso
 
     def quebra(pid):
         raise OSError("x")
 
-    assert ponte.aviso_do_observa(1, conferir=quebra) is None
+    aviso = ponte.aviso_do_observa(1, conferir=quebra)
+    assert aviso.startswith("AVISO  não deu para conferir") and "OSError: x" in aviso
 
 
 # ── "Não há grupo a deixar" e "não consegui ler o grupo" são dois resultados (Sprint 49) ──

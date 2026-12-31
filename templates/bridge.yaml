@@ -36,6 +36,9 @@ execucao:
   partes_juntas: 1                  # quantas partes o tester roda ao mesmo tempo (1 de fábrica)
   preparo_testes: null              # null, ou o comando que o tester roda uma vez na cópia antes dos testes (ex.: uv sync)
   timeout_testes_s: 590             # testes sempre em primeiro plano, com este limite
+  # suite_completa: a_cada_commit  # a_cada_commit (de fábrica): a suíte inteira a cada commit; no_fim: a cada commit só as partes rápidas, e a suíte inteira a pedido e sempre no último commit de código (docs\03, "O tester mais econômico")
+  # partes_rapidas: []             # com no_fim, as partes que rodam a cada commit, escritas igual às de partes_testes
+  # pastas_de_registro: []         # pastas só de registro, além do bridge-notes: commit só nelas não se testa
   porta_reservada: null             # porta do app do projeto, se houver (ex.: 8700)
   porta_observa: null               # porta do módulo observa deste projeto, única por máquina (ex.: 8701)
   rede_observa: false               # true: o observa abre também pela rede local (celular no mesmo Wi-Fi, só olhar), ao reiniciar; muda na aba Configurações

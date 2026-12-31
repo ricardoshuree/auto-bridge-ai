@@ -329,13 +329,13 @@ def test_pagina_le_os_dados_so_pelas_rotas_do_observa():
     pagina = observa.PAGINA.read_text(encoding="utf-8")
     rotas = set(re.findall(r'api\("([^"]+)"', pagina))
     assert rotas == {"/api/placares", "/api/placar/", "/api/etapas/", "/api/ciclo", "/api/bilhete", "/api/trilha", "/api/ao-vivo", "/api/terminal?",
-                     "/api/configuracoes", "/api/backlog"}  # fmt: skip
-    # todo GET passa pela função api(); os outros fetch são os três POST: o pedido de parada do painel da aba Ao vivo,
-    # a gravação da aba Configurações e o Conferir instalação
-    assert pagina.count("fetch(") == 4
+                     "/api/configuracoes", "/api/backlog", "/api/atualizacao"}  # fmt: skip
+    # todo GET passa pela função api(); os outros fetch são os quatro POST: o pedido de parada do painel da aba Ao vivo,
+    # a gravação da aba Configurações, o Conferir instalação e os pedidos da aba Update
+    assert pagina.count("fetch(") == 5
     assert re.findall(r'fetch\("([^"]+)",\{method:"(\w+)"', pagina) == [("/api/parar", "POST"), ("/api/configuracoes", "POST"),
-                                                                    ("/api/doctor", "POST")]  # fmt: skip
-    assert pagina.count('method:"') == 3
+                                                                    ("/api/doctor", "POST"), ("/api/atualizacao", "POST")]  # fmt: skip
+    assert pagina.count('method:"') == 4
 
 
 # ── Nada gravado, linha de comando, página sem endereço externo ──────────────
@@ -1626,12 +1626,14 @@ def test_a_pagina_tira_o_prefixo_do_commit_com_sprint_ou_lote():
 
 
 def test_o_ambar_do_nome_so_no_alto_e_os_outros_ambares_iguais():
-    """Os dois tons do nome (os do desenho aprovado) aparecem uma vez cada, só na regra do nome no alto; o --warn, o âmbar do resto da
-    página, segue com os mesmos valores nos dois temas."""
+    """Os dois tons do nome (os do desenho aprovado) aparecem só na regra do nome no alto e na caixa das Instruções do
+    Project da aba Update (o mesmo âmbar do Product Owner); o --warn, o âmbar do resto da página, segue com os mesmos
+    valores nos dois temas."""
     pagina = observa.PAGINA.read_text(encoding="utf-8")
     regra = "header .nm{color:#8f5a00;font-weight:600;overflow-wrap:anywhere}@media(prefers-color-scheme:dark){header .nm{color:#f0b429}}"
     assert regra in pagina
-    assert pagina.lower().count("#8f5a00") == 1 and pagina.lower().count("#f0b429") == 1
+    assert "#aba-update pre.u-sm{color:#8f5a00}@media(prefers-color-scheme:dark){#aba-update pre.u-sm{color:#f0b429}}" in pagina
+    assert pagina.lower().count("#8f5a00") == 2 and pagina.lower().count("#f0b429") == 2
     assert "--warn:#c98a14" in pagina
     assert '<span class="proj" id="proj"><span class="nm" id="nome">__PROJETO__</span></span>' in pagina
     assert "<title>observa · __PROJETO__</title>" in pagina

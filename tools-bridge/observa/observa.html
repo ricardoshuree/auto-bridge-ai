@@ -217,9 +217,24 @@ tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
 #aba-terminal .fx .bd i{background:#ffdf9e}
 @keyframes bonde{from{transform:translateX(-100%)}to{transform:translateX(var(--fim,1200px))}}
 @media(max-width:640px){#aba-terminal .tm-cx .tm-li{padding-top:calc(var(--fx) + 10px)}}
+#aba-update{--warnbg:#fff6e2;--errbg:#fdecec;--okbg:#e8f6ed}@media(prefers-color-scheme:dark){#aba-update{--warnbg:#2e2715;--errbg:#331c1e;--okbg:#17291e}}
+#aba-update *{min-width:0}#aba-update .card{padding:16px 18px;margin-bottom:12px}#aba-update h2{font-size:17px;margin:0 0 4px;overflow-wrap:anywhere}#aba-update .sub{font-size:14px;overflow-wrap:anywhere}
+#aba-update button{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--ln);border-radius:6px;padding:6px 12px;cursor:pointer}#aba-update button:disabled{opacity:.5;cursor:default}#aba-update button:focus-visible,#aba-update pre:focus-visible{outline:2px solid var(--run);outline-offset:1px}
+#aba-update button.p{background:var(--run);border-color:var(--run);color:#fff;font-weight:600;padding:9px 18px}@media(prefers-color-scheme:dark){#aba-update button.p{color:#0c1320}}
+#aba-update button.lk{all:unset;cursor:pointer;color:var(--mut);text-decoration:underline;text-underline-offset:3px}#aba-update button.lk:focus-visible{outline:2px solid var(--run)}#aba-update button.lk:disabled{cursor:default;text-decoration:none}
+#aba-update .u-ac{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}#aba-update .u-f{border-radius:8px;padding:10px 12px;margin:10px 0;border:1px solid var(--ln);overflow-wrap:anywhere}#aba-update .u-f.w{background:var(--warnbg);border-color:var(--warn)}#aba-update .u-f.e{background:var(--errbg);border-color:var(--err)}
+#aba-update ul.u-nv{margin:10px 0 0;padding-left:20px}#aba-update ul.u-nv li{margin:3px 0}#aba-update .u-vs{font-size:13px;font-weight:600;color:var(--mut);margin:12px 0 0}#aba-update .u-so{margin-top:12px}
+#aba-update .u-linhas{margin:14px 0 0}#aba-update .u-gr{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin:16px 0 4px}
+#aba-update .u-ps{display:flex;gap:10px;align-items:baseline;padding:5px 0;color:var(--mut)}#aba-update .u-ps i{font-style:normal;width:18px;flex:none;text-align:center;font-weight:700}#aba-update .u-ps small{color:var(--mut);font-size:13px;margin-left:auto;text-align:right;overflow-wrap:anywhere}
+#aba-update .u-ps.u-ok,#aba-update .u-ps.u-na{color:var(--tx)}#aba-update .u-ps.u-ok i{color:var(--ok)}#aba-update .u-ps.u-run{color:var(--tx);font-weight:600}#aba-update .u-ps.u-run i{color:var(--run)}#aba-update .u-ps.u-falha{color:var(--tx);font-weight:600}#aba-update .u-ps.u-falha i{color:var(--err)}
+#aba-update .u-ps.u-run i::before{content:"";display:inline-block;width:11px;height:11px;border:2px solid var(--run);border-top-color:transparent;border-radius:50%;animation:u-gira .9s linear infinite}@keyframes u-gira{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#aba-update .u-ps.u-run i::before{animation:none}}
+#aba-update .u-vc{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--ln)}#aba-update .u-vc div{min-width:0}#aba-update .u-vc button{flex:none}#aba-update .u-vc b{display:block}#aba-update .u-vc span{color:var(--mut);font-size:13px}
+#aba-update pre.u-sm,#aba-update pre.u-pd{margin:0 0 14px;padding:10px 12px;border:1px solid var(--ln);border-radius:8px;max-height:190px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}#aba-update pre.u-sm{color:#8f5a00}@media(prefers-color-scheme:dark){#aba-update pre.u-sm{color:#f0b429}}#aba-update pre[hidden]{display:none}
+@media(max-width:640px){#aba-update .u-ps small{display:none}}
+.u-sino{margin-left:6px}.u-sino[hidden]{display:none}#cs .agi{margin-top:10px}
 </style></head><body>
 <header><h1>observa</h1><span class="proj" id="proj"><span class="nm" id="nome">__PROJETO__</span></span>
-<nav><a href="#ao-vivo" data-aba="ao-vivo">Ao vivo</a><a href="#ciclo" data-aba="ciclo">Ciclo</a><a href="#terminal" data-aba="terminal">Terminal</a><a href="#trilha" data-aba="trilha">Trilha</a><a href="#placar" data-aba="placar">Métricas</a><a href="#backlog" data-aba="backlog">Backlog</a><a href="#config" data-aba="config">Configurações</a></nav></header>
+<nav><a href="#ao-vivo" data-aba="ao-vivo">Ao vivo</a><a href="#ciclo" data-aba="ciclo">Ciclo</a><a href="#terminal" data-aba="terminal">Terminal</a><a href="#trilha" data-aba="trilha">Trilha</a><a href="#placar" data-aba="placar">Métricas</a><a href="#backlog" data-aba="backlog">Backlog</a><a href="#config" data-aba="config">Configurações</a><a href="#update" data-aba="update">Update<span class="u-sino" id="u-sino" role="img" title="Há versão nova para instalar" aria-label="há versão nova para instalar" hidden>🔔</span></a></nav></header>
 <main>
 <section class="aba" id="aba-ao-vivo">
 <div class="vbar"><span class="sub" id="avisado"></span><button id="avisar" type="button" hidden>Avisar neste navegador</button></div>
@@ -324,9 +339,9 @@ tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
  <div class="sub" id="dr-fora" hidden>De outro aparelho, a conferência não roda: ela só roda no computador onde o observa está.</div>
  <div id="dr-res" aria-live="polite"></div>
 </section>
-<section class="card" id="up" hidden><h2>Atualizar o auto-bridge deste projeto</h2><div class="sub">Versão de hoje: <b id="up-v"></b>. Copie, cole no PowerShell e responda S. O comando atualiza só este projeto: confere se há versão nova, mostra o que muda e pergunta antes. Sem versão nova, nada muda.</div>
- <div class="cpx"><div class="cpt"><span>Terminal (PowerShell)</span><button type="button" data-copia="up-cmd">Copiar</button></div><pre id="up-cmd" data-fim="&#10;"></pre></div>
- <div class="sub">Antes: nenhuma Sprint rodando. Depois: siga a lista "O que é seu", no fim da tela do PowerShell (reiniciar o Claude Desktop e, se ela pedir, colar as Instruções do Project de novo).</div>
+<section class="card" id="cs" hidden><h2>Update</h2><div class="sub">Saber se há versão nova do auto-bridge. Para atualizar, use a aba <a href="#update">Update</a>.</div>
+ <label class="agi"><input type="checkbox" id="cs-op"><span><b>Conferir sozinho</b> <i class="et" id="cs-et"></i><small>Uma vez por dia, o observa lê no GitHub público qual é a versão mais nova. O pedido não leva nada deste projeto: nem nome, nem caminho, nem a versão instalada. Desligado, nenhuma consulta sai. De outro aparelho, só dá para olhar.</small></span></label>
+ <div id="cs-msg" aria-live="polite"></div>
 </section>
 <section class="card" id="rd"><h2>Acesso pela rede</h2><div class="sub">Para abrir esta tela no celular ou em outro computador do mesmo Wi-Fi.</div>
  <label class="agi"><input type="checkbox" id="rd-op"><span><b>Permitir abrir pela rede</b> <i class="et" id="rd-et"></i><small>Quem estiver no mesmo Wi-Fi vê a tela, sem senha, inclusive a conversa da aba Terminal. De outro aparelho, só dá para olhar.</small></span></label>
@@ -339,6 +354,12 @@ tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
 </section>
 <span class="cf-so" id="cf-so" role="status"></span>
 <div class="nota">Fonte: bridge.yaml e as Métricas gravadas (custo de cada Sprint: a soma dos custos próprios das execuções dela), pela rota /api/configuracoes, pedida a cada 5 s com esta aba aberta. Ao salvar, só o bridge.yaml é gravado, com backup em x_backup\observa\. Salvar só funciona no computador onde o observa roda. Conferir instalação roda o doctor.ps1 deste auto-bridge (rota /api/doctor) só quando você clica, neste computador: o mesmo resultado do doctor no terminal. Acesso pela rede: a opção fica em execucao.rede_observa e vale quando o observa reinicia (o start.ps1 lê); o firewall do Windows é só lido, neste computador, com esta aba aberta, e nunca alterado.</div>
+</section>
+<section class="aba" id="aba-update" hidden>
+<div class="u-f e" id="u-msg" role="alert" hidden></div>
+<div id="u-tela" aria-live="polite"><section class="card"><div class="sub">Lendo…</div></section></div>
+<span class="cf-so" id="u-so" role="status"></span>
+<div class="nota">Fonte: a versão publicada no GitHub público (o bridge.yaml e o README.md, lidos no máximo uma vez por dia, sem enviar nada deste projeto; para desligar, Conferir sozinho, na aba Configurações), o andamento que o processo da atualização grava em x_backup\observa\atualizacao\ e o bridge-notes\instalacao.json, pela rota /api/atualizacao, pedida a cada 2 s com esta aba aberta e a cada minuto nas outras. Quem confere e troca os arquivos é o update.ps1; o processo da atualização roda fora do observa: fechar esta página ou reiniciar o observa não o para. Só o computador onde o observa roda pode atualizar.</div>
 </section>
 </main><div id="tip" hidden></div>
 <div id="bres" role="tooltip" hidden></div>
@@ -365,10 +386,10 @@ const aviso=t=>{const a=$("aviso");a.textContent=t;a.hidden=!t};
 $("proj").append(" · porta "+(location.port||"80"));
 
 let ABA="ao-vivo";
-function aba(){const nome=(location.hash||"#ao-vivo").slice(1);const qual=["ao-vivo","ciclo","terminal","trilha","placar","backlog","config"].includes(nome)?nome:"ao-vivo";ABA=qual;
+function aba(){const nome=(location.hash||"#ao-vivo").slice(1);const qual=["ao-vivo","ciclo","terminal","trilha","placar","backlog","config","update"].includes(nome)?nome:"ao-vivo";ABA=qual;
  document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.aba===qual));
  document.querySelectorAll(".aba").forEach(s=>s.hidden=s.id!=="aba-"+qual);
- if(qual==="ciclo")ciclo();if(qual==="trilha"&&typeof trilha==="function")trilha();if(window.cfAbre)window.cfAbre(qual==="config");if(window.bkAbre)window.bkAbre(qual==="backlog");if(window.tmAbre)window.tmAbre(qual==="terminal");if(qual==="backlog"&&window.bkTitulo)document.title=bkTitulo()}
+ if(qual==="ciclo")ciclo();if(qual==="trilha"&&typeof trilha==="function")trilha();if(window.cfAbre)window.cfAbre(qual==="config");if(window.bkAbre)window.bkAbre(qual==="backlog");if(window.tmAbre)window.tmAbre(qual==="terminal");if(window.uAbre)window.uAbre(qual==="update");if(qual==="backlog"&&window.bkTitulo)document.title=bkTitulo()}
 window.addEventListener("hashchange",aba);
 
 let LISTA=[];
@@ -535,7 +556,7 @@ const V_PPSETA='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-
 const vPPN=n=>n+(n===1?" passo":" passos");
 const vPPHtml=(k,ps,aberto)=>ps?`<div class="ppw"><button type="button" class="pp" aria-expanded="${aberto?"true":"false"}" aria-controls="pp-${k}">${V_PPSETA}<span class="ppt">Passo a passo</span><span class="ppn">${vPPN(ps.n)}</span></button><div class="cx${aberto?"":" f"}" id="pp-${k}"${aberto?"":" inert"}><div class="cxi">${ps.html}</div></div></div>`:"";
 // o bloco Tester: a situação (vTester), as partes e o passo a passo; parte em curso com a barra listrada, sem porcentagem
-const V_PEST={passou:["o","ok","passou"],rodando:["r","run","testando"],falhou:["f","laranja","falhou"],tempo:["f","laranja","tempo esgotado"],nao_rodou:["f","laranja","não rodou"],na_fila:["","none","na fila"],movida:["","none","movida"],interrompida:["","none","interrompida"]};
+const V_PEST={passou:["o","ok","passou"],rodando:["r","run","testando"],falhou:["f","laranja","falhou"],tempo:["f","laranja","tempo esgotado"],nao_rodou:["f","laranja","não rodou"],na_fila:["","none","na fila"],movida:["","none","movida"],interrompida:["","none","interrompida"],segunda_vez:["","none","espera a segunda vez"]};
 const vParte=p=>{const e=V_PEST[p&&p.estado]||["","none",String(p&&p.estado||"—")];return`<div class="raia" style="--c:var(--${e[1]})"><span class="nm" data-tip="${vEsc(p&&p.comando)}"><i></i>${vEsc(p&&p.nome)}</span><div class="tr">${e[0]?`<b class="${e[0]}" style="left:0;width:100%"></b>`:""}</div><span class="tt">${vEsc(e[2])}</span></div>`};
 const vPartes=(ps,ab)=>{ps=Array.isArray(ps)?ps.filter(p=>p&&typeof p==="object"):[];if(!ps.length)return"";if(ps.length<=8)return`<h2>Partes dos testes</h2>${ps.map(vParte).join("")}`;
  const vistas=ps.filter(p=>["rodando","falhou","tempo","nao_rodou"].includes(p.estado)),resto=ps.filter(p=>!vistas.includes(p)),cont={};resto.forEach(p=>{const t=(V_PEST[p.estado]||[,,"outra"])[2];cont[t]=(cont[t]||0)+1});
@@ -833,7 +854,7 @@ async function puxa(){
   else{if(novo&&SHA!==null)MUDOU=true;D={...d,aviso:S?S.a:d.aviso,parada:S?S.p:d.parada}}
   q("cf-tab").innerHTML=(d.consulta||[]).map(c=>`<tr><td>${esc(c.campo)}</td><td>${esc(c.valor)}</td><td>${esc(c.motivo)}</td></tr>`).join("");
  }catch(e){if(e.status===422){ERRO_ARQ=e.erro;ERRO_REDE=""}else ERRO_REDE=e.message}
- topo();ver();agVer();upVer();rdVer();drVer();
+ topo();ver();agVer();rdVer();drVer();
 }
 for(const i of["aviso","l-aviso","modo","p-valor"])for(const ev of["input","change"])q("cf-"+i).addEventListener(ev,()=>{if(!S)return;if(i==="l-aviso"&&q("cf-"+i).checked&&!q("cf-aviso").value)q("cf-aviso").value=cu(S.a??8);TOPO="";topo();ver()});
 q("cf-desc").onclick=()=>{TOPO="";por();topo();ver()};
@@ -892,9 +913,6 @@ async function cfCopia(bt){const pre=q(bt.dataset.copia);if(!pre)return;const t=
  bt.textContent=ok?"Copiado":"Selecionado: use Ctrl+C";q("cf-so").textContent=ok?"Copiado":"O texto está selecionado: use Ctrl+C para copiar";
  clearTimeout(bt._t);bt._t=setTimeout(()=>{bt.textContent="Copiar"},ok?2500:6000)}
 q("aba-config").addEventListener("click",ev=>{const bt=ev.target.closest&&ev.target.closest("button[data-copia]");if(bt)cfCopia(bt)});
-// Atualizar o auto-bridge deste projeto: só numa cópia instalada num projeto (a regra do update.ps1, em ajustes.py).
-function upVer(){const u=D&&D.atualizar;const mostra=!!(u&&u.mostrar);q("up").hidden=!mostra;if(!mostra)return;
- q("up-v").textContent=u.versao||"?";if(q("up-cmd").textContent!==u.comando)q("up-cmd").textContent=u.comando}
 // Acesso pela rede: a opção guardada (execucao.rede_observa, vale ao reiniciar) e a situação de agora.
 let RD=null,RD_ESPERA=false,RD_MSG="";
 const rdMexido=()=>RD!==null&&!q("rd-op").disabled&&q("rd-op").checked!==RD;
@@ -1115,4 +1133,89 @@ window.tmAbre=ativa=>{S.aberta=ativa;clearInterval(RELOGIO_TM);clearInterval(TIQ
  if(ativa){puxa();RELOGIO_TM=setInterval(puxa,2000);TIQUE_TM=setInterval(situacao,1000);requestAnimationFrame(()=>{ponte();fimDaLista()})}};
 }
 if((location.hash||"").slice(1)==="terminal")window.tmAbre(true);
+// ── Aba Update: /api/atualizacao ──
+// update:puro:inicio · funções sem DOM (os testes rodam este trecho no Node)
+const uEsc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uCard=h=>`<section class="card">${h}</section>`;
+function uQuando(iso,agora){const d=new Date(iso);if(!iso||isNaN(d))return"(hora desconhecida)";const a=agora?new Date(agora):new Date();
+ const dois=n=>String(n).padStart(2,"0"),hh=dois(d.getHours())+":"+dois(d.getMinutes()),dia=x=>x.toDateString(),ontem=new Date(a);ontem.setDate(a.getDate()-1);
+ return dia(d)===dia(a)?"hoje às "+hh:dia(d)===dia(ontem)?"ontem às "+hh:"em "+dois(d.getDate())+"/"+dois(d.getMonth()+1)+" às "+hh}
+const uNomes=l=>{const n=[...new Set(l.map(x=>x.projeto||"sem nome"))].map(uEsc);return(n.length>1?"nos projetos ":"no projeto ")+(n.length<2?n.join(""):n.slice(0,-1).join(", ")+" e "+n[n.length-1])};
+function uLista(etapas){let g=null,h='<div class="u-linhas">';
+ for(const e of etapas||[]){if(e.grupo!==g){g=e.grupo;h+=`<div class="u-gr">${uEsc(g)}</div>`}
+  const c={feito:"u-ok",rodando:"u-run",falha:"u-falha",nao_se_aplica:"u-na"}[e.estado]||"",i={feito:"✓",falha:"✗",nao_se_aplica:"–",rodando:""}[e.estado]??"○";
+  h+=`<div class="u-ps ${c}"><i>${i}</i><span>${uEsc(e.texto)}</span>${e.nota&&c?`<small>${uEsc(e.nota)}</small>`:""}</div>`}
+ return h+"</div>"}
+// d: a resposta do GET /api/atualizacao; agora: só os testes passam. Devolve {html, sino}.
+function uTela(d,agora){
+ const v=uEsc(d.versao||"?"),mexe=!!d.pode_mexer,sp=Array.isArray(d.sprints)?d.sprints:[],c=d.consulta||{},a=d.andamento,sino=!!d.ha_nova;
+ const so=mexe?"":'<div class="sub u-so">De outro aparelho, esta aba só mostra: para atualizar, abra o observa no computador onde ele roda.</div>';
+ const bt=(acao,t)=>mexe?`<div class="u-ac"><button type="button" class="p" data-u="${acao}"${sp.length?" disabled":""}>${t}</button></div>`:"";
+ const espera=sp.length?`<div class="u-f w">Espere para atualizar: há uma Sprint rodando ${uNomes(sp)}.</div>`:"";
+ if(!d.copia)return{sino:false,html:uCard(`<h2>Update</h2><div class="sub">Versão deste auto-bridge: ${v}.</div><div class="u-f w">${uEsc(d.motivo)}</div>`)};
+ if(a&&a.vale){
+  const N=(a.etapas||[]).length,k=Math.min(a.etapa??0,Math.max(N-1,0)),para=uEsc(a.para||"?"),de=uEsc(a.de||"?"),ls=uLista(a.etapas),
+   mot=uEsc(a.motivo||"")+(a.acao?" "+uEsc(a.acao):"");
+  if(a.estado==="iniciando"||a.estado==="rodando")return{sino,html:uCard(`<h2>Atualizando para a ${para}</h2><div class="sub">Etapa ${k+1} de ${N}. Pode deixar esta página aberta: ela acompanha até o fim.</div>`+ls)};
+  if(a.estado==="falta_reiniciar")return{sino,html:uCard(`<h2>A ${para} está instalada; falta reiniciar o Claude Desktop</h2><div class="u-f w">${mot}</div>`+espera+bt("reiniciar","Reiniciar o Claude Desktop agora")+so+ls)};
+  if(a.estado==="falha"||a.estado==="parou"){
+   const parou=a.estado==="parou"?`O processo que atualizava terminou antes do fim${a.parou_em?", "+uQuando(a.parou_em,agora):""} (o computador desligou, ou ele foi fechado). `:"";
+   if(a.instalada)return{sino,html:uCard(`<h2>A ${para} ficou instalada, mas parou na etapa ${k+1} de ${N}</h2><div class="u-f w"><b>A atualização em si terminou${a.commit?" (commit "+uEsc(a.commit)+")":""}.</b> ${uEsc(parou)}${mot}</div>`+espera+bt("reiniciar","Continuar de onde parou")+so+ls)};
+   const titulo=a.estado==="parou"?`A atualização parou na etapa ${k+1} de ${N}`:`Não atualizei: parou na etapa ${k+1} de ${N}`;
+   return{sino,html:uCard(`<h2>${titulo}</h2><div class="u-f ${a.voltou?"e":"w"}">${a.voltou?`<b>Tudo voltou como estava, na ${de}.</b> `:""}${uEsc(parou)}${mot}</div>`+espera+bt("atualizar","Tentar de novo")+so+ls)}}
+  if(a.estado==="pronto"){const f=a.fim||{},feitas=(a.etapas||[]).filter(e=>e.estado==="feito").length,na=(a.etapas||[]).filter(e=>e.estado==="nao_se_aplica").length;
+   const vc=(t,s,id)=>`<div class="u-vc"><div><b>${t}</b><span>${s}</span></div><button type="button" data-c="${id}">Copiar</button></div>`;
+   const soul=f.soul_mudou?vc("1. Cole as Instruções do Project (soul.md)","O texto mudou nesta versão. No Claude, abra o Project, entre em Instruções, apague o texto de hoje e cole este.","i")+`<pre class="u-sm" id="u-soul" tabindex="0">${uEsc(f.soul)}</pre>`
+    :'<div class="u-vc"><div><b>1. Instruções do Project</b><span>✓ O texto não mudou nesta versão: não precisa colar de novo.</span></div></div>';
+   return{sino,html:uCard(`<h2>Pronto: você está na ${para}</h2><div class="sub">Atualizado ${uQuando(a.fim_em,agora)}. O Claude Desktop já abriu com a versão nova.</div>`)
+    +uCard(`<h2>Falta só você</h2><div class="sub">${f.soul_mudou?"São duas colagens":"É uma colagem"} dentro do Claude, onde o observa não alcança.</div><div style="height:10px"></div>`+soul
+     +vc("2. Comece uma conversa nova","Cole na conversa de hoje. A resposta dela abre a conversa nova, já com as Instruções novas.","c")+`<pre class="u-pd" id="u-ped" tabindex="0" hidden>${uEsc(f.pedido)}</pre>`)
+    +uCard(`<h2>O que foi feito</h2><div class="sub">${feitas} etapas cumpridas${na?(na>1?`, e ${na} não se aplicavam`:", e 1 não se aplicava"):""}</div>`+ls)}}}
+ const t0=Date.parse(c.tentada_em),t1=Date.parse(c.conferida_em),mais=c.ligada&&mexe?` · <button type="button" class="lk" data-u="conferir"${c.consultando?" disabled":""}>${c.consultando?"conferindo…":"conferir agora"}</button>`:"";
+ const erro=c.erro&&(isNaN(t1)||t0>t1)?`<div class="u-f w">Não consegui conferir ${uQuando(c.tentada_em,agora)}: ${uEsc(c.erro)}. ${isNaN(t1)?"Ainda não houve uma conferência certa.":"A última conferência certa foi "+uQuando(c.conferida_em,agora)+"."}</div>`:"";
+ if(d.estado==="nova"){const nov=Array.isArray(c.novidades)?c.novidades:[],it=n=>`<ul class="u-nv">${(n.itens||[]).map(i=>`<li>${uEsc(i)}</li>`).join("")}</ul>`;
+  const lis=nov.length>1?nov.map(n=>`<div class="u-vs">${uEsc(n.versao)}</div>`+it(n)).join(""):nov.length?it(nov[0]):"";
+  return{sino,html:uCard(`<h2>Há uma versão nova: ${uEsc(c.publicada)}</h2><div class="sub">Você está na ${v} · conferido ${uQuando(c.conferida_em,agora)}${mais}</div>${lis}${erro}`
+   +(espera||'<div class="u-f w">O Claude Desktop vai fechar e abrir sozinho, em todos os projetos. Envie antes o que estiver escrevendo no chat.</div>')+bt("atualizar","Atualizar para a "+uEsc(c.publicada))+so)}}
+ if(d.estado==="em_dia")return{sino,html:uCard(`<h2>Você está na versão mais nova: ${v}</h2><div class="sub">Conferido ${uQuando(c.conferida_em,agora)}${mais}</div>${erro}`)};
+ if(d.estado==="publicada_menor")return{sino,html:uCard(`<h2>Você está na ${v}</h2><div class="sub">A versão publicada no GitHub é a ${uEsc(c.publicada)}, mais antiga que a sua: não há o que atualizar. Conferido ${uQuando(c.conferida_em,agora)}${mais}</div>${erro}`)};
+ if(d.estado==="desligada")return{sino,html:uCard(`<h2>Você está na ${v}</h2><div class="sub">Conferir sozinho está desligado: nenhuma consulta ao GitHub sai deste computador, e esta aba não sabe se há versão nova. Para saber, ligue na aba <a href="#config">Configurações</a>.</div>`)};
+ const porque=c.consultando?'<div class="sub">Conferindo agora se há versão nova…</div>':erro?erro+(mais?`<div class="sub">${mais.slice(3)}</div>`:"")
+  :c.hora_no_futuro?`<div class="u-f w">A hora guardada da última conferência está no futuro (o relógio deste computador mudou?): ela não vale, e confiro de novo.</div>`
+  :`<div class="sub">Ainda não conferi se há versão nova${mais}</div>`;
+ return{sino,html:uCard(`<h2>Você está na ${v}</h2>`+porque)}}
+// update:puro:fim
+{
+const uId=id=>document.getElementById(id);
+let U=null,U_INICIO=null,U_HTML="",U_ESPERA=false,U_ABERTA=false,RELOGIO_U=null,CS_ESPERA=false;
+const uRodando=()=>!!(U&&U.andamento&&U.andamento.vale&&["iniciando","rodando"].includes(U.andamento.estado));
+function uRitmo(){const ms=U_ABERTA||uRodando()?2000:60000;if(RELOGIO_U&&RELOGIO_U.ms===ms)return;if(RELOGIO_U)clearInterval(RELOGIO_U.id);RELOGIO_U={ms,id:setInterval(uPuxa,ms)}}
+async function uPuxa(){let d;
+ try{d=await api("/api/atualizacao")}catch(e){if(!U)uId("u-tela").innerHTML=uCard(`<h2>Update</h2><div class="u-f w">Não li a aba Update: ${uEsc(e.message)}</div>`);uRitmo();return}
+ // o servidor reiniciou (a atualização reinicia o observa com a versão nova): a página se recarrega para ter a tela nova
+ if(U_INICIO===null)U_INICIO=d.iniciado_em;else if(d.iniciado_em&&d.iniciado_em!==U_INICIO){location.reload();return}
+ U=d;uDesenha();uRitmo()}
+function uDesenha(){if(!U)return;const r=uTela(U);uId("u-sino").hidden=!r.sino;if(r.html!==U_HTML){U_HTML=r.html;uId("u-tela").innerHTML=r.html}csVer()}
+function uMsg(t){const m=uId("u-msg");m.textContent=t||"";m.hidden=!t}
+async function uPede(corpo){if(U_ESPERA)return"";U_ESPERA=true;let msg="";
+ try{const r=await fetch("/api/atualizacao",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(corpo)});
+  const d=await r.json().catch(()=>({}));if(!r.ok)msg=d.erro||"o observa recusou ("+r.status+")"}
+ catch(e){msg="sem resposta do observa ("+e.message+")"}
+ U_ESPERA=false;await uPuxa();return msg}
+async function uCopia(bt){const f=(U&&U.andamento&&U.andamento.fim)||{},texto=bt.dataset.c==="i"?f.soul:f.pedido,pre=uId(bt.dataset.c==="i"?"u-soul":"u-ped");let ok=false;
+ try{if(!window.isSecureContext||!navigator.clipboard)throw new Error("sem área de transferência");await navigator.clipboard.writeText(texto||"");ok=true}
+ catch(e){if(pre){pre.hidden=false;const r=document.createRange();r.selectNodeContents(pre);const s=getSelection();s.removeAllRanges();s.addRange(r);try{ok=document.execCommand("copy")}catch(e2){ok=false}}}
+ bt.textContent=ok?"Copiado":"Selecionado: use Ctrl+C";uId("u-so").textContent=ok?"Copiado":"O texto está selecionado: use Ctrl+C para copiar";
+ clearTimeout(bt._t);bt._t=setTimeout(()=>{bt.textContent="Copiar"},ok?2500:6000)}
+uId("aba-update").addEventListener("click",async ev=>{const bt=ev.target.closest&&ev.target.closest("button");if(!bt)return;
+ if(bt.dataset.c){uCopia(bt);return}const acao=bt.dataset.u;if(!acao||bt.disabled)return;
+ bt.disabled=true;uMsg("");const msg=await uPede({acao});uMsg(msg);if(msg)bt.disabled=false});
+function csVer(){const s=uId("cs");if(!U||!U.copia){s.hidden=true;return}s.hidden=false;const op=uId("cs-op");
+ if(!CS_ESPERA)op.checked=!!(U.consulta&&U.consulta.ligada);op.disabled=!U.pode_mexer||CS_ESPERA;uId("cs-et").textContent=op.checked?"ligado":"desligado"}
+uId("cs-op").addEventListener("change",async()=>{const op=uId("cs-op");CS_ESPERA=true;csVer();uId("cs-msg").textContent="";
+ const msg=await uPede({acao:"consulta",ligada:op.checked});CS_ESPERA=false;uId("cs-msg").innerHTML=msg?`<div class="faixa e">${uEsc(msg)}</div>`:"";csVer()});
+window.uAbre=ativa=>{U_ABERTA=ativa;if(ativa)uPuxa();else uRitmo()};
+uPuxa();
+}
+if((location.hash||"").slice(1)==="update")window.uAbre(true);
 </script></body></html>

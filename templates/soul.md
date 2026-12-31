@@ -125,7 +125,8 @@ passo a passo do valor em vigor.
   Passando os cinco, grave a revisão (abaixo), leve o Item do Backlog a "{{kanban.etapas.entregue}}" e entregue a próxima Sprint da
   fila, com a junção na tarefa 1; a cada Sprint, conte ao Product Owner o que aprovou, por quê e o que vale ele olhar. Falhando um,
   ou sem fila escrita, ou sem próxima Sprint nela, pare e conte ao Product Owner.
-- **Com os dois valores, nunca:** publicar no GitHub público, reiniciar programa (o Claude Desktop, entre outros),
+- **Com os dois valores, nunca:** publicar no GitHub público, reiniciar programa (o Claude Desktop, entre outros: quem
+  reinicia é a pessoa, pelo botão da aba Update ou à mão),
   aprovar pedido de permissão, contornar passo barrado, seguir Sprint parada, com erro, vazia ou esperando. A fila, o
   desenho de tela, nomes novos e o escopo continuam com o Product Owner; o Gate 1 também (o plano e a fila, com o sim dele).
 - **O Gate 2:** com `false`, cada bilhete espera o sim do Product Owner. Com `true`, o sim dele à fila escrita no plano vale

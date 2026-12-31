@@ -245,3 +245,46 @@ def test_doctor_as_partes_desta_oficina_tem_caminho_e_nenhum_aviso():
             continue
         assert diagnostico.caminhos_de_teste(p, RAIZ), p
     assert diagnostico.testes_fora_das_partes(partes, RAIZ) == []
+
+
+# ── o tester mais econômico ─────────────────────────────────────
+
+
+def test_placar_conta_o_modo_as_rodadas_o_aproveitado_e_a_segunda_vez(tmp_path):
+    pasta = tmp_path / "20270105-140000-000003"
+    pasta.mkdir()
+    p = lambda estado, ini, fim, dur, **x: {"estado": estado, "inicio": _h(ini), "fim": _h(fim), "duracao_s": dur, **x}  # noqa: E731
+    tj = {"situacao": "passou", "suite_completa": "no_fim", "commits": [
+        {"commit": "a", "curto": "a", "tipo": "rapidas", "veredicto": None, "resultado": "passou", "partes": [p("passou", "14:00:00", "14:00:10", 10.0)]},
+        {"commit": "b", "curto": "b", "tipo": "rapidas", "veredicto": None, "resultado": "nao_testado", "partes": []},
+        {"commit": "b", "curto": "b", "tipo": "suite", "veredicto": "passou", "partes": [
+            p("passou", "14:01:00", "14:01:10", 10.0), p("passou", "14:02:00", "14:02:30", 30.0, segunda_vez=True, tentativa=2, primeira_s=20.0)]},
+        {"commit": "c", "curto": "c", "tipo": "suite", "veredicto": "passou", "aproveitado": {"curto": "b", "execucao": "e1", "hora": _h("14:02:30")},
+         "partes": [p("passou", "14:01:00", "14:01:10", 10.0, aproveitada=True)]}]}  # fmt: skip
+    (pasta / "tester.json").write_text(json.dumps(tj), encoding="utf-8")
+    b, _ = placar.bloco_do_tester(pasta, {"tester": {"ligado": True, "partes": 2, "partes_juntas": 2}})
+    assert b["suite_completa"] == "no_fim" and b["rodadas_rapidas"] == 1 and b["suites_inteiras"] == 1 and b["nao_testados"] == 1
+    assert b["aproveitados"] == [{"commit": "c", "de": "b", "execucao": "e1", "hora": _h("14:02:30")}]
+    assert b["partes_na_segunda_vez"] == 1 and b["falhas_por_tempo_duas_vezes"] == 0
+    assert b["tempo_de_maquina_s"] == 70.0  # 10 + 10 + 30 + 20 da primeira vez; o aproveitado não rodou
+
+
+def test_doctor_diz_o_modo_no_fim_as_pastas_de_registro_e_avisa_rapidas_sem_no_fim(ab):
+    l = _linhas(diagnostico.conferir_tester(ab("tester: true\nexecucao:\n  partes_testes: ['pytest a', 'pytest b']\n"
+                                                "  suite_completa: no_fim\n  partes_rapidas: ['pytest a']\n  pastas_de_registro: ['docs']\n")))
+    assert any(x.startswith("✅") and "suite_completa: no_fim" in x and "só 1 parte rápida;" in x for x in l), l
+    assert any(x.startswith("✅") and "pastas de registro" in x and "docs" in x for x in l), l
+    l = _linhas(diagnostico.conferir_tester(ab("tester: true\nexecucao:\n  partes_testes: ['pytest a']\n  suite_completa: no_fim\n")))
+    assert any("nenhuma parte rápida: os commits do meio não se testam" in x for x in l), l
+    l = _linhas(diagnostico.conferir_tester(ab("tester: true\nexecucao:\n  partes_testes: ['pytest a']\n  partes_rapidas: ['pytest a']\n")))
+    assert any(x.startswith("⚠️") and "suite_completa vale a_cada_commit" in x for x in l), l
+    l = _linhas(diagnostico.conferir_tester(ab("tester: true\nexecucao:\n  partes_testes: ['pytest a']\n  pastas_de_registro: ['.']\n"
+                                                "  suite_completa: talvez\n")))
+    assert any(x.startswith("⚠️") and "suite_completa inválido" in x for x in l), l
+    assert any(x.startswith("⚠️") and "pastas_de_registro" in x for x in l), l
+    assert not any("no_fim:" in x for x in l), l
+
+
+def test_doctor_de_fabrica_nenhuma_linha_a_mais(ab):
+    l = _linhas(diagnostico.conferir_tester(ab("tester: true\nexecucao:\n  partes_testes: ['pytest a', 'pytest b']\n")))
+    assert len(l) == 1 and "no_fim" not in l[0] and "registro" not in l[0], l

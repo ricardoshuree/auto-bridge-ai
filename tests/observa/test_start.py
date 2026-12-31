@@ -53,8 +53,9 @@ class Raiz:
         (pasta / "bridge-notes" / "andamento.md").write_text("# andamento\n", encoding="utf-8")
         tb = pasta / "tools-bridge"
         (tb / "observa").mkdir(parents=True)
-        for arq in ("observa.py", "ao_vivo.py", "ajustes.py", "quadro.py", "terminal.py", "observa.html"):
-            shutil.copy2(RAIZ / "tools-bridge" / "observa" / arq, tb / "observa" / arq)
+        # todos os .py do observa (um arquivo novo que ele importa entra sozinho) e a página
+        for arq in [*(RAIZ / "tools-bridge" / "observa").glob("*.py"), RAIZ / "tools-bridge" / "observa" / "observa.html"]:
+            shutil.copy2(arq, tb / "observa" / arq.name)
         self.juncoes = [tb / n for n in ("ponte", "checagens", ".venv")]
         for j in self.juncoes:
             _junção(j, RAIZ / "tools-bridge" / j.name)
@@ -415,3 +416,25 @@ def test_firewall_le_as_regras_de_mentira(regras, esperado):
 def test_firewall_que_nao_le_diz_o_motivo():
     saida = _write_firewall("throw 'acesso negado'")
     assert "firewall: não consegui ler as regras (acesso negado)" in saida, saida
+
+
+def test_enderecos_pela_rede_mostram_o_ip_antes_do_nome():
+    """O Write-Enderecos de verdade, com a rede ligada e um IP de documentação (o nome do computador fica de fora)."""
+    texto = (RAIZ / "start.ps1").read_text(encoding="utf-8-sig")
+    inicio = texto.index("function Write-Enderecos")
+    funcao = texto[inicio:texto.index("\n}", inicio) + 2]
+    script = (
+        "$ErrorActionPreference='Stop'\n[Console]::OutputEncoding=[Text.Encoding]::UTF8\n"
+        "function Write-Linha([string]$Texto) { [Console]::Out.WriteLine($Texto) }\n"
+        "function Get-IpDaRede { '192.0.2.10' }\n$env:COMPUTERNAME = 'NOME-DE-TESTE'\n"
+        f"{funcao}\nWrite-Enderecos ([pscustomobject]@{{ rede = $true }}) 8799\n"
+    )  # fmt: skip
+    with tempfile.TemporaryDirectory() as pasta:
+        arq = Path(pasta) / "end.ps1"
+        arq.write_text(script, encoding="utf-8-sig")
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(arq)],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False)  # fmt: skip
+    linhas = [x.strip() for x in r.stdout.splitlines()]
+    ip = linhas.index("pelo IP:          http://192.0.2.10:8799/")
+    nome = linhas.index("pelo nome:        http://NOME-DE-TESTE:8799/")
+    assert linhas[0] == "neste computador: http://127.0.0.1:8799/" and 0 < ip < nome, r.stdout + r.stderr

@@ -1,9 +1,11 @@
 # 04 · Atualizar o método num projeto
 
 Quando o modelo do auto-bridge ganha uma versão nova, a cópia dentro do projeto (`<projeto>\auto-bridge\`) não muda
-sozinha. O caminho curto é o **`update.ps1`**, logo abaixo: um comando confere, mostra o que muda, pergunta e troca a
-**base** do método num branch próprio, sem nunca sobrescrever o que é do projeto. Os passos 1 a 7 ficam como o
-**caminho manual**, o mesmo trabalho bloco a bloco. Com o método como subpasta do projeto, atualizar é raro.
+sozinha. A partir da 0.8.0, o caminho de **um botão** é a aba **Update** do observa do projeto, logo abaixo: ela avisa
+quando há versão nova, e um clique confere, troca e reinicia. Por baixo, ela roda o **`update.ps1`**, o caminho curto
+pelo terminal: um comando confere, mostra o que muda, pergunta e troca a **base** do método num branch próprio, sem
+nunca sobrescrever o que é do projeto. Os passos 1 a 7 ficam como o **caminho manual**, o mesmo trabalho bloco a
+bloco. Com o método como subpasta do projeto, atualizar é raro.
 
 ## Como ler este guia
 
@@ -13,14 +15,57 @@ se der errado e o próximo passo. Cada bloco de comando vem com a marca 🟢 log
 Os blocos usam as variáveis do guia 02, passo 1 (`$modelo` e `$projeto`). **Num terminal novo, cole antes aquele
 bloco** com os valores do projeto.
 
+## O caminho de um botão: a aba Update
+
+- **Quem faz:** só pessoa (o clique), no computador onde o observa roda. **Onde:** o observa do projeto, aba
+  **Update**, a última do menu. De outro aparelho (o celular, pela rede), a aba só mostra: o botão não aparece.
+- **Desde quando:** a aba chega com a 0.8.0. Quem está numa versão anterior atualiza **uma vez** pelo comando (o
+  caminho curto, abaixo); da 0.8.0 em diante, pelo botão.
+- **Antes de usar:** o botão foi testado em cópias, com um Claude Desktop de mentira; o primeiro teste com o de
+  verdade ainda não foi feito. Até lá, o comando (`update.ps1`, o caminho curto) é o caminho recomendado.
+- **Como ela sabe:** o observa lê a versão publicada no GitHub público no máximo uma vez por dia (dois arquivos
+  públicos; nada do projeto vai junto). Quando há versão nova, um 🔔 aparece ao lado de **Update** no menu, e a aba
+  mostra as novidades e o botão **Atualizar para a <versão>**. O **Conferir de novo** pede outra leitura agora (uma
+  por minuto, no máximo). Sem internet, com resposta estranha ou com a versão publicada menor que a sua, a aba diz o
+  que houve e a hora da última conferência certa; nunca diz "em dia" sem ter conferido. Para não consultar nunca:
+  aba **Configurações**, caixa **Conferir sozinho**, desmarcada (a escolha fica em `x_backup\observa\`, fora do git;
+  desligado, nenhuma consulta sai, nem a do botão).
+- **Antes de clicar:** nenhuma Sprint rodando neste computador, em nenhum projeto. Com uma rodando, o botão fica
+  desligado e a aba diz qual. O Claude Desktop vai fechar e abrir sozinho no fim: salve o que estiver escrevendo nele.
+- **O que o clique faz:** um processo só, fora do observa e do Claude Desktop, corre a lista e grava cada etapa ao
+  começar e ao terminar; a aba só lê. Fechar a página ou reiniciar o observa não o para, e a página volta a acompanhar
+  ao abrir. Dois cliques não iniciam dois processos. As etapas, em três grupos:
+  - **Conferir:** nenhuma Sprint rodando; baixar a versão nova (o `git pull` da pasta do modelo, ou o clone, se a
+    pasta não existe); conferir a pasta e o git do projeto (o `update.ps1 -SoConferir`); guardar a mudança do
+    `bridge.yaml`, se houver: um commit só desse arquivo, e a aba mostra as linhas que mudaram. Outra mudança por
+    guardar (ou outra recusa do `update.ps1`) para a lista antes de mudar qualquer coisa, com o motivo e o que fazer.
+  - **Atualizar:** as etapas do próprio `update.ps1 -Sim`, contadas na hora (branch, cópia de segurança, troca, as
+    Instruções do Project, a versão, as ferramentas, o doctor e o commit, sem enviar nada).
+  - **Reiniciar:** o observa (a página recarrega sozinha); fechar o Claude Desktop; abrir de novo, pelo que está
+    instalado na hora; esperar a ponte deste projeto subir com o código novo. Logo antes de fechar, a lista confere de
+    novo se há Sprint rodando em algum projeto: se há, não fecha. A versão nova fica instalada, e a aba mostra o botão
+    **Reiniciar o Claude Desktop agora** para quando ela terminar.
+- **O que esperar:** cada etapa com ✓ quando aconteceu (a que não se aplica diz isso, com "–") e, no fim, **Falta só
+  você**: (1) as Instruções do Project: se o texto mudou, o caminho no Claude, o texto inteiro na caixa e o **Copiar**;
+  se não mudou, a linha que diz isso; (2) uma conversa nova: o **Copiar** do pedido de handoff, que você cola na
+  conversa de hoje (ele só cita opções novas quando a versão instalada as traz). Sem área de transferência (a página
+  aberta pela rede), o Copiar seleciona o texto para você copiar com Ctrl+C.
+- **Se der errado:** a aba diz em que etapa parou, o motivo e o que fazer. Antes do commit, **tudo volta como estava**
+  (o próprio `update.ps1` desfaz), e o botão é **Tentar de novo**. Depois do commit, a versão nova fica instalada (nada
+  é desfeito), e o botão é **Continuar de onde parou**, que refaz só o reinício. O processo que terminou no meio (o
+  computador desligou) aparece como "parou", com a hora; confira o projeto com `git status` (guia 05, "A atualização
+  parou no meio").
+- **Na oficina e no modelo:** a aba diz que ali não se atualiza por esse caminho; no modelo, a versão nova chega pelo
+  `git pull`.
+- **O próximo é** o guia `03-dia-a-dia.md`.
+
 ## O caminho curto: o update.ps1
 
 - **Quem faz:** pessoa ou Claude Code; ou o chat, pelo prompt de instalação (`docs\instalacao\prompt-de-instalacao.md`):
   numa pasta que já tem o auto-bridge, ele segue pela atualização e monta a caixa com `-Sim`. **Onde:** PowerShell.
-- **O comando pronto, no observa:** na aba Configurações do observa do projeto, o bloco **Atualizar o auto-bridge
-  deste projeto** mostra a versão de hoje e o comando já com a pasta do projeto, com o **Copiar**: copie, cole no
-  PowerShell e responda S. Ele roda o `update.ps1` da cópia, que chama o do modelo para este projeto (como o comando
-  abaixo). No observa do modelo, o bloco não aparece.
+- **De uma versão anterior à 0.8.0:** este é o caminho, uma vez. A aba Configurações da 0.7.0 mostra o comando pronto,
+  com a pasta do projeto e o **Copiar**: cole no PowerShell e responda S. Da 0.8.0 em diante, a aba Update faz o mesmo
+  com um clique (o bloco do comando saiu das Configurações).
 
 🟢 **Terminal (PowerShell) · copie e cole:**
 ```powershell
@@ -200,7 +245,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\doctor.ps1
 
 ## Passo 7 · Commit e reinício
 
-- **Quem faz:** o commit, pessoa ou Claude Code; o reinício, **só pessoa**. **Onde:** PowerShell e a bandeja.
+- **Quem faz:** o commit, pessoa ou Claude Code; o reinício, **só pessoa** (pela bandeja ou pelo botão da aba Update;
+  o chat e o Claude Code não reiniciam). **Onde:** PowerShell e a bandeja.
 
 🟢 **Terminal (PowerShell) · copie e cole:**
 ```powershell
@@ -239,6 +285,38 @@ de pasta, as ferramentas da ponte e os dados gravados seguem como eram. O bilhet
 Ficam: Fase (só a etapa grande do plano), DET, Bilhete, Ponte, Tester e Revisor. Os passos do ciclo são etapas, e a
 nossa Sprint é diferente da do Scrum: dura horas e fecha por escopo, não por calendário.
 
+## Da 0.7.0 para a 0.8.0
+
+Esta é a última vez pelo comando: da 0.8.0 em diante, a aba Update faz o mesmo com um clique. O que você faz, nesta
+ordem:
+
+1. **Nenhuma Sprint rodando**, neste projeto e nos outros desta máquina.
+2. **A mudança do `bridge.yaml` guardada** num commit, como na 0.7.0 (o bloco de "Da 0.6.1 para a 0.7.0", passo 2).
+3. **O `update.ps1`**, com o comando pronto da aba Configurações da 0.7.0 (o bloco **Atualizar o auto-bridge deste
+   projeto**, com o Copiar) ou o do caminho curto, e o S.
+4. **O reinício do Claude Desktop** pela bandeja (Sair, e abra de novo) e **o do observa** da cópia
+   (`start.ps1 restart`, na pasta `auto-bridge`, e Ctrl+F5 na página).
+5. **O `soul.md` colado de novo** nas Instruções do Project (guia 02, passo 9): a base dele mudou numa linha (quem
+   reinicia o Claude Desktop é a pessoa, pelo botão da aba Update ou à mão). O `update.ps1` lembra disso em "O que é
+   seu".
+
+- **As instruções:** a base do `soul.md` mudou numa linha (acima). O bloco do projeto fica como está.
+- **O `bridge.yaml`:** só a linha `versao_metodo` muda. A escolha de conferir sozinho fica em `x_backup\observa\`, fora
+  do git, e não no `bridge.yaml`. Três campos novos, opcionais, do tester mais econômico (`execucao.suite_completa`,
+  `execucao.partes_rapidas` e `execucao.pastas_de_registro`): o `update.ps1` os lista entre os campos novos e não os
+  acrescenta; ausentes, o tester é o de sempre. Para ligar: guia 03, "O tester mais econômico".
+- **O que chega à cópia:** a aba Update (a última do menu); na aba Configurações, a caixa Conferir sozinho no lugar do
+  bloco do comando de atualização; o `update.ps1` com a opção `-Andamento` (uma linha por passo, na hora, para a aba
+  acompanhar); o aviso do observa também quando não conferiu o grupo do Claude Desktop; o `start.ps1` com o endereço
+  pelo IP antes do nome; e o tester com o pedido da suíte inteira (`tester.py suite`, também para testar de novo o
+  mesmo commit) e, se você ligar, o modo econômico.
+- **Depois do reinício**, a aba Update confere a versão publicada sozinha, uma vez por dia. Nenhuma consulta sai com
+  Conferir sozinho desmarcado.
+- **Da próxima vez:** aba **Update**, botão **Atualizar para a <versão>** (o caminho de um botão, no começo deste guia).
+- **O que não muda:** os campos que você já tem no `bridge.yaml` (o tester segue o mesmo sem os três novos), as colunas
+  do quadro, os nomes de arquivo e de pasta, as ferramentas da ponte e os dados gravados; os bilhetes, o quadro, o
+  andamento e as Métricas da cópia ficam como estão.
+
 ## Da 0.6.1 para a 0.7.0
 
 O `update.ps1` (o caminho curto, acima) faz a troca; os passos 1 a 7 também servem. O que você faz, nesta ordem:
@@ -272,7 +350,8 @@ O `update.ps1` (o caminho curto, acima) faz a troca; os passos 1 a 7 também ser
   de fábrica e sem senha: quem estiver no mesmo Wi-Fi vê a tela); o `start.ps1` mais rápido; e a Sprint que nasce fora
   do grupo de processos do Claude Desktop.
 - **Depois do reinício do Claude Desktop**, a ponte nova inicia cada Sprint fora do grupo de processos dele: fechar o
-  Claude Desktop não a para. O doctor diz se é assim nesta máquina; se não der, a resposta da entrega avisa.
+  Claude Desktop não a para, **e quando ele se atualiza sozinho, a Sprint segue rodando** (provado numa reencenação da
+  atualização, com o Claude Desktop fechado à força e um programa de teste iniciado do mesmo jeito que a Sprint). O doctor diz se é assim nesta máquina; se não der, a resposta da entrega avisa.
 - **O que não muda:** os campos do `bridge.yaml`, as colunas do quadro, os nomes de arquivo e de pasta, as ferramentas
   da ponte e os dados gravados; os bilhetes, o quadro, o andamento e as Métricas da cópia ficam como estão, e os
   pedidos e bilhetes com os nomes antigos seguem valendo.
@@ -415,6 +494,12 @@ passando (guia 03, passo 1). Uma instalação nova já nasce com `tester: true`.
 
   O doctor passa a mostrar `✅ bridge.yaml: tester ligado (true) …`, com os comandos. Vale na Sprint seguinte, depois
   do reinício do passo 7 (a ponte que estava no ar ainda é a de antes, sem o tester).
+
+**O tester mais econômico** (da 0.8.0, opcional). A atualização lista `execucao.suite_completa`,
+`execucao.partes_rapidas` e `execucao.pastas_de_registro` entre os campos novos e não os acrescenta: sem eles, o tester
+segue o de sempre, com a suíte inteira a cada commit. Para ligar, o passo a passo do guia 03 ("O tester mais
+econômico"): medir, escolher as partes rápidas, escrever as linhas em `execucao`, conferir no doctor e, se quiser,
+desligar.
 
 ## O revisor numa cópia já instalada
 
