@@ -117,7 +117,7 @@ PASTA_COPIA = "auto-bridge"
 
 SERVIDOR_DO_MODELO = "ponte-autobridge"
 PREFIXO_DO_MODELO = "ponte_ab_"
-VERSAO_PADRAO = "0.8.0"
+VERSAO_PADRAO = "0.9.0"
 
 # Caminhos (relativos à raiz do modelo, barra normal) que a cópia deixa de fora; __pycache__ em
 # qualquer nível.

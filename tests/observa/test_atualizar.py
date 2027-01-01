@@ -83,7 +83,7 @@ class Sis(atualizar.Sistema):
         alvo = comando[comando.index("-File") + 1] if "-File" in comando else ""
         if alvo.endswith("start.ps1"):
             self.feito.append("start " + " ".join(comando[comando.index("-File") + 2:]))
-            assert ambiente == {"AUTO_BRIDGE_FORA_DO_GRUPO": "1"}
+            assert ambiente == {"AUTO_BRIDGE_FORA_DO_GRUPO": "1", "AUTO_BRIDGE_SEM_PEDIDO_ADMIN": "1"}
             return 0, "observa de pé\n"
         assert alvo == str(self.modelo / "update.ps1") and comando[comando.index("-Projeto") + 1] == str(self.copia.parent)
         arq = Path(comando[comando.index("-Andamento") + 1])

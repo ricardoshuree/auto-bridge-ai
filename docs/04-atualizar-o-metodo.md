@@ -1,7 +1,7 @@
 # 04 · Atualizar o método num projeto
 
 Quando o modelo do auto-bridge ganha uma versão nova, a cópia dentro do projeto (`<projeto>\auto-bridge\`) não muda
-sozinha. A partir da 0.8.0, o caminho de **um botão** é a aba **Update** do observa do projeto, logo abaixo: ela avisa
+sozinha. A partir da 0.8.0, o caminho de **um botão** é a aba **Upgrade** do observa do projeto, logo abaixo: ela avisa
 quando há versão nova, e um clique confere, troca e reinicia. Por baixo, ela roda o **`update.ps1`**, o caminho curto
 pelo terminal: um comando confere, mostra o que muda, pergunta e troca a **base** do método num branch próprio, sem
 nunca sobrescrever o que é do projeto. Os passos 1 a 7 ficam como o **caminho manual**, o mesmo trabalho bloco a
@@ -15,16 +15,17 @@ se der errado e o próximo passo. Cada bloco de comando vem com a marca 🟢 log
 Os blocos usam as variáveis do guia 02, passo 1 (`$modelo` e `$projeto`). **Num terminal novo, cole antes aquele
 bloco** com os valores do projeto.
 
-## O caminho de um botão: a aba Update
+## O caminho de um botão: a aba Upgrade
 
 - **Quem faz:** só pessoa (o clique), no computador onde o observa roda. **Onde:** o observa do projeto, aba
-  **Update**, a última do menu. De outro aparelho (o celular, pela rede), a aba só mostra: o botão não aparece.
-- **Desde quando:** a aba chega com a 0.8.0. Quem está numa versão anterior atualiza **uma vez** pelo comando (o
-  caminho curto, abaixo); da 0.8.0 em diante, pelo botão.
-- **Antes de usar:** o botão foi testado em cópias, com um Claude Desktop de mentira; o primeiro teste com o de
-  verdade ainda não foi feito. Até lá, o comando (`update.ps1`, o caminho curto) é o caminho recomendado.
+  **Upgrade**, a última do menu. De outro aparelho (o celular, pela rede), a aba só mostra: o botão não aparece.
+- **Desde quando:** a aba chega com a 0.8.0, com o nome **Update**; da 0.9.0 em diante, ela se chama **Upgrade**.
+  Quem está numa versão anterior à 0.8.0 atualiza **uma vez** pelo comando (o caminho curto, abaixo); da 0.8.0 em
+  diante, pelo botão.
+- **Testado:** em cópias, com um Claude Desktop de mentira, e depois, em 01/01/2027, com o de verdade: 51 segundos do
+  clique ao fim, com o Claude Desktop fechado e aberto de novo e a ponte do projeto de volta com o código novo.
 - **Como ela sabe:** o observa lê a versão publicada no GitHub público no máximo uma vez por dia (dois arquivos
-  públicos; nada do projeto vai junto). Quando há versão nova, um 🔔 aparece ao lado de **Update** no menu, e a aba
+  públicos; nada do projeto vai junto). Quando há versão nova, um 🔔 aparece ao lado de **Upgrade** no menu, e a aba
   mostra as novidades e o botão **Atualizar para a <versão>**. O **Conferir de novo** pede outra leitura agora (uma
   por minuto, no máximo). Sem internet, com resposta estranha ou com a versão publicada menor que a sua, a aba diz o
   que houve e a hora da última conferência certa; nunca diz "em dia" sem ter conferido. Para não consultar nunca:
@@ -64,7 +65,7 @@ bloco** com os valores do projeto.
 - **Quem faz:** pessoa ou Claude Code; ou o chat, pelo prompt de instalação (`docs\instalacao\prompt-de-instalacao.md`):
   numa pasta que já tem o auto-bridge, ele segue pela atualização e monta a caixa com `-Sim`. **Onde:** PowerShell.
 - **De uma versão anterior à 0.8.0:** este é o caminho, uma vez. A aba Configurações da 0.7.0 mostra o comando pronto,
-  com a pasta do projeto e o **Copiar**: cole no PowerShell e responda S. Da 0.8.0 em diante, a aba Update faz o mesmo
+  com a pasta do projeto e o **Copiar**: cole no PowerShell e responda S. Da 0.8.0 em diante, a aba Upgrade faz o mesmo
   com um clique (o bloco do comando saiu das Configurações).
 
 🟢 **Terminal (PowerShell) · copie e cole:**
@@ -245,7 +246,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\doctor.ps1
 
 ## Passo 7 · Commit e reinício
 
-- **Quem faz:** o commit, pessoa ou Claude Code; o reinício, **só pessoa** (pela bandeja ou pelo botão da aba Update;
+- **Quem faz:** o commit, pessoa ou Claude Code; o reinício, **só pessoa** (pela bandeja ou pelo botão da aba Upgrade;
   o chat e o Claude Code não reiniciam). **Onde:** PowerShell e a bandeja.
 
 🟢 **Terminal (PowerShell) · copie e cole:**
@@ -285,9 +286,39 @@ de pasta, as ferramentas da ponte e os dados gravados seguem como eram. O bilhet
 Ficam: Fase (só a etapa grande do plano), DET, Bilhete, Ponte, Tester e Revisor. Os passos do ciclo são etapas, e a
 nossa Sprint é diferente da do Scrum: dura horas e fecha por escopo, não por calendário.
 
+## Da 0.8.0 para a 0.9.0
+
+Desta vez, pelo botão. O que você faz, nesta ordem:
+
+1. **Nenhuma Sprint rodando**, neste projeto e nos outros desta máquina.
+2. **O clique:** no observa do projeto, a última aba do menu. Na 0.8.0 ela ainda se chama **Update**; depois da
+   atualização, aparece como **Upgrade**. Clique em **Atualizar para a 0.9.0** (o caminho de um botão, no começo deste
+   guia, conta cada etapa). O observa e o Claude Desktop reiniciam sozinhos.
+3. **Falta só você**, no fim da aba: as Instruções do Project, com o **Copiar** (a base do `soul.md` mudou numa
+   palavra: o nome da aba), e a conversa nova, com o **Copiar** do pedido.
+
+**Da 0.7.0 ou de antes:** uma vez pelo comando, com os passos de "Da 0.7.0 para a 0.8.0", abaixo (o comando pronto
+está na aba Configurações da 0.7.0). O comando já traz a 0.9.0; da próxima vez, pelo botão.
+
+- **As instruções:** a base do `soul.md` mudou numa palavra (a aba Update virou Upgrade). O bloco do projeto fica
+  como está.
+- **O `bridge.yaml`:** só a linha `versao_metodo` muda. Nenhum campo novo.
+- **O que chega à cópia:** na aba Ao vivo, a previsão de cada tarefa; a aba Ciclo nova, com o gráfico das Sprints e o
+  cartão **Este computador** (o botão **Ajustar**, quando a ponte está lenta aqui); a aba Upgrade com o nome novo; o
+  acesso pela rede num passo (ao salvar, o Windows pede uma vez a liberação do firewall, e o observa reinicia
+  sozinho); o `desempenho.ps1` (medir, ajustar e desfazer o freio de energia do Windows nos programas da ponte); o
+  `doctor.ps1` com a linha da rede; e o `uninstall.ps1`, que desfaz a liberação do firewall.
+- **Com o acesso pela rede ligado:** depois do reinício, a aba Configurações diz se a página abre pela rede. Se não
+  abre, o botão **Liberar** pede a liberação (numa rede pública, **Liberar e marcar esta rede como privada**).
+- **Se este computador já tem o ajuste do `desempenho.ps1`:** a atualização lembra, no fim, de rodá-lo de novo para o
+  ambiente Python da cópia.
+- **O que não muda:** os campos que você já tem no `bridge.yaml`, as colunas do quadro, os nomes de arquivo e de pasta,
+  as ferramentas da ponte e os dados gravados; os bilhetes, o quadro, o andamento e as Métricas da cópia ficam como
+  estão.
+
 ## Da 0.7.0 para a 0.8.0
 
-Esta é a última vez pelo comando: da 0.8.0 em diante, a aba Update faz o mesmo com um clique. O que você faz, nesta
+Esta é a última vez pelo comando: da 0.8.0 em diante, a aba Upgrade faz o mesmo com um clique. O que você faz, nesta
 ordem:
 
 1. **Nenhuma Sprint rodando**, neste projeto e nos outros desta máquina.
@@ -297,7 +328,7 @@ ordem:
 4. **O reinício do Claude Desktop** pela bandeja (Sair, e abra de novo) e **o do observa** da cópia
    (`start.ps1 restart`, na pasta `auto-bridge`, e Ctrl+F5 na página).
 5. **O `soul.md` colado de novo** nas Instruções do Project (guia 02, passo 9): a base dele mudou numa linha (quem
-   reinicia o Claude Desktop é a pessoa, pelo botão da aba Update ou à mão). O `update.ps1` lembra disso em "O que é
+   reinicia o Claude Desktop é a pessoa, pelo botão da aba Upgrade ou à mão). O `update.ps1` lembra disso em "O que é
    seu".
 
 - **As instruções:** a base do `soul.md` mudou numa linha (acima). O bloco do projeto fica como está.
@@ -305,14 +336,14 @@ ordem:
   do git, e não no `bridge.yaml`. Três campos novos, opcionais, do tester mais econômico (`execucao.suite_completa`,
   `execucao.partes_rapidas` e `execucao.pastas_de_registro`): o `update.ps1` os lista entre os campos novos e não os
   acrescenta; ausentes, o tester é o de sempre. Para ligar: guia 03, "O tester mais econômico".
-- **O que chega à cópia:** a aba Update (a última do menu); na aba Configurações, a caixa Conferir sozinho no lugar do
+- **O que chega à cópia:** a aba Upgrade (a última do menu); na aba Configurações, a caixa Conferir sozinho no lugar do
   bloco do comando de atualização; o `update.ps1` com a opção `-Andamento` (uma linha por passo, na hora, para a aba
   acompanhar); o aviso do observa também quando não conferiu o grupo do Claude Desktop; o `start.ps1` com o endereço
   pelo IP antes do nome; e o tester com o pedido da suíte inteira (`tester.py suite`, também para testar de novo o
   mesmo commit) e, se você ligar, o modo econômico.
-- **Depois do reinício**, a aba Update confere a versão publicada sozinha, uma vez por dia. Nenhuma consulta sai com
+- **Depois do reinício**, a aba Upgrade confere a versão publicada sozinha, uma vez por dia. Nenhuma consulta sai com
   Conferir sozinho desmarcado.
-- **Da próxima vez:** aba **Update**, botão **Atualizar para a <versão>** (o caminho de um botão, no começo deste guia).
+- **Da próxima vez:** aba **Upgrade**, botão **Atualizar para a <versão>** (o caminho de um botão, no começo deste guia).
 - **O que não muda:** os campos que você já tem no `bridge.yaml` (o tester segue o mesmo sem os três novos), as colunas
   do quadro, os nomes de arquivo e de pasta, as ferramentas da ponte e os dados gravados; os bilhetes, o quadro, o
   andamento e as Métricas da cópia ficam como estão.
@@ -548,7 +579,7 @@ pela rede local, para o celular ou outro computador do mesmo Wi-Fi (guia 03, pas
 a página só abre neste computador, como antes. O `update.ps1` lista o campo entre os campos novos e não o acrescenta.
 
 - **Para ligar:** na aba Configurações, bloco **Acesso pela rede**, marque **Permitir abrir pela rede** e clique em
-  **Salvar** (a linha entra no `bridge.yaml`, com backup); depois, reinicie o observa com o comando que a aba mostra.
+  **Salvar** (a linha entra no `bridge.yaml`, com backup); o observa reinicia sozinho, e a página volta sozinha.
   À mão, a linha do modelo (`templates\bridge.yaml`):
 
   ```yaml

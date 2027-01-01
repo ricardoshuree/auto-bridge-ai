@@ -8,7 +8,8 @@ bridge.yaml (ou na --porta). Porta ocupada: erro visível com o processo dono, s
 
 Rede: com --rede, ouve em 0.0.0.0 e imprime os endereços (neste computador,
 pelo nome da máquina e pelo IP da rota padrão). Sem chave, senha nem token (decisão do dono); o firewall
-do Windows não é tocado. Guarda em toda resposta (página, rotas, 404 e 405), nos dois modos, conferida a
+do Windows, pelo firewall.ps1 (bloco Acesso pela rede): pede a liberação ao salvar a rede ligada; ao salvar a rede,
+ligada ou desligada, o observa reinicia sozinho (start.ps1 restart, pelo caminho da aba Upgrade). Guarda em toda resposta (página, rotas, 404 e 405), nos dois modos, conferida a
 cada pedido (nome e IPs mudam com a rede):
   - cabeçalho Host: um só, no formato <nome>:<porta da escuta>; aceita 127.0.0.1 e localhost e, só com
     --rede, o nome e os IPv4 da máquina. Ausente ou repetido → 400; desconhecido → 421 (DNS rebinding);
@@ -102,7 +103,7 @@ POST em outra rota → 405):
                        há). Sem resposta no limite → 504 (o doctor e os processos filhos dele são encerrados);
                        saída sem a linha "Resumo:" → 502; sem o doctor.ps1 → 404. Não grava nada; o doctor só
                        lê, e a consulta dele ao /api/saude deste observa é atendida por outra thread. GET → 405.
-  /api/atualizacao     GET e POST: a aba Update (atualizacao.py). Só numa cópia instalada num projeto (projeto.pasta
+  /api/atualizacao     GET e POST: a aba Upgrade (atualizacao.py). Só numa cópia instalada num projeto (projeto.pasta
                        ".."); na oficina e no modelo, copia false e o motivo, e nenhuma consulta sai. GET: a versão
                        instalada, a consulta (a versão publicada no GitHub público, no máximo uma vez por dia, em
                        outra thread: a rota nunca espera a internet), o estado (nova, em_dia, publicada_menor,
@@ -151,7 +152,7 @@ da pasta da execução. "rodando" com o processo morto é PAROU, como a ponte mo
 regrava o estado.json (a ponte regrava; o observa só lê).
 
 Fora do POST /api/configuracoes (que grava só o bridge.yaml e o backup dele) e do POST /api/parar (que grava só
-o pedido e o evento dele na pasta da execução rodando) e da aba Update (que grava só em x_backup\observa\), nada é gravado (o POST /api/doctor só roda o doctor, que só lê), em lugar nenhum: nem placar, nem cache, nem log em arquivo (o registro dos pedidos vai para a saída de erro do
+o pedido e o evento dele na pasta da execução rodando) e da aba Upgrade (que grava só em x_backup\observa\), nada é gravado (o POST /api/doctor só roda o doctor, que só lê), em lugar nenhum: nem placar, nem cache, nem log em arquivo (o registro dos pedidos vai para a saída de erro do
 terminal; GET atendido com sucesso nas rotas /api/ não entra nele, para não crescer a cada 2 s com a
 página aberta; erros, recusas, a página e toda gravação, com campo, de e para, seguem). As rotas só leem bridge-notes\placares\*.json,
 bridge-notes\ponte.md, bridge-notes\andamento.md e, de cada bridge-notes\execucoes\<id>\ com id
@@ -195,7 +196,7 @@ sys.path.insert(0, str(PASTA.parent / "checagens"))
 
 import ajustes  # noqa: E402  (a aba Configurações: leitura e gravação do bridge.yaml)
 import ao_vivo  # noqa: E402  (o cálculo da aba Ao vivo)
-import atualizacao  # noqa: E402  (a aba Update: a versão publicada e o que a tela mostra)
+import atualizacao  # noqa: E402  (a aba Upgrade: a versão publicada e o que a tela mostra)
 import atualizar  # noqa: E402  (a lista das etapas da atualização; o processo roda fora do observa)
 import configuracao  # noqa: E402
 import cruzada  # noqa: E402  (leitor de bilhetes das checagens)
@@ -205,6 +206,9 @@ import quadro  # noqa: E402  (a aba Backlog: o quadro do Backlog.md, só leitura
 import terminal  # noqa: E402  (o cálculo da aba Terminal)
 import yaml  # noqa: E402
 import ponte  # noqa: E402  (o pedido de parada: pedir_parada_no_item e pedir_parada_agora)
+import previsao  # noqa: E402  (as contas da previsão por tarefa e do histórico das Sprints)
+import computador  # noqa: E402  (o cartão Este computador: a medida, o Ajustar e a solução de problemas)
+import firewall as firewall_mod  # noqa: E402  (o acesso pela rede: ler e liberar o firewall, pelo firewall.ps1)
 from ponte import pid_do_estado, processo_vivo  # noqa: E402  (o mesmo teste de processo vivo da ponte, só leitura)
 
 HOST = "127.0.0.1"
@@ -602,6 +606,16 @@ def resumo_do_bilhete(ponte: str | None, chat, lote: tuple | None) -> dict:
     texto, completo = bilhete_inteiro(ponte, chat)
     b = molde.Bilhete(tuple(texto.split("\n")), chat.inicio)
     el = b.etapa_lote()
+    assunto, cards, itens = campos_do_bilhete(b)
+    faltas = [f for f, falta in (("sem a linha Assunto", assunto is None), ("sem itens numerados", not itens),
+                                 ("sem a linha FIM DO BILHETE", not completo)) if falta]  # fmt: skip
+    return {**vazio, "etapa": el[0] if el else None, "lote": el[1] if el else None, "cards": cards,
+            "assunto": assunto, "itens": itens, "linha": chat.inicio, "completo": completo, "faltas": faltas}  # fmt: skip
+
+
+def campos_do_bilhete(b) -> tuple[str | None, list[str], list[dict]]:
+    """(assunto, cards, itens) de um bilhete do chat: a linha Assunto (com a continuação), os cards da linha Card e o
+    título de cada item numerado de ITENS, sem o "requisito" e o "card" da linha. O que falta: None ou vazio."""
     primeira = (molde.secoes(b) or [("", len(b.linhas))])[0][1]
     assunto = None
     for k in range(1, primeira):
@@ -620,10 +634,7 @@ def resumo_do_bilhete(ponte: str | None, chat, lote: tuple | None) -> dict:
         titulo = re.sub(r"^\d+\.\s+", "", b.linhas[i]).strip()
         partes = [p.strip() for p in titulo.split("·") if not _RX_PARTE_DO_ITEM.match(p)]
         itens.append({"n": n, "titulo": " · ".join(p for p in partes if p) or titulo})
-    faltas = [f for f, falta in (("sem a linha Assunto", assunto is None), ("sem itens numerados", not itens),
-                                 ("sem a linha FIM DO BILHETE", not completo)) if falta]  # fmt: skip
-    return {**vazio, "etapa": el[0] if el else None, "lote": el[1] if el else None, "cards": cards[0] if cards else [],
-            "assunto": assunto, "itens": itens, "linha": chat.inicio, "completo": completo, "faltas": faltas}  # fmt: skip
+    return assunto, (cards[0] if cards else []), itens
 
 
 def _status_da_volta(volta) -> dict[int, str]:
@@ -1171,6 +1182,91 @@ def _status_por_lote(todos: list) -> list[dict]:
     return status_por_lote
 
 
+# ── O histórico das Sprints (aba Ciclo) e a previsão por tarefa (aba Ao vivo) ─
+
+
+NAO_REGISTRADO = "não registrado"
+
+
+def _numero_ou_none(v) -> float | None:
+    return float(v) if _numero(v) else None
+
+
+def historico_das_sprints(execs: list[dict], placares: dict[str, dict], todos: list, revisoes: dict[str, object],
+                          horas: dict[str, str], velocidade_desde: tuple | None = None) -> dict:  # fmt: skip
+    """O histórico das Sprints terminadas (uma entrada por Sprint com Métricas gravadas), a faixa do esperado (a
+    metade central da duração e do custo das 20 últimas), a previsão por posição de tarefa e, por Sprint, o que o clique mostra: o
+    card, o assunto e as tarefas do bilhete do chat, o status de cada uma no bilhete de volta, quantas correções a
+    revisão pediu e a nota dela. Sprint com mais de uma execução, continuada, que não terminou ou parou fica fora
+    da faixa e da previsão (em "fora", com o motivo). `horas`: hash → hora do commit, para as Métricas de antes da
+    hora nos itens. Só o que está gravado; o que falta sai None (a tela diz "não registrado")."""
+    por_lote: dict[tuple, list[dict]] = {}
+    for x in execs:
+        lt = _lote_de(x)
+        if lt and not x.get("vazia") and x.get("estado") != "rodando":
+            por_lote.setdefault(lt, []).append(x)
+    sprints, fora, para_previsao = [], [], []
+    for lt, lista in por_lote.items():
+        nome = linha_fixa.nome_na_tela(lt[0], lt[1])
+        if not any(x.get("fonte") == "placar" for x in lista):
+            continue  # sem Métricas gravadas: ainda não é histórico
+        x = lista[-1]
+        if len(lista) > 1 or any(y.get("continuacao") for y in lista):
+            fora.append({"nome": nome, "motivo": "continuada (mais de uma execução)", "inicio": lista[0].get("inicio")})
+            continue
+        if x.get("estado") != "terminado" or x.get("parou"):
+            fora.append({"nome": nome, "motivo": f"parou no meio ({x.get('estado') or 'sem estado'})", "inicio": x.get("inicio")})
+            continue
+        p = placares.get(x["id"]) or {}
+        commits = []
+        for it in p.get("itens") or []:
+            if isinstance(it, dict):
+                hora = it.get("hora") or horas.get(str(it.get("hash") or ""))
+                commits.append({"mensagem": it.get("mensagem"), "hora": hora})
+        para_previsao.append({"inicio": x.get("inicio"), "commits": commits})
+        chat = volta = None
+        idas = [b for b in todos if b.ida and (b.etapa_lote() or ("", "", 0))[:2] == lt]
+        if idas:
+            chat = idas[-1]
+            volta = cruzada.volta_do_lote(todos, chat)
+        assunto, cards, tarefas = (None, [], [])
+        if chat is not None:
+            try:
+                assunto, cards, tarefas = campos_do_bilhete(chat)
+            except (IndexError, ValueError):
+                pass
+        status = _status_da_volta(volta) if volta is not None else {}
+        rev = revisoes.get(x["id"])
+        rev = rev if isinstance(rev, dict) else {}
+        corr = rev.get("correcoes_obrigatorias")
+        vel = _dict(p.get("velocidade"))
+        sprints.append({
+            "id": x["id"], "etapa": lt[0], "lote": lt[1], "nome": nome, "inicio": x.get("inicio"), "fim": x.get("fim"),
+            "duracao_s": _segundos(x.get("inicio"), x.get("fim")),
+            "custo_usd": _numero_ou_none(x.get("custo_proprio")),
+            "velocidade": _numero_ou_none(vel.get("razao")) if vel.get("medido") else None,
+            "cards": cards, "assunto": assunto,
+            "tarefas": [{"n": t["n"], "titulo": t["titulo"], "status": status.get(t["n"])} for t in tarefas],
+            "correcoes": corr if _inteiro_valido(corr) else None,
+            "nota": rev.get("nota") if isinstance(rev.get("nota"), str) and rev.get("nota").strip() else None,
+        })  # fmt: skip
+    ordem = {x["id"]: i for i, x in enumerate(execs)}
+    sprints.sort(key=lambda s: ordem.get(s["id"], 0))
+    janela = sprints[-previsao.JANELA_FAIXA:]  # a faixa: as 20 últimas, as que o gráfico mostra primeiro
+    fd = previsao.faixa_central([s["duracao_s"] for s in janela if s["duracao_s"] is not None])
+    fc = previsao.faixa_central([s["custo_usd"] for s in janela if s["custo_usd"] is not None])
+    return {
+        "sprints": sprints,
+        "fora": fora,
+        "faixa_duracao": fd and {"p25_s": round(fd["p25"]), "mediana_s": round(fd["mediana"]), "p75_s": round(fd["p75"]), "n": fd["n"]},
+        "faixa_custo": fc and {"p25": round(fc["p25"], 2), "mediana": round(fc["mediana"], 2), "p75": round(fc["p75"], 2), "n": fc["n"]},
+        "previsao": previsao.previsao_por_posicao(para_previsao),
+        "velocidade_desde": linha_fixa.nome_na_tela(*velocidade_desde) if velocidade_desde else None,
+        "fonte": "Métricas gravadas (duração = fim − início; custo próprio, sem o revisor), a hora de cada commit (Métricas "
+                 "ou git), os bilhetes do ponte.md e o resultado da revisão do chat (bridge-notes\\revisoes\\)",
+    }  # fmt: skip
+
+
 # ── A aba Trilha ─────────────────────────────────────────────────────────────
 
 
@@ -1341,48 +1437,19 @@ def _encerrar_arvore(proc: subprocess.Popen) -> None:
         pass
 
 
-# ── O firewall do Windows (bloco "Acesso pela rede"): só leitura ─────────────
+# ── O firewall do Windows (bloco "Acesso pela rede"): pelo firewall.ps1, o caminho único ─────────────
 
-LIMITE_FIREWALL_S = 60  # a leitura das regras é lenta (vários segundos)
 VALIDADE_FIREWALL_S = 60  # um resultado vale um minuto; com a aba aberta, a leitura seguinte vem sozinha
-
-
-def comando_liberar_firewall(porta: int) -> str:
-    """O comando de administrador que o start.ps1 mostra quando nenhuma regra libera a porta (o mesmo texto)."""
-    return (f"New-NetFirewallRule -DisplayName 'observa auto-bridge {porta}' -Direction Inbound -Protocol TCP "
-            f"-LocalPort {porta} -Action Allow -Profile Private")  # fmt: skip
+# o reinício ao salvar a rede: se o observa segue o mesmo depois deste prazo (o processo lançado não o derrubou), o
+# reinício vira "falhou" (a tela diz que não reiniciou, com o comando) e o servidor deixa pedir outro. Menor que os
+# 90 s da página: com a página aberta neste computador, o motivo do servidor chega antes do "não voltou".
+PRAZO_REINICIO_S = 60
 
 
 def ler_firewall(porta: int, pid: int) -> dict:
-    """Só lê, pelo critério do start.ps1 (Write-Firewall): regra de entrada ligada que permite a porta TCP, ou o
-    programa do processo pid. {"situacao": "liberado", "por": "porta" ou "programa"}; {"situacao": "bloqueado",
-    "comando": o de administrador}; {"situacao": "nao_li", "motivo": …}. Nunca altera o firewall."""
-    # o objeto COM do firewall (HNetCfg.FwPolicy2) lê as regras em menos de um segundo e sem administrador; o
-    # Get-NetFirewallRule com os filtros por regra leva perto de um minuto. O critério é o mesmo do start.ps1.
-    script = (
-        "$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
-        "$r=@((New-Object -ComObject HNetCfg.FwPolicy2).Rules|Where-Object{$_.Direction -eq 1 -and $_.Enabled -and $_.Action -eq 1});"
-        f"if(@($r|Where-Object{{$_.Protocol -eq 6 -and ((\"$($_.LocalPorts)\" -split ',') -contains '{int(porta)}')}}).Count -gt 0){{'porta';exit}};"
-        f"$exe='';try{{$exe=\"$((Get-Process -Id {int(pid)} -ErrorAction Stop).Path)\"}}catch{{}};"
-        "if($exe -and @($r|Where-Object{\"$($_.ApplicationName)\" -ieq $exe}).Count -gt 0){'programa';exit};'nenhuma'"
-    )
-    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    try:
-        r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True,
-                           text=True, encoding="utf-8", errors="replace", timeout=LIMITE_FIREWALL_S, check=False,
-                           creationflags=flags)  # fmt: skip
-    except subprocess.TimeoutExpired:
-        return {"situacao": "nao_li", "motivo": f"a leitura das regras passou de {LIMITE_FIREWALL_S} s"}
-    except OSError as e:
-        return {"situacao": "nao_li", "motivo": f"o PowerShell não abriu ({type(e).__name__}: {e})"}
-    linhas = [x.strip() for x in (r.stdout or "").splitlines() if x.strip()]
-    ultima = linhas[-1] if linhas else ""
-    if ultima in ("porta", "programa"):
-        return {"situacao": "liberado", "por": ultima}
-    if ultima == "nenhuma":
-        return {"situacao": "bloqueado", "comando": comando_liberar_firewall(porta)}
-    erro = next((x.strip() for x in (r.stderr or "").splitlines() if x.strip()), "") or f"resposta inesperada ({ultima[:80] or 'vazia'})"
-    return {"situacao": "nao_li", "motivo": erro[:300]}
+    """Só lê, pelo firewall.ps1 ler (o mesmo critério do start.ps1): {"situacao": liberado, fechado, python_bloqueado,
+    rede_publica ou nao_li, ...}. Nunca altera o firewall."""
+    return firewall_mod.ler(porta, pid)
 
 
 def rodar_doctor(comando: list[str], pasta: Path, limite_s: float) -> dict:
@@ -1435,12 +1502,31 @@ class Observa:
         self._firewall_em = 0.0
         self._firewall_lendo = False
         self._firewall_trava = threading.Lock()
+        # a liberação do firewall (firewall.ps1 pedir-liberar): só o observa de verdade pede sozinho ao salvar a rede
+        # ligada (main liga pedir_firewall); nos testes, nunca, a não ser com o firewall de mentira
+        self.pedir_firewall = False
+        self.liberacao = firewall_mod.Liberacao(PASTA.parent.parent, porta=lambda: self.porta, processo=os.getpid,
+                                                pedir_=lambda *a: firewall_mod.pedir(*a), ler_=lambda p, pid: ler_firewall(p, pid))  # fmt: skip
+        # ao salvar a rede (ligada ou desligada), o observa reinicia sozinho, pelo caminho da aba Upgrade (start.ps1
+        # restart, por um processo que nasce fora dele): só o observa de verdade (main liga); nos testes, o lançador de mentira
+        self.reiniciar_ao_salvar = False
+        self.lancar_reinicio = lancar_reinicio  # (pasta do auto-bridge, arquivo da saída) → pid (os testes trocam)
+        self.reinicio: dict | None = None  # {etapa, rede, hora, motivo, pid}; conferindo_firewall, reiniciando ou falhou
+        self._reinicio_trava = threading.Lock()
+        self.prazo_reinicio_s = PRAZO_REINICIO_S  # os testes trocam
+        self._reinicio_desde: float | None = None  # time.monotonic() de quando o processo do reinício foi lançado
+        self._reinicio_log: Path | None = None
         self.vigia: atualizacao.Vigia | None = None  # a versão publicada (criado na primeira leitura; os testes trocam)
-        self._update_trava = threading.Lock()  # um pedido da aba Update por vez
+        self._update_trava = threading.Lock()  # um pedido da aba Upgrade por vez
         self.sprints_rodando = atualizacao.sprints_rodando  # (raiz) → as Sprints rodando neste computador (os testes trocam)
         self.lancar_processo = lancar_processo  # (comando, pasta) → (pid, inicio) fora do observa (os testes trocam)
         self.processo_vivo = atualizacao.processo_vivo  # (pid, inicio) → bool (os testes trocam)
         self._sprints: tuple[float, list] | None = None  # (time.monotonic(), lista): lida no máximo a cada 10 s
+        self._historico: tuple[tuple, dict] | None = None  # (a chave das fontes, o histórico): refeito só quando muda
+        self._horas: dict[str, str] = {}  # hash curto → hora do commit (uma hora de commit nunca muda)
+        self._historico_trava = threading.Lock()
+        # o cartão Este computador: o desempenho.ps1 é o da raiz do auto-bridge deste observa (os testes trocam o lançador e a medida)
+        self.computador = computador.Estado(PASTA.parent.parent)
 
     def pagina_vista(self, cliente: str) -> None:
         """Anota (só em memória) que a página pediu /api/ao-vivo, se o pedido veio desta máquina."""
@@ -1458,7 +1544,11 @@ class Observa:
         execs = execucoes(self.fontes, self.vivo)
         dados["pode_salvar"] = cliente_deste_computador(cliente)
         dados["rede_agora"] = self.rede_agora()
+        dados["firewall_op"] = self._op_do_firewall() if dados["pode_salvar"] else None  # antes: a leitura de depois vale
         dados["firewall"] = self.firewall() if dados["pode_salvar"] else None
+        self._vencer_reinicio()
+        dados["reinicio"] = dict(self.reinicio) if dados["pode_salvar"] and self.reinicio else None
+        dados["iniciado_em"] = self.iniciado_em  # a página se recarrega quando muda (o observa reiniciou)
         dados["lote_rodando"] = lote_rodando(execs, self.fontes)
         dados["lotes"] = custos_dos_lotes(execs)
         return dados
@@ -1485,6 +1575,39 @@ class Observa:
                 threading.Thread(target=self._ler_firewall, daemon=True).start()
             return dict(self._firewall) if self._firewall is not None else {"situacao": "lendo"}
 
+    def _op_do_firewall(self) -> dict | None:
+        """A liberação em curso ou a última; terminada, a leitura de depois vale como a do firewall."""
+        op = self.liberacao.op
+        if not op:
+            return None
+        if op.get("depois") and not op.get("_lida"):
+            with self._firewall_trava:
+                self._firewall, self._firewall_em = dict(op["depois"]), time.monotonic()
+            op["_lida"] = True
+        r = {k: v for k, v in op.items() if not k.startswith("_")}
+        r["recusado_antes"] = bool(self.porta) and firewall_mod.recusado(int(self.porta))
+        return r
+
+    def liberar_firewall(self, corpo: bytes, cliente: str) -> dict:
+        """POST /api/firewall (as portas da gravação ficam no Pedido): corpo exatamente {"acao": "liberar"} ou
+        {"acao": "liberar_e_marcar_privada"}. Pede a liberação pela janela de administrador do Windows, com o comando
+        fixo; uma por vez; só no Windows."""
+        try:
+            dados = json.loads(corpo.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
+            raise ErroRota(400, f"corpo não é JSON ({type(e).__name__})") from e
+        if not isinstance(dados, dict) or set(dados) != {"acao"} or dados["acao"] not in ("liberar", "liberar_e_marcar_privada"):
+            raise ErroRota(400, 'o corpo precisa ser exatamente {"acao": "liberar"} ou {"acao": "liberar_e_marcar_privada"}')
+        if sys.platform != "win32":
+            raise ErroRota(409, "só no Windows")
+        if not self.porta:
+            raise ErroRota(409, "a porta deste observa não é conhecida")
+        try:
+            self.liberacao.iniciar("botão", privada=dados["acao"] == "liberar_e_marcar_privada")
+        except ValueError as e:
+            raise ErroRota(409, str(e)) from e
+        return {"firewall_op": self._op_do_firewall(), "firewall": self.firewall()}
+
     def _ler_firewall(self) -> None:
         try:
             r = ler_firewall(int(self.porta), os.getpid())
@@ -1498,9 +1621,70 @@ class Observa:
         if self.bridge_yaml is None:
             raise ErroRota(404, "este observa não tem bridge.yaml (aba Configurações indisponível)")
         try:
-            return ajustes.gravar(self.bridge_yaml, ajustes.pedido_valido(corpo))
+            feito = ajustes.gravar(self.bridge_yaml, ajustes.pedido_valido(corpo))
         except ajustes.ErroAjuste as e:
             raise ErroRota(e.status, e.motivo) from e
+        rede = (feito.get("para") or {}).get("rede")
+        if isinstance(rede, bool):
+            feito["reinicio"] = self._reiniciar_pela_rede(rede)
+        return feito
+
+    def _reiniciar_pela_rede(self, rede: bool) -> dict | None:
+        """A rede salva (só deste computador: a rota de gravação tem a guarda). Diferente da de agora: o observa
+        reinicia sozinho para valer, pelo caminho da aba Upgrade. Ligada com a porta fechada: primeiro a janela do
+        Windows (recusada antes, não pede), depois o reinício, aceita ou recusada. Sem o reinício (nos testes, ou sem o
+        start.ps1): None, e a tela mostra o comando. Um reinício por vez."""
+        pedir = self.pedir_firewall and sys.platform == "win32" and bool(self.porta) and rede
+        if not self.reiniciar_ao_salvar or self.bridge_yaml is None or rede == self.rede:
+            if pedir:  # sem reinício, a liberação ao salvar a rede ligada segue como antes
+                try:
+                    self.liberacao.iniciar("ao salvar", so_se_fechado=True)
+                except ValueError:
+                    pass
+            return None
+        raiz = self.bridge_yaml.resolve().parent
+        self._vencer_reinicio()
+        with self._reinicio_trava:
+            op = self.reinicio
+            if op and op.get("etapa") in ("conferindo_firewall", "reiniciando"):
+                return dict(op)
+            op = self.reinicio = {"etapa": "conferindo_firewall" if pedir else "reiniciando", "rede": rede,
+                                  "hora": _agora_iso(), "motivo": None, "pid": None}  # fmt: skip
+            self._reinicio_desde = None  # o prazo conta de quando este for lançado
+        if not (raiz / "start.ps1").is_file():
+            op.update(etapa="falhou", motivo=f"não achei o start.ps1 em {raiz}")
+            return dict(op)
+        threading.Thread(target=self._reiniciar, args=(op, raiz, pedir), name="observa-reiniciar", daemon=True).start()
+        return dict(op)
+
+    def _reiniciar(self, op: dict, raiz: Path, pedir: bool) -> None:
+        if pedir:
+            try:
+                self.liberacao.iniciar("ao salvar", so_se_fechado=True)
+            except ValueError:
+                pass  # já havia uma em curso: espera ela
+            self.liberacao.esperar(firewall_mod.LIMITE_PEDIDO_S + 30)
+        op["etapa"] = "reiniciando"
+        try:
+            saida = raiz / ajustes.PASTA_BACKUP / "reinicio.log"
+            saida.parent.mkdir(parents=True, exist_ok=True)
+            with self._reinicio_trava:
+                self._reinicio_desde, self._reinicio_log = time.monotonic(), saida
+            op["pid"] = self.lancar_reinicio(raiz, saida)
+        except Exception as e:  # noqa: BLE001 (a tela diz por que não reiniciou, com o comando)
+            op.update(etapa="falhou", motivo=f"o reinício não começou ({type(e).__name__}: {e})")
+
+    def _vencer_reinicio(self) -> None:
+        """O reinício lançado que não derrubou este observa no prazo: vira "falhou", com o motivo, e libera o próximo."""
+        with self._reinicio_trava:
+            op, desde = self.reinicio, self._reinicio_desde
+            if not op or op.get("etapa") != "reiniciando" or desde is None:
+                return
+            if time.monotonic() - desde <= self.prazo_reinicio_s:
+                return
+            log = f"; a saída está em {self._reinicio_log}" if self._reinicio_log else ""
+            op.update(etapa="falhou", motivo=f"passaram {round(self.prazo_reinicio_s)} s e este observa seguiu no ar, o mesmo{log}")
+            self._reinicio_desde = None
 
     def conferir_instalacao(self, corpo: bytes) -> dict:
         """POST /api/doctor (as portas de cliente, Origin, tipo e tamanho ficam no Pedido): corpo
@@ -1525,12 +1709,12 @@ class Observa:
         finally:
             self._doctor_em_curso.release()
 
-    # ── a aba Update ──
+    # ── a aba Upgrade ──
 
     def _update_base(self) -> tuple[Path, Path, dict]:
         """(pasta do auto-bridge, x_backup\\observa dela, bridge.yaml lido)."""
         if self.bridge_yaml is None:
-            raise ErroRota(404, "este observa não tem bridge.yaml (aba Update indisponível)")
+            raise ErroRota(404, "este observa não tem bridge.yaml (aba Upgrade indisponível)")
         try:
             dados = yaml.safe_load(self.bridge_yaml.read_bytes())
         except (OSError, yaml.YAMLError) as e:
@@ -1603,14 +1787,14 @@ class Observa:
         acao = d.get("acao") if isinstance(d, dict) else None
         campos = {"conferir": {"acao"}, "consulta": {"acao", "ligada"}, "atualizar": {"acao"}, "reiniciar": {"acao"}}
         if acao not in campos or set(d) != campos[acao]:
-            raise ErroRota(400, "pedido que a aba Update não conhece")
+            raise ErroRota(400, "pedido que a aba Upgrade não conhece")
         if acao == "consulta" and not isinstance(d["ligada"], bool):
             raise ErroRota(400, "ligada precisa ser true ou false")
         raiz, pasta, dados = self._update_base()
         if _dict(dados.get("projeto")).get("pasta") != "..":
             raise ErroRota(409, "esta pasta é a do próprio auto-bridge: aqui não se atualiza por esse caminho")
         if not self._update_trava.acquire(blocking=False):
-            raise ErroRota(409, "outro pedido da aba Update está em curso: espere ele terminar")
+            raise ErroRota(409, "outro pedido da aba Upgrade está em curso: espere ele terminar")
         try:
             if acao == "consulta":
                 atualizacao.gravar_estado(pasta, consulta=d["ligada"])
@@ -1734,6 +1918,154 @@ class Observa:
             "revisao": rev,
         }
 
+    def _chave_do_historico(self) -> tuple:
+        """O que muda o histórico: a lista dos placares e das revisões (nome, data e tamanho), o ponte.md (data e
+        tamanho) e os nomes das pastas de execução. Só stat e listagem: barato a cada 2 s."""
+        f = self.fontes
+
+        def lista(pasta: Path) -> tuple:
+            try:
+                return tuple((e.name, e.stat().st_mtime_ns, e.stat().st_size) for e in sorted(os.scandir(pasta), key=lambda e: e.name)
+                             if e.is_file() and e.name.endswith(".json"))  # fmt: skip
+            except OSError:
+                return ()
+
+        try:
+            st = f.ponte_md.stat()
+            ponte_md = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            ponte_md = None
+        try:
+            nomes = tuple(sorted(e.name for e in os.scandir(f.execucoes) if e.is_dir()))
+        except OSError:
+            nomes = ()
+        return (lista(f.placares), lista(f.revisoes), ponte_md, nomes)
+
+    def _horas_dos_commits(self, hashes: set[str]) -> dict[str, str]:
+        """hash curto → hora do commit, pelo git da pasta de notas, só para os hashes que ainda não conhece (um git
+        log só). Git ausente ou com erro: os que faltam ficam sem hora (a Sprint não entra na previsão)."""
+        faltam = {h for h in hashes if h and h not in self._horas}
+        if faltam:
+            try:
+                r = subprocess.run(["git", "log", "--all", "--format=%H%x09%cI"], cwd=self.fontes.notas,
+                                   capture_output=True, text=True, timeout=TIMEOUT_PROCESSO_S, encoding="utf-8",
+                                   errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # fmt: skip
+                por7: dict[str, list[tuple[str, str]]] = {}
+                for linha in r.stdout.splitlines():
+                    cheio, _, hora = linha.partition("\t")
+                    por7.setdefault(cheio[:7], []).append((cheio, hora.strip()))
+                novas = dict(self._horas)
+                for h in faltam:
+                    achado = next((hora for cheio, hora in por7.get(h[:7], []) if cheio.startswith(h)), None)
+                    if achado:
+                        novas[h] = achado
+                self._horas = novas  # trocado inteiro: as threads do servidor leem sem trava
+            except (OSError, subprocess.SubprocessError):
+                pass
+        return self._horas
+
+    def historico(self, execs: list[dict] | None = None) -> dict:
+        """O histórico das Sprints (historico_das_sprints), guardado e refeito só quando uma fonte muda (placares,
+        revisões, ponte.md ou uma pasta de execução nova): a aba Ao vivo pede a cada 2 s."""
+        chave = self._chave_do_historico()
+        guardado = self._historico
+        if guardado is not None and guardado[0] == chave:
+            return guardado[1]
+        with self._historico_trava:
+            guardado = self._historico
+            if guardado is not None and guardado[0] == chave:
+                return guardado[1]
+            f = self.fontes
+            execs = execucoes(f, self.vivo) if execs is None else execs
+            placares: dict[str, dict] = {}
+            for arq in f.arquivos_de_placar():
+                try:
+                    placares[arq.stem] = f.placar(arq.stem)
+                except (OSError, ValueError):
+                    continue
+            hashes = {str(it.get("hash")) for p in placares.values() for it in (p.get("itens") or [])
+                      if isinstance(it, dict) and it.get("hash") and not it.get("hora")}  # fmt: skip
+            revisoes = {x["id"]: f.revisao(x["id"]) for x in execs if x.get("fonte") == "placar"}
+            desde = None
+            for x in execs:
+                vel = _dict(placares.get(x["id"], {}).get("velocidade"))
+                if vel.get("medido") and _lote_de(x):
+                    desde = _lote_de(x)
+                    break
+            if desde is None:  # a primeira execução com a medida no estado.json (a Sprint que roda, por exemplo)
+                for id_, est in f.estados():
+                    if isinstance(est, dict) and isinstance(est.get("velocidade"), dict) and est.get("etapa") and est.get("lote") is not None:
+                        desde = (str(est["etapa"]), str(est["lote"]))
+                        break
+            try:
+                todos = _bilhetes(f.ponte())
+            except (OSError, UnicodeDecodeError):
+                todos = []
+            dados = historico_das_sprints(execs, placares, todos, revisoes, self._horas_dos_commits(hashes), desde)
+            self._historico = (chave, dados)
+            return dados
+
+    def _sprint_rodando(self) -> dict | None:
+        rodando = [x for x in execucoes(self.fontes, self.vivo) if x.get("estado") == "rodando" and not x.get("parou")]
+        return rodando[-1] if rodando else None
+
+    def _nome_da_sprint_rodando(self) -> str | None:
+        roda = self._sprint_rodando()
+        return linha_fixa.nome_na_tela(roda.get("etapa"), roda.get("lote")) if roda else None
+
+    def desempenho(self, cliente: str) -> dict:
+        """GET /api/desempenho: o cartão Este computador. A medida (a mais nova entre a gravada no começo de uma Sprint e
+        a medida curta feita aqui), a situação (normal, lenta ou sem medida), a operação em curso ou a última (medir,
+        ajustar, desfazer), quantos programas estão na lista do ajuste, se há Sprint rodando (o Ajustar espera) e a
+        solução de problemas, quando conferida. Os botões só valem no computador onde o observa roda."""
+        c = self.computador
+        medida = computador.mais_nova(computador.medida_do_estado(self.fontes.estados()), c.medida_local)
+        if medida and medida.get("sprint"):
+            medida = {**medida, "sprint": linha_fixa.nome_na_tela(*medida["sprint"])}
+        roda = self._sprint_rodando()
+        situacao = "sem_medida" if not medida or not medida.get("medido") else "lenta" if computador.lenta(medida) else "normal"
+        return {
+            "windows": sys.platform == "win32",
+            "pode_mexer": cliente_deste_computador(cliente),
+            "medida": medida,
+            "situacao": situacao,
+            "razao_aviso": computador.RAZAO_AVISO,
+            "operacao": dict(c.op) if c.op else None,
+            "ajustados": len(computador.ajustados()),
+            "sprint_rodando": linha_fixa.nome_na_tela(roda.get("etapa"), roda.get("lote")) if roda else None,
+            "problemas": c.problemas,
+            "fonte": "o campo velocidade do estado.json (medido no começo de cada Sprint) ou a medida curta feita aqui; a lista "
+                     "e o resultado do desempenho.ps1 em %LOCALAPPDATA%\\auto-bridge\\",
+        }  # fmt: skip
+
+    def mexer_desempenho(self, corpo: bytes, cliente: str) -> dict:
+        """POST /api/desempenho (as portas da gravação ficam no Pedido): corpo exatamente {"acao": medir, conferir, ajustar
+        ou desfazer}. Ajustar e desfazer só sem Sprint rodando, no Windows, uma operação por vez."""
+        try:
+            dados = json.loads(corpo.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
+            raise ErroRota(400, f"corpo não é JSON ({type(e).__name__})") from e
+        if not isinstance(dados, dict) or set(dados) != {"acao"} or dados["acao"] not in computador.ACOES:
+            raise ErroRota(400, 'o corpo precisa ser exatamente {"acao": "medir", "conferir", "ajustar" ou "desfazer"}')
+        acao = dados["acao"]
+        if sys.platform != "win32":
+            raise ErroRota(409, "só no Windows")
+        c = self.computador
+        if acao == "conferir":
+            c.conferir_agora()
+            return self.desempenho(cliente)
+        if acao in computador.ACOES_ADMIN:
+            roda = self._sprint_rodando()
+            if roda:
+                raise ErroRota(409, f"há uma Sprint rodando ({linha_fixa.nome_na_tela(roda.get('etapa'), roda.get('lote'))}): o "
+                                    "ajuste muda os programas que ela usa; espere ela terminar")  # fmt: skip
+        antes = self.desempenho(cliente)["medida"]
+        try:
+            c.iniciar(acao, antes, rodando=self._nome_da_sprint_rodando)
+        except ValueError as e:
+            raise ErroRota(409, str(e)) from e
+        return self.desempenho(cliente)
+
     def ler_cards(self):
         """ids → {id: card ou None}: só os cards citados, no quadro de kanban.pasta (quadro.ler_cards_citados);
         None quando este observa não sabe o quadro."""
@@ -1786,7 +2118,7 @@ class Observa:
                                  custo=f.custo(id_) if id_ else None, pedidos=f.pedidos_de_parada(id_) if id_ else None,
                                  deste_computador=cliente_deste_computador(cliente),
                                  tester=f.tester(id_) if id_ else None, parecer=f.parecer(id_) if id_ else None,
-                                 fila=f.bilhetes_da_fila(id_))  # fmt: skip
+                                 fila=f.bilhetes_da_fila(id_), previsao=self.historico(execs))  # fmt: skip
         dados["onde"] = self.onde(execs, dados, texto)
         return dados
 
@@ -1881,12 +2213,17 @@ class Observa:
             return _json(self.configuracoes(cliente))
         if caminho == ROTA_UPDATE:
             return _json(self.update(cliente))
+        if caminho == ROTA_DESEMPENHO:
+            return _json(self.desempenho(cliente))
         if caminho == "/":
             return "text/html; charset=utf-8", self.pagina
         if caminho == "/api/placares":
             return _json(self.placares())
         if caminho == "/api/ciclo":
-            return _json(self.ciclo())
+            execs = execucoes(self.fontes, self.vivo)
+            dados = self.ciclo(execs)
+            dados["historico"] = self.historico(execs)
+            return _json(dados)
         if caminho == "/api/bilhete":
             return _json(self.bilhete(consulta))
         if caminho == "/api/trilha":
@@ -2006,6 +2343,22 @@ def copiar_o_processo(tools: Path, destino: Path) -> Path:
     return destino
 
 
+def lancar_reinicio(raiz: Path, saida: Path) -> int:
+    """O reinício do observa ao salvar a rede: o start.ps1 restart da pasta do auto-bridge, por um processo que nasce
+    fora do observa e do grupo do Claude Desktop (grupo.iniciar, o caminho da aba Upgrade), sem janela e sem pedir a
+    janela de administrador (o observa já pediu antes). A porta pode demorar a soltar: se o restart não subir o
+    observa, tenta o start mais duas vezes, 3 s depois de cada falha. A saída fica em `saida`."""
+    import grupo
+
+    ps = f'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{raiz / "start.ps1"}"'
+    espera = "ping -n 4 127.0.0.1 >nul"
+    de_novo = f'({espera} & {ps} start --sem-navegador >> "{saida}" 2>&1)'
+    linha = f'{ps} restart --sem-navegador > "{saida}" 2>&1 || {de_novo} || {de_novo}'
+    cmd = os.environ.get("ComSpec") or "cmd.exe"
+    amb = {**os.environ, "AUTO_BRIDGE_FORA_DO_GRUPO": "1", "AUTO_BRIDGE_SEM_PEDIDO_ADMIN": "1", "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+    return grupo.iniciar(f'"{cmd}" /d /s /c "{linha}"', raiz, amb).pid
+
+
 def lancar_processo(comando: list[str], pasta: Path, saida: Path) -> tuple[int, float | None]:
     """Inicia `comando` fora do observa e do grupo do Claude Desktop (grupo.iniciar: Win32_Process.Create), sem
     janela, com a saída num arquivo (pelo cmd /c, para o erro de antes do processo começar a gravar ficar
@@ -2070,7 +2423,9 @@ CABECALHOS = {
 ROTA_GRAVA = "/api/configuracoes"  # POST: os limites de custo do bridge.yaml
 ROTA_PARAR = "/api/parar"  # POST: o pedido de parada do operador
 ROTA_DOCTOR = "/api/doctor"  # POST: Conferir instalação, o doctor por um botão
-ROTA_UPDATE = "/api/atualizacao"  # GET e POST: a aba Update
+ROTA_UPDATE = "/api/atualizacao"  # GET e POST: a aba Upgrade
+ROTA_DESEMPENHO = "/api/desempenho"  # GET e POST: o cartão Este computador (medir, conferir, ajustar e desfazer)
+ROTA_FIREWALL = "/api/firewall"  # POST: o botão Liberar do bloco Acesso pela rede (a janela de administrador do Windows)
 
 
 class Pedido(BaseHTTPRequestHandler):
@@ -2132,7 +2487,10 @@ class Pedido(BaseHTTPRequestHandler):
             return
         self.close_connection = True
         self._descartar_corpo()
-        if urlsplit(self.path).path in (ROTA_GRAVA, ROTA_UPDATE):
+        if urlsplit(self.path).path == ROTA_FIREWALL:
+            self._enviar(405, *_json({"erro": f"método {self.command} não permitido: só POST"}), {"Allow": "POST"})  # fmt: skip
+            return
+        if urlsplit(self.path).path in (ROTA_GRAVA, ROTA_UPDATE, ROTA_DESEMPENHO):
             self._enviar(405, *_json({"erro": f"método {self.command} não permitido: só GET e POST"}), {"Allow": "GET, POST"})  # fmt: skip
             return
         if urlsplit(self.path).path == ROTA_DOCTOR:
@@ -2185,6 +2543,12 @@ class Pedido(BaseHTTPRequestHandler):
             return
         if caminho == ROTA_UPDATE:
             self._pedido_da_aba_update()
+            return
+        if caminho == ROTA_DESEMPENHO:
+            self._pedido_do_desempenho()
+            return
+        if caminho == ROTA_FIREWALL:
+            self._pedido_do_firewall()
             return
         if caminho != ROTA_GRAVA:
             self._nao_permitido()
@@ -2296,6 +2660,61 @@ class Pedido(BaseHTTPRequestHandler):
         self.log_message("update: %s", feito["feito"])
         self._enviar(200, *_json(feito))
 
+    def _pedido_do_firewall(self) -> None:
+        """POST /api/firewall: as mesmas portas da gravação (só deste computador, Origin, tipo e tamanho), como o Parar.
+        Todo pedido, aceito ou recusado, vai para o log."""
+        if not self._guarda():
+            self.log_message("firewall recusado: guarda de Host e cliente")
+            return
+        r = self._recusa_da_gravacao()
+        if r is not None:
+            self.close_connection = True
+            self._descartar_corpo()
+            self.log_message("firewall recusado: %s %s", r[0], r[1])
+            self._enviar(r[0], *_json({"erro": r[1]}))
+            return
+        corpo = self.rfile.read(int(self.headers["Content-Length"]))
+        try:
+            feito = self.server.observa.liberar_firewall(corpo, self.client_address[0])
+        except ErroRota as e:
+            self.log_message("firewall recusado: %s %s", e.status, e.motivo)
+            self._enviar(e.status, *_json({"erro": e.motivo}))
+            return
+        except Exception as e:  # noqa: BLE001 (erro visível, servidor de pé)
+            self.log_message("firewall com erro: %s: %s", type(e).__name__, e)
+            self._enviar(500, *_json({"erro": f"{type(e).__name__}: {e}"}))
+            return
+        self.log_message("firewall: liberar pedido (%s)", (feito.get("firewall_op") or {}).get("etapa"))
+        self._enviar(200, *_json(feito))
+
+    def _pedido_do_desempenho(self) -> None:
+        """POST /api/desempenho: as mesmas portas da gravação (só deste computador, Origin, tipo e tamanho). Todo pedido,
+        aceito ou recusado, vai para o log."""
+        if not self._guarda():
+            self.log_message("desempenho recusado: guarda de Host e cliente")
+            return
+        r = self._recusa_da_gravacao()
+        if r is not None:
+            self.close_connection = True
+            self._descartar_corpo()
+            self.log_message("desempenho recusado: %s %s", r[0], r[1])
+            self._enviar(r[0], *_json({"erro": r[1]}))
+            return
+        corpo = self.rfile.read(int(self.headers["Content-Length"]))
+        try:
+            feito = self.server.observa.mexer_desempenho(corpo, self.client_address[0])
+        except ErroRota as e:
+            self.log_message("desempenho recusado: %s %s", e.status, e.motivo)
+            self._enviar(e.status, *_json({"erro": e.motivo}))
+            return
+        except Exception as e:  # noqa: BLE001 (erro visível, servidor de pé)
+            self.log_message("desempenho com erro: %s: %s", type(e).__name__, e)
+            self._enviar(500, *_json({"erro": f"{type(e).__name__}: {e}"}))
+            return
+        op = feito.get("operacao") or {}
+        self.log_message("desempenho: %s (%s)", op.get("acao") or "conferir", op.get("etapa") or "feito")
+        self._enviar(200, *_json(feito))
+
     def __getattr__(self, nome: str):
         # Qualquer método além do GET (POST, PUT, HEAD, OPTIONS, inventado...) → 405.
         if nome.startswith("do_"):
@@ -2392,12 +2811,14 @@ def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(prog="observa.py", description="O observa: web local (grava só o bridge.yaml: custo, ajudantes e rede, pela aba Configurações).")
     p.add_argument("--bridge-yaml", help="bridge.yaml (padrão: o da raiz do auto-bridge)")
     p.add_argument("--porta", type=int, help="porta (padrão: execucao.porta_observa do bridge.yaml)")
-    p.add_argument("--rede", action="store_true", help="ouve em 0.0.0.0 para a rede local (sem chave; de outro aparelho, só leitura)")
+    p.add_argument("--rede", action="store_true", help="ouve em 0.0.0.0 para a rede local (de outro aparelho, só leitura)")
     args = p.parse_args(argv)
     try:
         observa, cfg = montar(Path(args.bridge_yaml) if args.bridge_yaml else None)
         porta = args.porta if args.porta is not None else porta_do_bridge_yaml(cfg)
         servidor = criar_servidor(observa, porta, rede=args.rede)
+        observa.pedir_firewall = True  # o observa de verdade: ao salvar a rede ligada, pede a liberação do firewall
+        observa.reiniciar_ao_salvar = True  # e, ao salvar a rede, reinicia sozinho para valer
     except (configuracao.ErroConfiguracao, ErroObserva, OSError) as e:
         print(f"ERRO  {e}", flush=True)
         return 1
@@ -2405,7 +2826,7 @@ def main(argv: list[str]) -> int:
     print(f"http://{HOST}:{servidor.server_port}/   (Ctrl+C para parar)", flush=True)
     if args.rede:
         ip = ip_da_rota_padrao()
-        print(f"rede local (sem chave; quem estiver na mesma rede vê a tela):", flush=True)
+        print("rede local:", flush=True)
         print(f"  neste computador: http://{HOST}:{servidor.server_port}/", flush=True)
         print(f"  pelo nome:        http://{nome_da_maquina()}:{servidor.server_port}/", flush=True)
         print(f"  pelo IP:          " + (f"http://{ip}:{servidor.server_port}/" if ip else "sem rota padrão agora"), flush=True)

@@ -11,7 +11,7 @@ Sprint de 1 tarefa que cria um arquivo de texto.
 ## Como ler este guia
 
 Serve a dois leitores: uma pessoa (um consultor, por exemplo) e o Claude Code, lendo esta pasta. Cada passo diz
-**quem faz** ("pessoa ou Claude Code", ou "só pessoa": login, reinício do Claude Desktop, pelo botão da aba Update
+**quem faz** ("pessoa ou Claude Code", ou "só pessoa": login, reinício do Claude Desktop, pelo botão da aba Upgrade
 ou à mão, Project, Add folder e aprovações), **onde** (PowerShell, chat ou tela do Claude Desktop), o bloco completo, o que esperar, o que fazer se
 der errado e qual é o próximo passo.
 

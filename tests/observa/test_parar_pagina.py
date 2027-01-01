@@ -342,7 +342,7 @@ def test_parado_no_fim_do_item_com_o_que_falta_e_a_conferencia(pagina):
     assert "Conferido" in js(p, f'{TEXTO}("pn-t")') and js(p, '!document.querySelector("#pn .parar")') is True
     _custo(p, 0.2512, 9, comparacao={**comp, "contador_usd": 0.2512, "diferenca_usd": 0.0012})
     t = esperar(p, f'{TEXTO}("pn-t").includes("Diferença")&&{TEXTO}("pn-t")')
-    assert "Diferença de US$ 0,0012" in t and "contador (US$ 0,2512)" in t and "(US$ 0,25)" in t
+    assert "Diferença de menos de US$ 0,01" in t and "contador (US$ 0,25)" in t and "(US$ 0,25)" in t  # duas casas em toda a aba
 
 
 def test_recusa_mostra_a_mensagem_e_o_botao_volta(pagina):

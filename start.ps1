@@ -11,15 +11,17 @@
 #            desta máquina nos últimos 90 s (pagina_vista_ha_s do /api/saude) e sem --sem-navegador.
 #   stop     encerra só o pid que o /api/saude devolveu, com app "observa" e o observa.py desta pasta.
 #   restart  stop e start (lê de novo o execucao.rede_observa; restart --rede aceita a rede só nesta subida).
-#   status   no ar ou parado, com o pid, os endereços, a última visita da página e a opção guardada da rede.
+#   status   no ar ou parado, com o pid, os endereços (com a rede, se está acessível, só lendo), a última visita da
+#            página e a opção guardada da rede.
 #   logs     o fim de tools-bridge\observa\.observa.log (-n linhas; padrão 40). O log é deste script.
 #
 # Porta: execucao.porta_observa do bridge.yaml; null ou ausente → 8701. Porta com outro programa ou com o
 # observa de outro projeto → erro com o dono da porta e o que fazer; nunca encerra nada que não seja o
 # observa deste projeto. Rede: execucao.rede_observa do bridge.yaml (true ou false; ausente ou null, false; outro
 # valor, false com aviso), a opção que a aba Configurações do observa grava; --rede liga só nesta subida, sem mudar
-# o arquivo. Com a rede: mostra os endereços e lê o firewall (só leitura); sem regra para a porta, mostra o
-# comando de administrador para o Product Owner decidir. Nunca altera o firewall.
+# o arquivo. Com a rede: mostra os endereços e se está acessível pela rede (o firewall, pelo tools-bridge\observa\
+# firewall.ps1); com a porta fechada, no start ou no restart à mão, pede a liberação numa janela de administrador do
+# Windows (a regra da porta no perfil privado); numa entrega da ponte, nunca pede (fica o botão Liberar do observa).
 # Roda no Windows PowerShell 5.1 (salvo em UTF-8 com BOM e CRLF). Saída: 0 feito; 1 recusado ou falhou; 2 uso.
 
 $ErrorActionPreference = 'Stop'
@@ -28,6 +30,7 @@ $Yaml = Join-Path $Raiz 'bridge.yaml'
 $Python = Join-Path $Raiz 'tools-bridge\.venv\Scripts\python.exe'
 $Observa = Join-Path $Raiz 'tools-bridge\observa\observa.py'
 $Log = Join-Path $Raiz 'tools-bridge\observa\.observa.log'
+$Firewall = Join-Path $Raiz 'tools-bridge\observa\firewall.ps1'
 $PortaPadrao = 8701
 $EsperaSubirS = 10
 $PaginaVistaS = 90
@@ -159,35 +162,74 @@ function Get-IpDaRede {
 function Write-Enderecos($Saude, [int]$Porta) {
     Write-Linha "   neste computador: http://127.0.0.1:$Porta/"
     if ($Saude.rede) {
+        # com a rede ligada, só duas coisas: o endereço (o IP, que abre em qualquer aparelho; sem IP, o nome) e se está
+        # acessível (Write-Firewall), como na aba Configurações
         $ip = Get-IpDaRede
-        # o IP antes do nome: é o que abre em qualquer aparelho (o nome depende da rede resolver), como na aba Configurações
-        if ($ip) { Write-Linha "   pelo IP:          http://${ip}:$Porta/" } else { Write-Linha '   pelo IP:          sem rota padrão agora' }
-        Write-Linha "   pelo nome:        http://$($env:COMPUTERNAME):$Porta/"
-        Write-Linha '   rede local ligada: quem estiver na mesma rede vê a tela (só leitura, sem senha)'
+        if ($ip) { Write-Linha "   pela rede:        http://${ip}:$Porta/" } else { Write-Linha "   pela rede:        http://$($env:COMPUTERNAME):$Porta/ (sem rota padrão agora)" }
     }
 }
 
-function Write-Firewall([int]$Porta, $Saude) {
-    # Só leitura: procura regra de entrada ligada que libere a porta TCP ou o programa python do observa.
-    # Pelo objeto COM do firewall (HNetCfg.FwPolicy2), como o observa (ler_firewall): menos de um segundo e sem
-    # administrador; o Get-NetFirewallRule com os filtros por regra levava perto de um minuto. Direction 1 = entrada,
-    # Action 1 = permitir, Protocol 6 = TCP.
-    try {
-        $regras = @((New-Object -ComObject HNetCfg.FwPolicy2).Rules | Where-Object { $_.Direction -eq 1 -and $_.Enabled -and $_.Action -eq 1 })
-        $porPorta = @($regras | Where-Object { $_.Protocol -eq 6 -and (("$($_.LocalPorts)" -split ',') -contains "$Porta") })
-        $exe = ''
-        try { $exe = "$((Get-Process -Id ([int]$Saude.pid) -ErrorAction Stop).Path)" } catch { }
-        $porPrograma = @()
-        if ($exe) { $porPrograma = @($regras | Where-Object { "$($_.ApplicationName)" -ieq $exe }) }
-        if ($porPorta.Count -gt 0) { Write-Linha "   firewall: há regra de entrada para a porta TCP $Porta"; return }
-        if ($porPrograma.Count -gt 0) { Write-Linha "   firewall: há regra de entrada para o programa $exe"; return }
-        Write-Linha "   firewall: nenhuma regra de entrada libera a porta TCP $Porta nem o programa do observa; outro computador não alcança a página."
-        Write-Linha '   → se decidir liberar (só na rede privada), num PowerShell de administrador:'
-        Write-Linha "     New-NetFirewallRule -DisplayName 'observa auto-bridge $Porta' -Direction Inbound -Protocol TCP -LocalPort $Porta -Action Allow -Profile Private"
-        Write-Linha '     Este script nunca altera o firewall.'
-    } catch {
-        Write-Linha "   firewall: não consegui ler as regras ($($_.Exception.Message)); confira à mão em Firewall do Windows > Regras de Entrada"
+# O firewall, pelo caminho único tools-bridge\observa\firewall.ps1 (o mesmo do observa e do uninstall.ps1): lê e,
+# com a porta fechada, pede a liberação numa janela de administrador do Windows. Só quando alguém rodou o start ou o
+# restart à mão: numa entrega da ponte ou na aba Upgrade (AUTO_BRIDGE_SEM_PEDIDO_ADMIN ou AUTO_BRIDGE_FORA_DO_GRUPO no
+# ambiente), ninguém está ali para clicar, e a tela do observa mostra o botão Liberar. Recusado na janela: não pede de
+# novo sozinho. Rede pública: só pelo botão da aba Configurações, que marca a rede como privada no mesmo clique. Rede de
+# empresa (domínio): nada é pedido; a liberação do auto-bridge vale só na rede privada.
+function Get-PastaLocal {
+    if ($env:AUTO_BRIDGE_FIREWALL_PASTA) { return $env:AUTO_BRIDGE_FIREWALL_PASTA }
+    return (Join-Path $env:LOCALAPPDATA 'auto-bridge')
+}
+
+function Invoke-FirewallPs1([string[]]$Argumentos) {
+    $saida = @(& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Firewall @Argumentos 2>$null)
+    return @{ Codigo = $LASTEXITCODE; Saida = $saida }
+}
+
+function Read-Firewall([int]$Porta, [int]$Id) {
+    $r = Invoke-FirewallPs1 @('ler', '-Porta', "$Porta", '-Processo', "$Id", '-Pasta', (Get-PastaLocal))
+    try { return (@($r.Saida | Where-Object { "$_".Trim() })[-1] | ConvertFrom-Json) } catch { return $null }
+}
+
+function Write-Firewall([int]$Porta, $Saude, [switch]$SoLer) {
+    $f = Read-Firewall $Porta ([int]$Saude.pid)
+    if (-not $f -or $f.situacao -eq 'nao_li') {
+        Write-Linha "   acessível pela rede: não sei (não consegui ler o firewall do Windows$(if ($f -and $f.motivo) { ": $($f.motivo)" }))"
+        return
     }
+    if ($f.situacao -eq 'liberado') { Write-Linha '   acessível pela rede: sim'; return }
+    $porque = switch ($f.situacao) {
+        'rede_publica' { "o Windows marca esta rede$(if ($f.nome_da_rede) { " ($($f.nome_da_rede))" }) como pública" }
+        'rede_dominio' { "o Windows marca esta rede$(if ($f.nome_da_rede) { " ($($f.nome_da_rede))" }) como de empresa (domínio)" }
+        'python_bloqueado' { 'uma regra do firewall do Windows bloqueia o Python que roda o observa' }
+        default { "o firewall do Windows fecha a porta $Porta" }
+    }
+    Write-Linha "   acessível pela rede: ainda não ($porque)"
+    $botao = '   → para liberar: o botão "Liberar" no bloco Acesso pela rede, na aba Configurações do observa'
+    if ($f.situacao -eq 'rede_publica') { Write-Linha '   → para liberar: o botão "Liberar e marcar esta rede como privada", na aba Configurações do observa'; return }
+    if ($f.situacao -eq 'rede_dominio') { Write-Linha "   → a liberação do auto-bridge vale só na rede privada; nesta, quem libera a porta $Porta é quem cuida da rede"; return }
+    if ($SoLer -or $env:AUTO_BRIDGE_SEM_PEDIDO_ADMIN -eq '1' -or $env:AUTO_BRIDGE_FORA_DO_GRUPO -eq '1') { Write-Linha $botao; return }
+    if (Test-Path -LiteralPath (Join-Path (Get-PastaLocal) "firewall-$Porta-recusado.json")) {
+        Write-Linha '   recusado antes na janela do Windows: não peço de novo sozinho.'
+        Write-Linha $botao
+        return
+    }
+    Write-Linha '   pedindo a liberação ao Windows: confirme na janela de administrador que vai abrir.'
+    $r = Invoke-FirewallPs1 @('pedir-liberar', '-Porta', "$Porta", '-Processo', "$($Saude.pid)", '-Raiz', $Raiz, '-Pasta', (Get-PastaLocal))
+    if ($r.Codigo -eq 1223) {
+        Write-Linha '   recusado na janela do Windows: nada mudou. O observa segue no ar, só neste computador.'
+        Write-Linha $botao
+        return
+    }
+    $depois = Read-Firewall $Porta ([int]$Saude.pid)
+    if ($depois -and $depois.situacao -eq 'liberado') {
+        $ip = Get-IpDaRede
+        Write-Linha "   acessível pela rede: sim (liberado agora)$(if ($ip) { "; no outro aparelho: http://${ip}:$Porta/" })"
+        return
+    }
+    $motivo = ''
+    try { $motivo = "$(([IO.File]::ReadAllText((Join-Path (Get-PastaLocal) 'firewall-resultado.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json).motivo)" } catch { }
+    Write-Linha "   acessível pela rede: ainda não (a liberação não terminou$(if ($motivo) { ": $motivo" }))"
+    Write-Linha $botao
 }
 
 function Open-Pagina($Saude, [int]$Porta) {
@@ -301,6 +343,7 @@ function Invoke-Status([int]$Porta) {
             $vista = if ($null -eq $s.pagina_vista_ha_s) { 'nunca' } else { "há $($s.pagina_vista_ha_s) s" }
             Write-Linha "No ar: observa · $($s.projeto) (pid $($s.pid), desde $("$($s.iniciado_em)".Substring(11, 5)), rede $(if ($s.rede) { 'ligada' } else { 'desligada' }); página vista $vista)."
             Write-Enderecos $s $Porta
+            if ($s.rede) { Write-Firewall $Porta $s -SoLer }
         }
         default { Exit-PortaDeOutro $sit $Porta }
     }

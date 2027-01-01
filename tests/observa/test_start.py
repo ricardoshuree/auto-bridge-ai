@@ -54,7 +54,8 @@ class Raiz:
         tb = pasta / "tools-bridge"
         (tb / "observa").mkdir(parents=True)
         # todos os .py do observa (um arquivo novo que ele importa entra sozinho) e a página
-        for arq in [*(RAIZ / "tools-bridge" / "observa").glob("*.py"), RAIZ / "tools-bridge" / "observa" / "observa.html"]:
+        for arq in [*(RAIZ / "tools-bridge" / "observa").glob("*.py"), RAIZ / "tools-bridge" / "observa" / "observa.html",
+                    RAIZ / "tools-bridge" / "observa" / "firewall.ps1"]:
             shutil.copy2(arq, tb / "observa" / arq.name)
         self.juncoes = [tb / n for n in ("ponte", "checagens", ".venv")]
         for j in self.juncoes:
@@ -85,7 +86,19 @@ class Raiz:
         return next((linha for linha in r.stdout.splitlines() if "porta_observa" in linha), "")
 
     def processos(self) -> int:
-        """Quantos processos têm o observa.py desta raiz na linha de comando (cmd, lançador do .venv e python)."""
+        """Quantos processos têm o observa.py desta raiz na linha de comando (cmd, lançador do .venv e python). A linha
+        de comando lida pelo psutil, a mesma que o Win32_Process mostra, sem abrir um PowerShell a cada conta (~1 s);
+        se a leitura falhar, pelo PowerShell, como antes."""
+        try:
+            import psutil
+
+            n = 0
+            for p in psutil.process_iter(["pid", "cmdline"]):
+                linha = " ".join(p.info.get("cmdline") or [])
+                n += p.info["pid"] != os.getpid() and self.observa_py in linha.lower()
+            return n
+        except Exception:  # noqa: BLE001, S110 (sem psutil: o caminho de antes)
+            pass
         cmd = ("@(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and "
                f"$_.CommandLine.ToLower().Contains('{self.observa_py}') }}).Count")  # fmt: skip
         r = subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True, check=False)
@@ -99,8 +112,20 @@ class Raiz:
                 os.rmdir(j)  # desfaz só a junção; o alvo fica intacto
 
 
+def ninguem_escuta(porta: int) -> bool:
+    """Nenhum programa escuta a porta (TCP, LISTEN), lido na tabela do Windows. No Windows, pedir a uma porta local
+    fechada leva uns 2 s até a recusa; a resposta é a mesma (não há observa), sem a espera. Sem a tabela: False."""
+    try:
+        import psutil
+
+        return not any(c.status == psutil.CONN_LISTEN and c.laddr and c.laddr.port == porta
+                       for c in psutil.net_connections(kind="tcp"))  # fmt: skip
+    except Exception:  # noqa: BLE001 (sem a tabela, pergunta à porta como antes)
+        return False
+
+
 def saude(porta: int | None) -> dict | None:
-    if porta is None:
+    if porta is None or ninguem_escuta(porta):
         return None
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
@@ -353,72 +378,122 @@ def test_rede_observa_dentro_de_execucao_depois_de_outras_secoes(raizes):
     assert codigo == 0 and "rede guardada no bridge.yaml (execucao.rede_observa): ligada" in saida, saida
 
 
-# ── O firewall (Write-Firewall): só leitura, pelo objeto COM, como o observa ──
-# O firewall de verdade nunca é lido: o New-Object é trocado por uma função que devolve regras de mentira.
+# ── O firewall (Write-Firewall): pelo tools-bridge\\observa\\firewall.ps1, com o firewall de mentira ──
+# O firewall de verdade nunca é lido nem mudado, e nenhuma janela de administrador abre (tests\\observa\\firewall_falso.ps1).
+
+FALSO = Path(__file__).resolve().parent / "firewall_falso.ps1"
+EXE_FALSO = r"C:\uv\python\python.exe"
 
 
-def _write_firewall(regras_ps: str, porta: int = 8799) -> str:
+def _funcoes_do_firewall() -> str:
     texto = (RAIZ / "start.ps1").read_text(encoding="utf-8-sig")
-    inicio = texto.index("function Write-Firewall")
-    funcao = texto[inicio:texto.index("\n}", inicio) + 2]
+    partes = []
+    for nome in ("Get-IpDaRede", "Get-PastaLocal", "Invoke-FirewallPs1", "Read-Firewall", "Write-Firewall"):
+        inicio = texto.index(f"function {nome}")
+        partes.append(texto[inicio:texto.index("\n}", inicio) + 2])
+    return "\n".join(partes)
+
+
+def _write_firewall(tmp: Path, estado: dict, ambiente: dict | None = None, porta: int = 8799) -> tuple[str, dict]:
+    arq_estado = tmp / "estado.json"
+    if not arq_estado.exists():
+        base = {"admin": False, "exe": EXE_FALSO, "caminho_real": "", "regras": [], "recusar": False, "chamadas": [],
+                "rede": {"Indice": 3, "Categoria": 1, "Nome": "Casa"}}  # fmt: skip
+        base.update(estado)
+        arq_estado.write_text(json.dumps(base), encoding="utf-8")
     script = (
         "$ErrorActionPreference='Stop'\n[Console]::OutputEncoding=[Text.Encoding]::UTF8\n"
         "function Write-Linha([string]$Texto) { [Console]::Out.WriteLine($Texto) }\n"
-        "$meu = (Get-Process -Id $PID).Path\n"
-        f"function New-Object {{ param([string]$ComObject) if ($ComObject -ne 'HNetCfg.FwPolicy2') {{ throw 'outro' }}; {regras_ps} }}\n"
-        f"{funcao}\nWrite-Firewall {porta} ([pscustomobject]@{{ pid = $PID }})\n"
+        f"$Raiz = '{tmp}'\n$Firewall = '{RAIZ / 'tools-bridge' / 'observa' / 'firewall.ps1'}'\n"
+        f"{_funcoes_do_firewall()}\nfunction Get-IpDaRede {{ '192.0.2.10' }}\n"
+        f"Write-Firewall {porta} ([pscustomobject]@{{ pid = 4242 }})\n"
     )  # fmt: skip
-    with tempfile.TemporaryDirectory() as pasta:
-        arq = Path(pasta) / "fw.ps1"
-        arq.write_text(script, encoding="utf-8-sig")
-        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(arq)],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False)  # fmt: skip
-    return r.stdout + r.stderr
+    arq = tmp / "fw.ps1"
+    arq.write_text(script, encoding="utf-8-sig")
+    amb = {k: v for k, v in os.environ.items() if k not in ("AUTO_BRIDGE_FORA_DO_GRUPO", "AUTO_BRIDGE_SEM_PEDIDO_ADMIN")}
+    amb.update({"AUTO_BRIDGE_FIREWALL_FALSO": str(FALSO), "AUTO_BRIDGE_FIREWALL_ESTADO": str(arq_estado),
+                "AUTO_BRIDGE_FIREWALL_PASTA": str(tmp / "ab-local"), **(ambiente or {})})  # fmt: skip
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(arq)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False, env=amb)  # fmt: skip
+    return r.stdout + r.stderr, json.loads(arq_estado.read_text(encoding="utf-8-sig"))
 
 
-def _regra(**kw) -> str:
-    base = {"Direction": "1", "Enabled": "$true", "Action": "1", "Protocol": "6", "LocalPorts": "''", "ApplicationName": "$null"}
-    base.update(kw)
-    return "[pscustomobject]@{" + "; ".join(f"{k} = {v}" for k, v in base.items()) + "}"
+def _janelas(estado: dict) -> list:
+    return [x for x in estado["chamadas"] if x.startswith("janela ")]
 
 
-def test_firewall_pelo_objeto_com_com_o_criterio_do_observa():
-    texto = (RAIZ / "start.ps1").read_text(encoding="utf-8-sig")
-    funcao = texto[texto.index("function Write-Firewall"):]
-    funcao = funcao[:funcao.index("\n}") + 2]
-    codigo = "\n".join(x for x in funcao.splitlines() if not x.strip().startswith("#"))
-    assert "HNetCfg.FwPolicy2" in codigo and "Get-NetFirewall" not in codigo
-    for trecho in ("$_.Direction -eq 1 -and $_.Enabled -and $_.Action -eq 1", "$_.Protocol -eq 6",
-                   "-split ','", "$_.ApplicationName", "-ieq $exe"):  # fmt: skip
-        assert trecho in funcao, trecho
-    fonte_observa = (RAIZ / "tools-bridge" / "observa" / "observa.py").read_text(encoding="utf-8")
-    for trecho in ("HNetCfg.FwPolicy2", "$_.Direction -eq 1 -and $_.Enabled -and $_.Action -eq 1", "$_.Protocol -eq 6",
-                   "-split ','", "$_.ApplicationName"):  # fmt: skip  (o mesmo critério do bloco "Acesso pela rede")
-        assert trecho in fonte_observa, trecho
+def _aberta(porta: int = 8799) -> dict:
+    return {"Nome": f"observa auto-bridge {porta}", "Ligada": True, "Entrada": True, "Permite": True, "Protocolo": 6,
+            "Portas": str(porta), "Programa": "", "Servico": "", "Perfis": 2}  # fmt: skip
 
 
-@pytest.mark.parametrize(("regras", "esperado"), [
-    ("@({r1}, {r2})".format(r1=_regra(LocalPorts="'80,8799'"), r2=_regra()), "há regra de entrada para a porta TCP 8799"),
-    ("@({r})".format(r=_regra(Protocol="17", LocalPorts="'8799'")), "nenhuma regra de entrada libera a porta TCP 8799"),
-    ("@({r})".format(r=_regra(LocalPorts="'87990'")), "nenhuma regra de entrada libera a porta TCP 8799"),
-    ("@({r})".format(r=_regra(Direction="2", LocalPorts="'8799'")), "nenhuma regra de entrada libera"),
-    ("@({r})".format(r=_regra(Enabled="$false", LocalPorts="'8799'")), "nenhuma regra de entrada libera"),
-    ("@({r})".format(r=_regra(Action="0", LocalPorts="'8799'")), "nenhuma regra de entrada libera"),
-    ("@({r})".format(r=_regra(ApplicationName="$meu.ToUpper()")), "há regra de entrada para o programa"),
-])  # fmt: skip
-def test_firewall_le_as_regras_de_mentira(regras, esperado):
-    saida = _write_firewall(f"[pscustomobject]@{{ Rules = {regras} }}")
-    assert esperado in saida, saida
-    if "nenhuma" in esperado:
-        assert "New-NetFirewallRule -DisplayName 'observa auto-bridge 8799'" in saida and "nunca altera o firewall" in saida
+def test_firewall_liberado_diz_acessivel_sem_pedir(tmp_path):
+    saida, e = _write_firewall(tmp_path, {"regras": [_aberta()]})
+    assert "acessível pela rede: sim" in saida and _janelas(e) == [], saida
 
 
-def test_firewall_que_nao_le_diz_o_motivo():
-    saida = _write_firewall("throw 'acesso negado'")
-    assert "firewall: não consegui ler as regras (acesso negado)" in saida, saida
+def test_firewall_fechado_a_mao_pede_numa_janela_e_diz_o_endereco(tmp_path):
+    saida, e = _write_firewall(tmp_path, {})
+    assert "acessível pela rede: ainda não (o firewall do Windows fecha a porta 8799)" in saida, saida
+    assert "acessível pela rede: sim (liberado agora); no outro aparelho: http://192.0.2.10:8799/" in saida, saida
+    assert len(_janelas(e)) == 1 and "pedir" not in _janelas(e)[0] and " liberar -Porta 8799 -Processo 4242" in _janelas(e)[0]
+    assert "New-NetFirewallRule" not in saida and "nunca altera" not in saida
 
 
-def test_enderecos_pela_rede_mostram_o_ip_antes_do_nome():
+def test_firewall_recusado_nao_pede_de_novo_sozinho(tmp_path):
+    saida, e = _write_firewall(tmp_path, {"recusar": True})
+    assert "recusado na janela do Windows: nada mudou. O observa segue no ar, só neste computador." in saida, saida
+    assert 'o botão "Liberar"' in saida and len(_janelas(e)) == 1 and e["regras"] == []
+    saida, e = _write_firewall(tmp_path, {})  # o mesmo estado: a recusa guardada
+    assert "recusado antes na janela do Windows: não peço de novo sozinho." in saida and len(_janelas(e)) == 1, saida
+
+
+@pytest.mark.parametrize("variavel", ["AUTO_BRIDGE_SEM_PEDIDO_ADMIN", "AUTO_BRIDGE_FORA_DO_GRUPO"])
+def test_firewall_pela_ponte_ou_pela_aba_upgrade_nunca_pede(tmp_path, variavel):
+    saida, e = _write_firewall(tmp_path, {}, {variavel: "1"})
+    assert "acessível pela rede: ainda não" in saida and 'o botão "Liberar" no bloco Acesso pela rede' in saida, saida
+    assert _janelas(e) == []
+
+
+def test_firewall_rede_publica_so_pelo_botao_e_python_bloqueado_pede(tmp_path):
+    saida, e = _write_firewall(tmp_path, {"regras": [_aberta()], "rede": {"Indice": 3, "Categoria": 0, "Nome": "Café"}})
+    assert "ainda não (o Windows marca esta rede (Café) como pública)" in saida, saida
+    assert 'o botão "Liberar e marcar esta rede como privada"' in saida and _janelas(e) == []
+    bloqueio = {"Nome": "python.exe", "Ligada": True, "Entrada": True, "Permite": False, "Protocolo": 6, "Portas": "*",
+                "Programa": EXE_FALSO, "Servico": "", "Perfis": 7}  # fmt: skip
+    outra = tmp_path / "b"
+    outra.mkdir()
+    saida, e = _write_firewall(outra, {"regras": [_aberta(), bloqueio]})
+    assert "ainda não (uma regra do firewall do Windows bloqueia o Python que roda o observa)" in saida, saida
+    assert "sim (liberado agora)" in saida and [r["Ligada"] for r in e["regras"] if not r["Permite"]] == [False]
+
+
+def test_firewall_rede_de_dominio_nao_pede_a_cada_start(tmp_path):
+    # a regra do auto-bridge vale só no perfil privado: na rede de empresa, o start não abre a janela (nem a cada vez)
+    saida, e = _write_firewall(tmp_path, {"regras": [], "rede": {"Indice": 3, "Categoria": 2, "Nome": "Empresa"}})
+    assert "ainda não (o Windows marca esta rede (Empresa) como de empresa (domínio))" in saida, saida
+    assert "a liberação do auto-bridge vale só na rede privada" in saida and _janelas(e) == []
+
+
+def test_firewall_que_nao_le_diz_o_motivo(tmp_path):
+    (tmp_path / "estado.json").write_text("isto não é json", encoding="utf-8")
+    amb_estado = tmp_path / "estado.json"  # o firewall de mentira não lê o estado: a leitura falha
+    script = (
+        "$ErrorActionPreference='Stop'\n[Console]::OutputEncoding=[Text.Encoding]::UTF8\n"
+        "function Write-Linha([string]$Texto) { [Console]::Out.WriteLine($Texto) }\n"
+        f"$Raiz = '{tmp_path}'\n$Firewall = '{RAIZ / 'tools-bridge' / 'observa' / 'firewall.ps1'}'\n"
+        f"{_funcoes_do_firewall()}\nWrite-Firewall 8799 ([pscustomobject]@{{ pid = 4242 }})\n"
+    )  # fmt: skip
+    arq = tmp_path / "fw.ps1"
+    arq.write_text(script, encoding="utf-8-sig")
+    amb = {**os.environ, "AUTO_BRIDGE_FIREWALL_FALSO": str(FALSO), "AUTO_BRIDGE_FIREWALL_ESTADO": str(amb_estado),
+           "AUTO_BRIDGE_FIREWALL_PASTA": str(tmp_path / "ab-local")}  # fmt: skip
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(arq)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False, env=amb)  # fmt: skip
+    assert "acessível pela rede: não sei (não consegui ler o firewall do Windows" in r.stdout, r.stdout + r.stderr
+
+
+def test_enderecos_pela_rede_so_o_endereco_sem_ressalva():
     """O Write-Enderecos de verdade, com a rede ligada e um IP de documentação (o nome do computador fica de fora)."""
     texto = (RAIZ / "start.ps1").read_text(encoding="utf-8-sig")
     inicio = texto.index("function Write-Enderecos")
@@ -434,7 +509,57 @@ def test_enderecos_pela_rede_mostram_o_ip_antes_do_nome():
         arq.write_text(script, encoding="utf-8-sig")
         r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(arq)],
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False)  # fmt: skip
-    linhas = [x.strip() for x in r.stdout.splitlines()]
-    ip = linhas.index("pelo IP:          http://192.0.2.10:8799/")
-    nome = linhas.index("pelo nome:        http://NOME-DE-TESTE:8799/")
-    assert linhas[0] == "neste computador: http://127.0.0.1:8799/" and 0 < ip < nome, r.stdout + r.stderr
+    linhas = [x.strip() for x in r.stdout.splitlines() if x.strip()]
+    # com a rede ligada, só o endereço (e, no Write-Firewall, se está acessível): sem o nome e sem ressalva
+    assert linhas == ["neste computador: http://127.0.0.1:8799/", "pela rede:        http://192.0.2.10:8799/"], r.stdout + r.stderr
+
+
+# ── A linha da rede no doctor.ps1 (Write-RedeDoObserva): o firewall.ps1 ler, com o firewall de mentira ──
+
+
+def _doctor_rede(tmp: Path, estado: dict | None, rede: str = "true", saude: str = "[pscustomobject]@{ pid = 4242; rede = $true }") -> str:
+    texto = (RAIZ / "doctor.ps1").read_text(encoding="utf-8-sig")
+    partes = []
+    for nome in ("Write-Conferencia", "Write-RedeDoObserva"):
+        inicio = texto.index(f"function {nome}")
+        partes.append(texto[inicio:texto.index("\n}", inicio) + 2])
+    arq_estado = tmp / "estado.json"
+    base = {"admin": False, "exe": EXE_FALSO, "caminho_real": "", "regras": [], "recusar": False, "chamadas": [],
+            "rede": {"Indice": 3, "Categoria": 1, "Nome": "Casa"}}  # fmt: skip
+    base.update(estado or {})
+    arq_estado.write_text(json.dumps(base), encoding="utf-8")
+    script = (
+        "$ErrorActionPreference='Stop'\n[Console]::OutputEncoding=[Text.Encoding]::UTF8\n"
+        "$OK = [string][char]0x2705\n$AVISO = [string][char]0x26A0 + [char]0xFE0F\n$ERRO = [string][char]0x274C\n"
+        "$script:Contagem = @{ $OK = 0; $AVISO = 0; $ERRO = 0 }\n"
+        f"$Raiz = '{RAIZ}'\n" + "\n".join(partes) + f"\nWrite-RedeDoObserva '{rede}' '8799' ({saude})\n"
+    )  # fmt: skip
+    arq = tmp / "dr.ps1"
+    arq.write_text(script, encoding="utf-8-sig")
+    amb = dict(os.environ)
+    amb.update({"AUTO_BRIDGE_FIREWALL_FALSO": str(FALSO) if estado is not None else str(tmp / "nao-existe.ps1"),
+                "AUTO_BRIDGE_FIREWALL_ESTADO": str(arq_estado), "AUTO_BRIDGE_FIREWALL_PASTA": str(tmp / "ab-local")})  # fmt: skip
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(arq)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False, env=amb)  # fmt: skip
+    assert "janela" not in arq_estado.read_text(encoding="utf-8-sig"), "o doctor nunca pede a janela de administrador"
+    return r.stdout + r.stderr
+
+
+def test_doctor_rede_acessivel_ou_nao_com_o_botao(tmp_path):
+    saida = _doctor_rede(tmp_path, {"regras": [_aberta()]})
+    assert "✅ rede_observa ligada e acessível pela rede (porta 8799 liberada no firewall do Windows)" in saida, saida
+    saida = _doctor_rede(tmp_path, {})
+    assert "rede_observa ligada, mas ainda não acessível pela rede: o firewall do Windows fecha a porta 8799" in saida, saida
+    assert '→ o botão "Liberar" no bloco Acesso pela rede' in saida, saida
+    saida = _doctor_rede(tmp_path, {"regras": [_aberta()], "rede": {"Indice": 3, "Categoria": 0, "Nome": "Café"}})
+    assert "ainda não acessível pela rede: o Windows marca esta rede (Café) como pública" in saida, saida
+    assert "Liberar e marcar esta rede como privada" in saida, saida
+
+
+def test_doctor_rede_desligada_fora_do_ar_sem_rede_e_sem_leitura(tmp_path):
+    assert "✅ rede_observa desligada: o observa abre só neste computador" in _doctor_rede(tmp_path, {}, rede="false")
+    assert "✅ rede_observa ligada; o observa não está no ar" in _doctor_rede(tmp_path, {}, saude="$null")
+    saida = _doctor_rede(tmp_path, {}, saude="[pscustomobject]@{ pid = 4242; rede = $false }")
+    assert "rede_observa ligada, mas o observa está no ar sem ela (pid 4242): falta reiniciar" in saida, saida
+    saida = _doctor_rede(tmp_path, None)  # o firewall de mentira não existe: a leitura falha
+    assert "rede_observa ligada; acessível pela rede: não sei (não consegui ler o firewall do Windows" in saida, saida

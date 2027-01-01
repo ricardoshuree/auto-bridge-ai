@@ -18,7 +18,8 @@ Blocos do placar (esquema 1):
             (gravado pelo executor ao começar), o teto é o do início do lote,
             nos dois caminhos: mudar o bridge.yaml com o lote rodando não muda o aviso;
   itens     um por commit da execução, na ordem: hash curto, mensagem, arquivos, linhas_mais,
-            linhas_menos (git, numstat) e o item lido da mensagem ("item k/M" → k; senão null);
+            linhas_menos (git, numstat), a hora do commit (git, data de commit com fuso) e o item lido da
+            mensagem ("item k/M" → k; senão null). Métricas gravadas antes da hora não a têm;
             commit_nos_eventos: true se o commit aparece num evento "commit" da execução (o executor
             viu o git commit), false se não aparece (commit de outra pessoa no meio do lote, por
             exemplo: continua na lista); null, com o motivo em commit_nos_eventos_motivo, quando a
@@ -59,6 +60,16 @@ Blocos do placar (esquema 1):
             situacao da decisão do fim do lote (seguiu, parou, terminou ou passando), o motivo, a próxima
             execução e quantos esperavam. O executor grava o placar de novo depois da decisão, com o bloco. Lote
             fora da fila: null, com o motivo em fonte.fila;
+  resumos   os resumos do contexto (estado.json e eventos): limite e janela do resumo automático em vigor na
+            sessão, lidos no começo (null, com o motivo em limite_motivo, quando não deu para ler), ligado, quantos
+            houve e a lista (hora, motivo automático ou pedido, tokens_antes, tokens_depois, duracao_s). Execução de
+            antes do registro: null, com o motivo em fonte.resumos. Métricas gravadas antes do bloco não o têm;
+  velocidade a medida do começo da Sprint (estado.json): os tempos do mesmo trabalho pela ponte, direto e pelo
+            explorer, a razão (ponte sobre direto), o computador, a hora, a tomada e o plano de energia; motivo quando
+            não mediu. Sem a medida (execução de antes, cliente falso): null, com o motivo em fonte.velocidade;
+  tamanhos  o tamanho de cada tarefa, da linha "Tamanho:" do bilhete do chat da Sprint no ponte.md ({"1":
+            "grande", ...}: pequena, média ou grande), só para medir depois se a previsão melhora. Bilhete sem
+            a linha (de antes da regra) ou ausente: null, com o motivo em fonte.tamanhos;
   fonte     de onde veio cada bloco e o critério dos commits.
 
 Nada é estimado: valor sem fonte é null (nunca 0). Git indisponível: itens null, com o motivo em
@@ -85,7 +96,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ponte"))
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "checagens"))
 import configuracao  # noqa: E402
+import molde  # noqa: E402  (os bilhetes do ponte.md: a linha Tamanho: de cada tarefa)
 import contador as contador_de_custo  # noqa: E402  (custo.json: o custo correndo)
 import executor  # noqa: E402  (roda_testes: o mesmo critério do executor)
 import yaml  # noqa: E402
@@ -257,7 +270,8 @@ def item_da_mensagem(mensagem: str) -> int | None:
 
 
 def item_do_commit(raiz: Path, hash_: str) -> dict:
-    curto, _, mensagem = _git(raiz, "log", "-1", "--format=%h%x00%s", hash_).strip().partition("\0")
+    curto, _, resto = _git(raiz, "log", "-1", "--format=%h%x00%cI%x00%s", hash_).strip().partition("\0")
+    hora, _, mensagem = resto.partition("\0")
     arquivos, mais, menos = arquivos_e_linhas(
         _git(raiz, "show", "--numstat", "-z", "--format=", hash_)
     )
@@ -268,6 +282,7 @@ def item_do_commit(raiz: Path, hash_: str) -> dict:
         "arquivos": arquivos,
         "linhas_mais": mais,
         "linhas_menos": menos,
+        "hora": hora or None,
     }
 
 
@@ -549,6 +564,70 @@ def bloco_da_fila(pasta: Path, estado: dict) -> tuple[dict | None, str]:
     }, FONTE_FILA
 
 
+FONTE_RESUMOS = "estado.json (resumo_limite e resumos) e eventos (evento resumo)"
+SEM_RESUMOS = "execução de antes do registro dos resumos (estado.json sem resumo_limite)"
+
+
+def bloco_dos_resumos(estado: dict, eventos: list[dict]) -> tuple[dict | None, str]:
+    """(bloco resumos das Métricas, fonte): o limite do resumo automático em vigor na sessão (lido no começo; null
+    com o motivo quando não deu para ler), quantos resumos houve e cada um (hora, motivo, tokens de antes e de
+    depois, duração). Execução de antes do registro: (None, motivo)."""
+    lim = estado.get("resumo_limite")
+    if not isinstance(lim, dict):
+        return None, SEM_RESUMOS
+    lista = [{"hora": ev.get("hora"), "motivo": ev.get("motivo"), "tokens_antes": _numero(ev.get("tokens_antes")),
+              "tokens_depois": _numero(ev.get("tokens_depois")), "duracao_s": _numero(ev.get("duracao_s"))}
+             for ev in eventos if ev.get("tipo") == "resumo"]  # fmt: skip
+    quantos = _numero(estado.get("resumos"))
+    return {
+        "limite": _numero(lim.get("limite")),
+        "janela": _numero(lim.get("janela")),
+        "ligado": lim.get("ligado") if isinstance(lim.get("ligado"), bool) else None,
+        "limite_motivo": lim.get("motivo"),
+        "janela_do_resumo": _numero(lim.get("janela_do_resumo")),
+        "janela_origem": lim.get("janela_origem"),
+        "limite_confirmado": lim.get("limite_confirmado") if isinstance(lim.get("limite_confirmado"), bool) else None,
+        "quantos": quantos if quantos is not None else len(lista),
+        "lista": lista,
+    }, FONTE_RESUMOS
+
+
+FONTE_VELOCIDADE = "estado.json (velocidade: a medida do começo da Sprint)"
+SEM_VELOCIDADE = "execução de antes da medida de velocidade, ou com o cliente falso"
+CAMPOS_VELOCIDADE = ("medido", "ponte_s", "direto_s", "explorer_s", "razao", "razao_explorer", "tempos", "total_s",
+                     "computador", "hora", "na_tomada", "bateria", "plano_energia", "motivo", "explorer_motivo")  # fmt: skip
+
+
+def bloco_da_velocidade(estado: dict) -> tuple[dict | None, str]:
+    """(bloco velocidade das Métricas, fonte): a medida do começo da Sprint como o executor gravou (os tempos, a razão,
+    o computador, a hora, a tomada e o plano de energia; motivo quando não mediu). Sem a medida: (None, motivo)."""
+    v = estado.get("velocidade")
+    if not isinstance(v, dict):
+        return None, SEM_VELOCIDADE
+    return {c: v.get(c) for c in CAMPOS_VELOCIDADE}, FONTE_VELOCIDADE
+
+
+FONTE_TAMANHOS = "ponte.md (a linha Tamanho: de cada tarefa do bilhete do chat da Sprint)"
+
+
+def bloco_dos_tamanhos(ponte_md: Path, etapa, lote) -> tuple[dict | None, str]:
+    """(bloco tamanhos das Métricas, fonte): {"k": tamanho} do último bilhete do chat da Sprint no ponte.md (a linha
+    "Tamanho:" de cada tarefa). Sem ponte.md, sem o bilhete ou sem nenhuma linha Tamanho: (None, motivo)."""
+    if not etapa or lote is None:
+        return None, "execução sem etapa e Sprint: não sei qual bilhete ler"
+    try:
+        texto = Path(ponte_md).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        return None, f"ponte.md não lido ({type(e).__name__})"
+    idas = [b for b in molde.bilhetes(texto) if b.ida and (b.etapa_lote() or ("", "", 0))[:2] == (str(etapa), str(lote))]
+    if not idas:
+        return None, "o ponte.md não tem o bilhete do chat desta Sprint"
+    achados = molde.tamanhos(idas[-1])
+    if not achados:
+        return None, "bilhete sem a linha Tamanho: nas tarefas (de antes da regra)"
+    return {str(k): v for k, v in sorted(achados.items())}, FONTE_TAMANHOS
+
+
 def montar_placar(pasta: Path, raiz_git: Path, teto_lote_usd: float | None = None,
                   fonte_teto: str = FONTE_TETO) -> dict:  # fmt: skip
     """O placar da execução em `pasta`, com os commits do git em `raiz_git`."""
@@ -580,6 +659,11 @@ def montar_placar(pasta: Path, raiz_git: Path, teto_lote_usd: float | None = Non
         itens = None
         fonte["itens"] = f"git indisponível: {e}"
     eventos = _ler_eventos(pasta)
+    bloco_resumos, fonte["resumos"] = bloco_dos_resumos(estado, eventos)
+    bloco_velocidade, fonte["velocidade"] = bloco_da_velocidade(estado)
+    bloco_tamanhos, fonte["tamanhos"] = bloco_dos_tamanhos(pasta.parent.parent / "ponte.md",
+                                                           pedido.get("etapa") or estado.get("etapa"),
+                                                           pedido.get("lote") or estado.get("lote"))  # fmt: skip
     marcar_commit_nos_eventos(itens, eventos, motivo_sem_eventos(pasta, eventos))
     fonte["commit_nos_eventos"] = FONTE_COMMIT_NOS_EVENTOS
     fechamento, motivo_fechamento = custo_por_item(itens, eventos, bloco_contador)
@@ -612,6 +696,9 @@ def montar_placar(pasta: Path, raiz_git: Path, teto_lote_usd: float | None = Non
         "tester": bloco_tester,
         "revisor": bloco_revisor,
         "fila": bloco_fila,
+        "resumos": bloco_resumos,
+        "velocidade": bloco_velocidade,
+        "tamanhos": bloco_tamanhos,
         "fonte": fonte,
     }
 

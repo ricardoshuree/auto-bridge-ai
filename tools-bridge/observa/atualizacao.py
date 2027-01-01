@@ -1,4 +1,4 @@
-r"""atualizacao.py · a aba "Update" do observa: a versão publicada e o que a tela mostra.
+r"""atualizacao.py · a aba "Upgrade" do observa: a versão publicada e o que a tela mostra.
 
 Sem nenhuma regra de atualização própria: quem confere e troca os arquivos é o update.ps1; quem corre a lista das
 etapas é o atualizar.py, num processo fora do observa. Aqui fica só o que o observa lê e mostra.

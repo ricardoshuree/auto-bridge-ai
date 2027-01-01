@@ -329,13 +329,14 @@ def test_pagina_le_os_dados_so_pelas_rotas_do_observa():
     pagina = observa.PAGINA.read_text(encoding="utf-8")
     rotas = set(re.findall(r'api\("([^"]+)"', pagina))
     assert rotas == {"/api/placares", "/api/placar/", "/api/etapas/", "/api/ciclo", "/api/bilhete", "/api/trilha", "/api/ao-vivo", "/api/terminal?",
-                     "/api/configuracoes", "/api/backlog", "/api/atualizacao"}  # fmt: skip
-    # todo GET passa pela função api(); os outros fetch são os quatro POST: o pedido de parada do painel da aba Ao vivo,
-    # a gravação da aba Configurações, o Conferir instalação e os pedidos da aba Update
-    assert pagina.count("fetch(") == 5
-    assert re.findall(r'fetch\("([^"]+)",\{method:"(\w+)"', pagina) == [("/api/parar", "POST"), ("/api/configuracoes", "POST"),
-                                                                    ("/api/doctor", "POST"), ("/api/atualizacao", "POST")]  # fmt: skip
-    assert pagina.count('method:"') == 4
+                     "/api/configuracoes", "/api/backlog", "/api/atualizacao", "/api/desempenho"}  # fmt: skip
+    # todo GET passa pela função api(); os outros fetch são os seis POST: o pedido de parada do painel da aba Ao vivo,
+    # a gravação da aba Configurações, o botão Liberar do Acesso pela rede, o Conferir instalação, os pedidos da aba
+    # Update e os do cartão Este computador
+    assert pagina.count("fetch(") == 7
+    assert re.findall(r'fetch\("([^"]+)",\{method:"(\w+)"', pagina) == [("/api/desempenho", "POST"), ("/api/parar", "POST"), ("/api/configuracoes", "POST"),
+                                                                    ("/api/firewall", "POST"), ("/api/doctor", "POST"), ("/api/atualizacao", "POST")]  # fmt: skip
+    assert pagina.count('method:"') == 6
 
 
 # ── Nada gravado, linha de comando, página sem endereço externo ──────────────
@@ -1220,9 +1221,13 @@ def test_rota_api_bilhete_so_get(servidor):
 
 
 def test_pagina_tem_a_aba_ciclo_do_rascunho():
+    """A aba Ciclo do desenho de desempenho_rascunho.html: Este computador, o gráfico e as listas fechadas; o fluxo
+    "Onde estamos" (com os Gates) fica só na aba Ao vivo."""
     pagina = observa.PAGINA.read_text(encoding="utf-8")
-    for marca in ('id="fluxo"', 'id="tab-lotes"', 'id="tab-status"', 'class="aqui-tag"', "Gate ", 'api("/api/ciclo")'):
+    for marca in ('id="pc-card"', 'id="g"', 'id="det"', 'data-g="d"', 'data-g="c"', 'data-g="v"', '<details id="c-listas">',
+                  'id="tab-lotes"', 'id="tab-status"', 'api("/api/ciclo")'):  # fmt: skip
         assert marca in pagina, marca
+    assert 'id="fluxo"' not in pagina
 
 
 # ── A aba Trilha e a rota /api/trilha ───────────────────────────────────────

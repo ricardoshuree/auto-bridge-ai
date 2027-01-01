@@ -65,8 +65,8 @@ def _ao_vivo(notas: Path, agora: str, vivo: bool = True) -> dict:
     return observa.Observa(notas, b"", vivo=lambda pid: vivo, agora=lambda: d).ao_vivo()
 
 
-def _placar(notas: Path, id_: str, inicio: str, fim: str, estado: str = "terminado") -> None:
-    p = {"execucao": {"id": id_, "etapa": "Fase 6", "lote": "1", "inicio": inicio, "fim": fim, "estado": estado},
+def _placar(notas: Path, id_: str, inicio: str, fim: str, estado: str = "terminado", lote: str = "1") -> None:
+    p = {"execucao": {"id": id_, "etapa": "Fase 6", "lote": lote, "inicio": inicio, "fim": fim, "estado": estado},
          "lote": {"custo_usd_equivalente": 5.0}}  # fmt: skip
     (notas / "placares" / f"{id_}.json").write_text(json.dumps(p), encoding="utf-8")
 
@@ -284,11 +284,17 @@ def test_faixa_null_com_menos_de_2_lotes_e_sem_a_execucao_atual(notas):
     assert _ao_vivo(notas, _h("18:01:00"))["faixa"] is None
     _placar(notas, "20261221-100000-aaaaaa", "2026-12-21T10:00:00-03:00", "2026-12-21T10:10:00-03:00")
     assert _ao_vivo(notas, _h("18:01:00"))["faixa"] is None  # 1 lote medido
-    _placar(notas, "20261221-120000-aaaaaa", "2026-12-21T12:00:00-03:00", "2026-12-21T12:20:00-03:00")
-    _placar(notas, "20261221-140000-aaaaaa", "2026-12-21T14:00:00-03:00", "2026-12-21T14:30:00-03:00", "erro")
+    _placar(notas, "20261221-120000-aaaaaa", "2026-12-21T12:00:00-03:00", "2026-12-21T12:20:00-03:00", lote="2")
+    _placar(notas, "20261221-140000-aaaaaa", "2026-12-21T14:00:00-03:00", "2026-12-21T14:30:00-03:00", "erro", lote="3")
     f = _ao_vivo(notas, _h("18:01:00"))["faixa"]
-    assert (f["min_s"], f["mediana_s"], f["max_s"], f["n"]) == (600, 900, 1200, 2)
-    # a própria execução, terminada, não entra na faixa dela
+    # a metade central (25% a 75%) com a mediana; a Sprint com erro fica fora
+    assert (f["p25_s"], f["mediana_s"], f["p75_s"], f["n"]) == (750, 900, 1050, 2)
+    assert f["custo"] == {"p25": 5.0, "mediana": 5.0, "p75": 5.0, "n": 2}
+    # a mesma Sprint com duas execuções (continuada) fica fora da faixa
+    _placar(notas, "20261221-160000-aaaaaa", "2026-12-21T16:00:00-03:00", "2026-12-21T16:05:00-03:00", lote="2")
+    assert _ao_vivo(notas, _h("18:01:00"))["faixa"] is None
+    (notas / "placares" / "20261221-160000-aaaaaa.json").unlink()
+    # a própria execução, terminada, sem Métricas ainda, não entra na faixa dela
     _execucao(notas, {"estado": "terminado", "inicio": _h("18:00:00"), "fim": _h("19:00:00")}, LOTE[:3])
     assert _ao_vivo(notas, _h("19:01:00"))["faixa"]["n"] == 2
 

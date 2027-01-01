@@ -111,7 +111,7 @@ def test_a_aba_e_a_ultima_do_menu_com_o_sino_que_some(pagina):
     r = js(p, """(()=>{const a=[...document.querySelectorAll('nav a')],s=document.getElementById('u-sino');
       return {ordem:a.map(x=>x.firstChild.textContent),on:document.querySelector('nav a.on').dataset.aba,sino:!s.hidden&&s.textContent,
         titulo:s.title,nome:s.getAttribute('aria-label'),papel:s.getAttribute('role'),visivel:getComputedStyle(document.getElementById('aba-update')).display}})()""")
-    assert r["ordem"] == ["Ao vivo", "Ciclo", "Terminal", "Trilha", "Métricas", "Backlog", "Configurações", "Update"], r
+    assert r["ordem"] == ["Ao vivo", "Ciclo", "Terminal", "Trilha", "Métricas", "Backlog", "Configurações", "Upgrade"], r
     assert r["on"] == "update" and r["sino"] == "🔔" and r["titulo"] == "Há versão nova para instalar", r
     assert r["nome"] == "há versão nova para instalar" and r["papel"] == "img" and r["visivel"] != "none", r
     _estado(p, "pronto")

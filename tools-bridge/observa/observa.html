@@ -38,6 +38,20 @@ tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
 .aba[hidden]{display:none}
 /* aba Ciclo */
 #aba-ciclo .card{margin-bottom:12px}#aba-ciclo .esc{margin-bottom:10px}
+/* a aba Ciclo nova (desenho aprovado: docs\planejamento\desempenho_rascunho.html): Este computador, o gráfico do esperado e do realizado e as listas fechadas */
+#aba-ciclo .bt{font:inherit;border-radius:8px;border:1px solid var(--ln);background:var(--card);color:var(--tx);padding:9px 16px;cursor:pointer}#aba-ciclo .bt.p{background:var(--run);border-color:var(--run);color:#fff;font-weight:600}#aba-ciclo .bt:focus-visible{outline:2px solid var(--run);outline-offset:2px}#aba-ciclo .bt:disabled{opacity:.5;cursor:default}
+@media(prefers-color-scheme:dark){#aba-ciclo .bt.p{color:#0c1320}#aba-ciclo .sg .bt[aria-pressed=true]{color:#0c1320}}
+#aba-ciclo .sg{display:flex;gap:4px;margin:0 0 8px;flex-wrap:wrap}#aba-ciclo .sg .bt{padding:5px 12px;border-radius:6px;font-size:13px}#aba-ciclo .sg .bt[aria-pressed=true]{background:var(--run);border-color:var(--run);color:#fff}
+#aba-ciclo .gnav{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin:0 0 6px;font-size:12px}#aba-ciclo .gnav .bt{padding:3px 10px;font-size:12px}
+#g{overflow-x:auto}#g svg{min-width:640px;display:block}#g svg text{font:12px "Segoe UI",system-ui,sans-serif;fill:var(--mut)}#g g[data-s]{cursor:pointer;outline:none}
+#g g:focus-visible .al,#g g.sel .al{stroke:var(--tx);stroke-width:1.5}#g g.sel text{fill:var(--fosforo);font-weight:700;font-size:14px}
+#dica{min-height:18px;font-size:13px;color:var(--tx)}#gsem{padding:18px 0;color:var(--mut)}
+#det:empty{display:none}#det{border-top:1px solid var(--ln);margin-top:14px;padding-top:12px}#det h4{margin:0;font-size:16px}#det ul{list-style:none;margin:6px 0 12px;padding:0}#det li{padding:3px 0;display:flex;gap:8px}#det h5{margin:12px 0 0;font-size:12px;color:var(--mut);font-weight:600}#det p{margin:4px 0;max-width:90ch;overflow-wrap:anywhere}
+#aba-ciclo details>summary{cursor:pointer;font-size:13px;color:var(--mut)}#aba-ciclo details>summary:focus-visible{outline:2px solid var(--run);outline-offset:2px}#aba-ciclo .mais{margin-top:6px}
+#aba-ciclo .sd{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px;align-items:center}#aba-ciclo .sd .vx{font-size:34px;font-weight:600;line-height:1}#aba-ciclo .sd h4{margin:0 0 2px;font-size:15px}#aba-ciclo .sd .bts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+#aba-ciclo .card.w{border-color:var(--warn);background:var(--warnbg)}#aba-ciclo .card.o{border-color:var(--ok);background:var(--okbg)}#aba-ciclo .card.e{border-color:var(--err);background:var(--errbg)}
+#aba-ciclo .pz{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:6px 10px;padding:9px 0;border-top:1px solid var(--ln);align-items:start}#aba-ciclo .pz b{font-weight:600}#aba-ciclo .pz .sub{grid-column:2}#aba-ciclo .pz .st{font-size:12px;text-align:right}
+@media(max-width:720px){#aba-ciclo .sd{grid-template-columns:minmax(0,1fr)}#aba-ciclo .sd .bts{justify-content:stretch}#aba-ciclo .sd .bts .bt{flex:1}#aba-ciclo .gnav{justify-content:space-between}#aba-ciclo .gnav .bt{white-space:nowrap}#aba-ciclo .gnav #g-pag{flex:1;text-align:center}}
 .fluxo{display:flex;align-items:stretch;overflow-x:auto;padding:10px 0 4px}
 #aba-ciclo .fase{display:block;min-width:118px;flex:1;background:var(--bg);border:1px solid var(--ln);border-radius:10px;padding:10px;position:relative;font-size:14px}
 #aba-ciclo .fase.aqui{outline:2px solid var(--run);background:var(--card)}
@@ -89,6 +103,8 @@ tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
 .itens{display:grid;grid-template-columns:repeat(var(--n,6),minmax(0,1fr));gap:4px}.it{min-width:0}.it i{display:block;height:10px;border-radius:3px;background:var(--esp);border:1px solid var(--ln)}
 .it.v-ok i{background:var(--ok);border-color:var(--ok)}.it.v-run i{background:var(--run);border-color:var(--run)}.it.v-err i{background:var(--err);border-color:var(--err)}.it.v-esp i{background:var(--warn);border-color:var(--warn)}
 .it span,.it small{padding-right:8px}.it span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:12px;margin-top:5px;color:var(--mut)}.it.v-run span,.it.v-err span,.it.v-esp span{color:var(--tx);font-weight:600}.it small{font-size:11px;color:var(--mut)}
+/* a previsão de cada tarefa (desenho aprovado: docs\planejamento\desempenho_rascunho.html) */
+.it .est{display:block;font-size:12px;margin-top:3px;color:var(--mut);font-weight:400}.it.v-run .est{color:var(--run);font-weight:600}.it.late i{background:var(--warn);border-color:var(--warn)}.it.late .est{color:var(--warn);font-weight:600}
 .rel{margin-top:14px;display:grid;grid-template-columns:auto 1fr;gap:6px 16px;align-items:center}.rel .n{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
 #aba-ao-vivo .pista{position:relative;height:14px;background:var(--esp);border-radius:4px}#aba-ao-vivo .pista .d{position:absolute;inset:0 auto 0 0;background:var(--run);border-radius:4px 0 0 4px}#aba-ao-vivo .pista .f{position:absolute;top:-3px;bottom:-3px;border:1px dashed var(--mut);border-radius:4px}#aba-ao-vivo .pista .m{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--tx)}
 .ags{display:grid;gap:12px;grid-template-columns:repeat(var(--n,1),minmax(0,1fr))}
@@ -234,28 +250,33 @@ tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
 .u-sino{margin-left:6px}.u-sino[hidden]{display:none}#cs .agi{margin-top:10px}
 </style></head><body>
 <header><h1>observa</h1><span class="proj" id="proj"><span class="nm" id="nome">__PROJETO__</span></span>
-<nav><a href="#ao-vivo" data-aba="ao-vivo">Ao vivo</a><a href="#ciclo" data-aba="ciclo">Ciclo</a><a href="#terminal" data-aba="terminal">Terminal</a><a href="#trilha" data-aba="trilha">Trilha</a><a href="#placar" data-aba="placar">Métricas</a><a href="#backlog" data-aba="backlog">Backlog</a><a href="#config" data-aba="config">Configurações</a><a href="#update" data-aba="update">Update<span class="u-sino" id="u-sino" role="img" title="Há versão nova para instalar" aria-label="há versão nova para instalar" hidden>🔔</span></a></nav></header>
+<nav><a href="#ao-vivo" data-aba="ao-vivo">Ao vivo</a><a href="#ciclo" data-aba="ciclo">Ciclo</a><a href="#terminal" data-aba="terminal">Terminal</a><a href="#trilha" data-aba="trilha">Trilha</a><a href="#placar" data-aba="placar">Métricas</a><a href="#backlog" data-aba="backlog">Backlog</a><a href="#config" data-aba="config">Configurações</a><a href="#update" data-aba="update">Upgrade<span class="u-sino" id="u-sino" role="img" title="Há versão nova para instalar" aria-label="há versão nova para instalar" hidden>🔔</span></a></nav></header>
 <main>
 <section class="aba" id="aba-ao-vivo">
 <div class="vbar"><span class="sub" id="avisado"></span><button id="avisar" type="button" hidden>Avisar neste navegador</button></div>
 <div id="painel"><section class="card pn" id="pn" hidden><div id="pn-al" role="alert"></div><div class="plin"><div id="pn-v"></div><div id="pn-t"></div><div id="pn-bt"></div></div><div id="pn-x" aria-live="polite"></div></section></div>
 <div id="onde"></div>
 <div id="vivo"></div>
-<div class="nota">Fontes: estado.json, eventos.jsonl e custo.json da execução mais recente, andamento.md e as execuções terminadas (faixa medida), pela rota /api/ao-vivo, pedida a cada 2 s. O bloco "Onde estamos" segue a mesma regra da aba Ciclo (bilhetes do ponte.md, Métricas, estado.json, os Itens do Backlog da linha Card do bilhete no quadro do Backlog.md e o resultado da revisão do chat em bridge-notes\revisoes\); as tarefas vêm do andamento.md e os tempos, do estado.json e dos commits da execução; o ponte.md só é relido quando muda. No passo 2, o resumo do bilhete do chat vem nessa mesma rota; o bilhete inteiro, só pela rota /api/bilhete, só de leitura, pedida no clique. "Pensando" é o tempo entre um resultado e a ação seguinte do mesmo agente. O custo corre durante a Sprint: cada resposta do modelo traz o seu custo, somado neste computador (nada sai dele); no fim, a soma é conferida com o custo final do Agent SDK. O botão Parar só aparece no computador onde o observa roda. Nenhum número aqui é estimado.</div>
+<div class="nota">Fontes: estado.json, eventos.jsonl e custo.json da execução mais recente, andamento.md e as execuções terminadas (faixa medida), pela rota /api/ao-vivo, pedida a cada 2 s. O bloco "Onde estamos" lê os bilhetes do ponte.md, as Métricas, o estado.json, os Itens do Backlog da linha Card do bilhete no quadro do Backlog.md e o resultado da revisão do chat em bridge-notes\revisoes\; as tarefas vêm do andamento.md e os tempos, do estado.json e dos commits da execução; o ponte.md só é relido quando muda. No passo 2, o resumo do bilhete do chat vem nessa mesma rota; o bilhete inteiro, só pela rota /api/bilhete, só de leitura, pedida no clique. "Pensando" é o tempo entre um resultado e a ação seguinte do mesmo agente. O custo corre durante a Sprint: cada resposta do modelo traz o seu custo, somado neste computador (nada sai dele); no fim, a soma é conferida com o custo final do Agent SDK. O botão Parar só aparece no computador onde o observa roda. A previsão embaixo de cada tarefa e a faixa do esperado vêm das Sprints terminadas deste projeto (em bridge-notes\placares\): a duração de cada tarefa pela hora do último commit dela, na mesma posição, a mais comum (mediana) e do 10º ao 90º percentil, com pelo menos 8 medidas; a faixa da Sprint é a metade central das 20 últimas. Fora a previsão, que é uma conta sobre o que já aconteceu, nenhum número aqui é estimado.</div>
 </section>
 <section class="aba" id="aba-ciclo" hidden>
 <div class="aviso" id="caviso" hidden></div>
-<div class="card"><h3>Onde estamos</h3><div class="esc">Sprint · ponte.md e Métricas · <span id="clote"></span></div>
-<div class="fluxo" id="fluxo"></div><div class="sub" style="margin-top:8px" id="cagora"></div></div>
-<div class="grid g2">
+<div class="card" id="pc-card"><h3>Este computador</h3><div id="pc" style="margin-top:8px"><div class="sub">lendo a última medida…</div></div></div>
+<div id="pc-ps"></div>
+<div class="card"><h3>Esperado e realizado, por Sprint</h3><div class="sg" role="group" aria-label="O que mostrar" style="margin-top:8px"><button class="bt" type="button" data-g="d" aria-pressed="true">Duração</button><button class="bt" type="button" data-g="c" aria-pressed="false">Custo</button><button class="bt" type="button" data-g="v" aria-pressed="false">Velocidade</button></div>
+<div class="gnav" id="gnav" hidden><button class="bt" type="button" id="g-ant">← anteriores</button><span id="g-pag" class="sub"></span><button class="bt" type="button" id="g-prox">mais recentes →</button></div>
+<div id="g"></div><div id="dica" aria-live="polite"></div>
+<div class="leg" style="flex-wrap:wrap"><span><i style="background:var(--run);width:10px;border-radius:50%"></i>dentro ou abaixo do esperado</span><span><i style="background:var(--warn);width:10px;transform:rotate(45deg);border-radius:1px"></i>acima do esperado</span><span><i style="background:var(--esp)"></i>esperado</span><span id="gm"></span></div><div class="fonte" id="gf"></div><div id="det" aria-live="polite"></div></div>
+<div class="card"><details id="c-listas"><summary>Ver as listas: Sprints por etapa e status das tarefas (as 10 últimas, com "mostrar mais")</summary>
+<div class="grid g2" style="margin-top:10px">
  <div class="card"><h3>Sprints por etapa</h3><div class="esc">etapa · ponte.md, andamento.md e Métricas</div>
- <table><thead><tr><th>Etapa</th><th class="n">Sprints</th><th class="n">Pela ponte</th><th class="n">Colados</th><th class="n">Com Métricas</th></tr></thead><tbody id="tab-lotes"></tbody></table>
+ <table><thead><tr><th>Etapa</th><th class="n">Sprints</th><th class="n">Pela ponte</th><th class="n">Colados</th><th class="n">Com Métricas</th></tr></thead><tbody id="tab-lotes"></tbody></table><button class="bt mais" type="button" id="mais-lotes" hidden>mostrar mais</button>
  <div class="fonte">pela ponte: bilhete do chat no ponte.md com execução · colados: linhas "(colado)" do andamento.md · com Métricas: Métricas gravadas</div></div>
  <div class="card"><h3>Status das tarefas por Sprint</h3><div class="esc">Sprint · STATUS POR ITEM do bilhete de volta</div>
- <table><thead><tr><th>Sprint</th><th class="n">DONE</th><th class="n">Com ressalva</th><th class="n">Precisa contexto</th><th class="n">Bloqueado</th></tr></thead><tbody id="tab-status"></tbody></table>
+ <table><thead><tr><th>Sprint</th><th class="n">DONE</th><th class="n">Com ressalva</th><th class="n">Precisa contexto</th><th class="n">Bloqueado</th></tr></thead><tbody id="tab-status"></tbody></table><button class="bt mais" type="button" id="mais-status" hidden>mostrar mais</button>
  <div class="fonte">toda Sprint com bilhete de volta, na ordem do ponte.md · "—": o bilhete de volta não tem a seção STATUS POR ITEM (passe o mouse para ver o motivo)</div></div>
-</div>
-<div class="nota">Diagrama: as 7 etapas e os 3 Gates de knowledge-bridge\ciclo\ciclo.md. Cores: as aprovadas nas Métricas; passe o mouse sobre a etapa ou o Gate para ver a razão. O Gate 3 fica cinza até a revisão do chat sem correção obrigatória, âmbar quando a vez é sua (revisado, à espera do seu aprovado) e verde com o bilhete de volta, nada rodando nem esperando e todos os Itens do Backlog da linha Card do bilhete na coluna de "Entregue" do quadro (kanban.etapas.entregue). O resultado da revisão vem de bridge-notes\revisoes\, gravado pelo chat: em revisão, revisado ou com correção. A aba Ao vivo mostra o mesmo bloco, pela mesma regra. No passo 2, passe o mouse para o resumo do bilhete do chat da Sprint (rota /api/ciclo) e clique para lê-lo inteiro (rota /api/bilhete, só de leitura, pedida no clique). Nenhum número aqui é estimado.</div>
+</div></details></div>
+<div class="nota">Este computador: a última medida da velocidade da ponte (o mesmo trabalho curto pela ponte e direto, gravado no começo de cada Sprint, ou medido de novo aqui); o Ajustar e o Desfazer só aparecem no computador onde o observa roda. O gráfico: um ponto por Sprint terminada, pelas Métricas gravadas; o esperado é a metade central das Sprints mostradas (do 25º ao 75º percentil; nas 20 últimas, a mesma faixa da aba Ao vivo) e o tracejado, a mais comum (a mediana); o losango âmbar está acima do esperado. Sprint que parou no meio ou foi continuada fica fora do gráfico e da faixa, e a nota embaixo dele diz quais foram. Clique numa Sprint (ou Tab e Enter) para ver o que foi feito nela: o bilhete do chat, o status no bilhete de volta e o resultado da revisão do chat, só do que está gravado. O fluxo "Onde estamos" fica na aba Ao vivo. Nenhum número aqui é estimado.</div>
 </section>
 <section class="aba" id="aba-terminal" hidden>
 <div class="aviso" id="tm-erro" hidden></div>
@@ -339,12 +360,12 @@ tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
  <div class="sub" id="dr-fora" hidden>De outro aparelho, a conferência não roda: ela só roda no computador onde o observa está.</div>
  <div id="dr-res" aria-live="polite"></div>
 </section>
-<section class="card" id="cs" hidden><h2>Update</h2><div class="sub">Saber se há versão nova do auto-bridge. Para atualizar, use a aba <a href="#update">Update</a>.</div>
+<section class="card" id="cs" hidden><h2>Upgrade</h2><div class="sub">Saber se há versão nova do auto-bridge. Para atualizar, use a aba <a href="#update">Upgrade</a>.</div>
  <label class="agi"><input type="checkbox" id="cs-op"><span><b>Conferir sozinho</b> <i class="et" id="cs-et"></i><small>Uma vez por dia, o observa lê no GitHub público qual é a versão mais nova. O pedido não leva nada deste projeto: nem nome, nem caminho, nem a versão instalada. Desligado, nenhuma consulta sai. De outro aparelho, só dá para olhar.</small></span></label>
  <div id="cs-msg" aria-live="polite"></div>
 </section>
 <section class="card" id="rd"><h2>Acesso pela rede</h2><div class="sub">Para abrir esta tela no celular ou em outro computador do mesmo Wi-Fi.</div>
- <label class="agi"><input type="checkbox" id="rd-op"><span><b>Permitir abrir pela rede</b> <i class="et" id="rd-et"></i><small>Quem estiver no mesmo Wi-Fi vê a tela, sem senha, inclusive a conversa da aba Terminal. De outro aparelho, só dá para olhar.</small></span></label>
+ <label class="agi"><input type="checkbox" id="rd-op"><span><b>Permitir abrir pela rede</b> <i class="et" id="rd-et"></i><small>Ao salvar ligado, o Windows pede uma vez, numa janela de administrador, a liberação do firewall para esta porta. Ao salvar, o observa reinicia sozinho, e esta página volta sozinha.</small></span></label>
  <div id="rd-erro" aria-live="polite"></div>
  <div class="sub rd-agora" id="rd-agora"></div>
  <div id="rd-dif"></div>
@@ -353,7 +374,7 @@ tr.tot td{font-weight:600;border-top:2px solid var(--ln)}
  <div class="acao" id="rd-acao"><button class="p" id="rd-salvar" type="button" disabled>Salvar</button><button id="rd-desc" type="button" disabled>Descartar</button><span class="sub" id="rd-res"></span></div>
 </section>
 <span class="cf-so" id="cf-so" role="status"></span>
-<div class="nota">Fonte: bridge.yaml e as Métricas gravadas (custo de cada Sprint: a soma dos custos próprios das execuções dela), pela rota /api/configuracoes, pedida a cada 5 s com esta aba aberta. Ao salvar, só o bridge.yaml é gravado, com backup em x_backup\observa\. Salvar só funciona no computador onde o observa roda. Conferir instalação roda o doctor.ps1 deste auto-bridge (rota /api/doctor) só quando você clica, neste computador: o mesmo resultado do doctor no terminal. Acesso pela rede: a opção fica em execucao.rede_observa e vale quando o observa reinicia (o start.ps1 lê); o firewall do Windows é só lido, neste computador, com esta aba aberta, e nunca alterado.</div>
+<div class="nota">Fonte: bridge.yaml e as Métricas gravadas (custo de cada Sprint: a soma dos custos próprios das execuções dela), pela rota /api/configuracoes, pedida a cada 5 s com esta aba aberta. Ao salvar, o bridge.yaml é gravado, com backup em x_backup\observa\. Salvar só funciona no computador onde o observa roda. Conferir instalação roda o doctor.ps1 deste auto-bridge (rota /api/doctor) só quando você clica, neste computador: o mesmo resultado do doctor no terminal. Acesso pela rede: a opção fica em execucao.rede_observa e vale quando o observa reinicia (o start.ps1 lê); ao salvar, ele reinicia sozinho (start.ps1 restart, por um processo fora dele, o mesmo caminho da aba Upgrade), e a página volta sozinha; o firewall do Windows é lido neste computador, com esta aba aberta, e só muda pelo tools-bridge\observa\firewall.ps1, numa janela de administrador do Windows: ao salvar a rede ligada (uma vez) ou no botão Liberar (rota /api/firewall).</div>
 </section>
 <section class="aba" id="aba-update" hidden>
 <div class="u-f e" id="u-msg" role="alert" hidden></div>
@@ -464,22 +485,102 @@ async function mostra(id){
  $("o6tempo").textContent=durs.every(x=>x!=null)?seg(durs.reduce((s,x)=>s+x,0))+" (fim − início, relógio da ponte)":"— (Métricas sem início ou fim)";
 }
 // ── Aba Ciclo: /api/ciclo ──
-const corOk=c=>CORES.includes(c)?c:"none";
+let CH=null,CG="d",CPAG=0,CSEL=null,CROL=null,CMAIS={lotes:false,status:false};const C_JAN=20,C_LISTA=10;
 async function ciclo(){let c;try{c=await api("/api/ciclo")}catch(e){const a=$("caviso");a.textContent="Não li o ciclo: "+e.message;a.hidden=false;return}
- $("caviso").hidden=true;const ag=c.agora||{};
- $("clote").textContent=c.lote?"Sprint mostrada: "+vSp(c.lote.etapa,c.lote.lote)+" (a última do ponte.md)":"nenhuma Sprint (sem bilhete no ponte.md nem execução)";
- BIL.ciclo=c.bilhete||null;
- const caixa=f=>`<div class="fase${ag.n===f.n?" aqui":""}"${f.n===2&&vBilOk(c.bilhete)?vBilAttr("ciclo",c.bilhete,f.n+" · "+f.nome,f.razao):` title="${esc(f.razao)}"`}>${ag.n===f.n?'<span class="aqui-tag">agora</span>':""}<div class="t"><span class="dot ${corOk(f.cor)}"></span>${f.n} · ${esc(f.nome)}</div><div class="w">${esc(f.onde)}</div><div class="o"><b>${esc(f.o.codigo)}</b> · <span class="${f.o.tipo==="—"?"fonte-no":"fonte-ok"}">${f.o.tipo==="—"?"— ":esc(f.o.tipo)+": "}${esc(f.o.texto)}</span></div></div>`;
- const portao=p=>`<div class="portao${p.cor==="ok"?" pok":p.cor==="warn"?" pesp":""}" title="${esc(p.razao)}"><b></b>Gate ${p.n}<br>${esc(p.nome)}</div>`;
- $("fluxo").innerHTML=(c.fases||[]).map(f=>{const p=(c.portoes||[]).find(x=>x.depois===f.n);return caixa(f)+(p?portao(p):f.n<6?'<div class="seta">→</div>':"")}).join("");
- const ressalvas=(c.fases||[]).filter(f=>f.cor==="warn"||f.cor==="err").map(f=>"o ponto "+f.n+" está "+(f.cor==="warn"?"âmbar":"vermelho")+": "+f.razao);
- const pt=c.portoes||[];
- $("cagora").textContent="\"agora\": "+(ag.n==null?"sem marcador ("+ag.razao+")":ag.razao)+". "+ressalvas.map(s=>s[0].toUpperCase()+s.slice(1)+". ").join("")+
-  (pt.length?"Gates 1 e 2 "+(pt[0].cor==="ok"?"verdes: ":"cinza: ")+pt[0].razao+"; Gate 3 "+({ok:"verde",warn:"âmbar"}[pt[2].cor]||"cinza")+": "+pt[2].razao+".":"");
- const n=v=>`<td class="n">${int(v)}</td>`;
- $("tab-lotes").innerHTML=(c.lotes_por_etapa||[]).map(x=>`<tr><td>${esc(vEt(x.etapa))}</td>${n(x.lotes)}${n(x.pela_ponte)}${n(x.colados)}${n(x.com_placar)}</tr>`).join("")||'<tr><td colspan="5" class="cinza">— (nenhuma Sprint no ponte.md, no andamento.md ou nas Métricas)</td></tr>';
- $("tab-status").innerHTML=(c.status_por_lote||[]).map(x=>{const sem=x.motivo?` title="${esc(x.motivo)}"`:"",c4=v=>x.motivo?`<td class="n cinza"${sem}>—</td>`:n(v);return`<tr title="${x.motivo?esc(x.motivo):"bilhete de volta na linha "+x.linha+" do ponte.md"}"><td>${esc(vSp(x.etapa,x.lote))}</td>${c4(x.DONE)}${c4(x.DONE_WITH_CONCERNS)}${c4(x.NEEDS_CONTEXT)}${c4(x.BLOCKED)}</tr>`}).join("")||'<tr><td colspan="5" class="cinza">— (nenhum bilhete de volta no ponte.md)</td></tr>';
-}
+ $("caviso").hidden=true;CH=c.historico&&typeof c.historico==="object"?c.historico:{sprints:[],fora:[]};
+ if(CSEL&&!(CH.sprints||[]).some(s=>s.id===CSEL))CSEL=null;cDes();cListas(c);if(typeof pcPuxa==="function")pcPuxa()}
+const cUs=x=>"US$ "+vUs2(x),cMin=s=>vNum(s)?Math.round(s/60)+" min":"—",cVx=x=>vNum(x)?x.toFixed(1).replace(".",",")+"×":"—";
+const C_G={d:{nome:"Duração",v:s=>s.duracao_s,u:cMin},c:{nome:"Custo",v:s=>s.custo_usd,u:cUs},
+ v:{nome:"Velocidade",v:s=>s.velocidade,u:cVx,fx:()=>({lo:.8,hi:1.5,md:1})}};
+const cCurto=s=>s&&s.etapa&&s.lote!=null?String(s.lote):"?";
+// só as do intervalo mostrado: do início da primeira Sprint da página ao da primeira depois dela (na página mais antiga, tudo
+// o que vem antes; na mais recente, tudo o que vem depois); sem início legível, só na página mais recente
+function cForaTxt(lo,hi){const t=z=>Date.parse(z&&z.inicio||""),f=(CH.fora||[]).filter(z=>z&&z.nome&&(isNaN(t(z))?hi==null:(lo==null||t(z)>=lo)&&(hi==null||t(z)<hi)));if(!f.length)return"";return" Fora do gráfico e da faixa: "+f.map(z=>z.nome+" ("+z.motivo+")").join("; ")+"."}
+const cQt=(a,p)=>{a=[...a].sort((x,y)=>x-y);const i=(a.length-1)*p,b=Math.floor(i);return a[b]+(a[Math.min(b+1,a.length-1)]-a[b])*(i-b)};
+function cDes(){const k=CG,g=C_G[k],h=CH,todas=(h.sprints||[]).filter(s=>vNum(g.v(s)));
+ document.querySelectorAll("#aba-ciclo [data-g]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.g===k)));
+ const pags=Math.max(1,Math.ceil(todas.length/C_JAN));CPAG=Math.min(Math.max(CPAG,0),pags-1);
+ const fim=todas.length-CPAG*C_JAN,ini=Math.max(0,fim-C_JAN),s=todas.slice(ini,fim);
+ const fLo=ini>0&&s.length?Date.parse(s[0].inicio||""):null,fHi=fim<todas.length?Date.parse(todas[fim].inicio||""):null,foraTxt=()=>cForaTxt(isNaN(fLo)?null:fLo,isNaN(fHi)?null:fHi);
+ const vj=s.map(g.v),fx=k==="v"?g.fx(h):vj.length>=2?{lo:cQt(vj,.25),hi:cQt(vj,.75),md:cQt(vj,.5)}:null;  // a metade central das Sprints mostradas (nas 20 últimas, a mesma da aba Ao vivo)
+ $("gnav").hidden=todas.length<=C_JAN;$("g-ant").disabled=ini<=0;$("g-prox").disabled=CPAG===0;
+ $("g-pag").textContent=s.length?"Sprints "+cCurto(s[0])+" a "+cCurto(s[s.length-1])+" de "+todas.length:"";
+ if(!s.length||!fx){const sem=k==="v"?(h.velocidade_desde?"Nenhuma Sprint terminada tem a medida da velocidade ainda: ela existe desde a "+h.velocidade_desde+" (o executor mede no começo de cada Sprint).":"A velocidade ainda não foi medida: a próxima Sprint mede no começo."):"Sem Sprints terminadas com Métricas gravadas para mostrar"+(s.length?" (menos de 2 para a faixa).":".");
+  $("g").innerHTML=`<div id="gsem">${vEsc(sem)}</div>`;$("gm").textContent="";$("gf").textContent=foraTxt().trim();$("dica").textContent="";cAbre(CSEL);return}
+ const vs=s.map(g.v),W=1080,H=270,L=80,R=16,T=12,B=40,mx=Math.max(...vs,fx.hi)*1.12,y=v=>T+(H-T-B)*(1-v/mx),x=i=>L+30+(W-L-R-60)*(s.length<2?.5:i/(s.length-1));
+ let o=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${vEsc(g.nome+" realizado por Sprint; esperado de "+g.u(fx.lo)+" a "+g.u(fx.hi))}"><rect x="${L}" y="${y(fx.hi)}" width="${W-L-R}" height="${Math.max(0,y(fx.lo)-y(fx.hi))}" fill="var(--esp)"/>`;
+ const un=k==="d"?60:1,ps=[.1,.2,.5,1,2,5,10,20,25,50,100].map(z=>z*un).find(z=>mx/z<=5)||mx/4;for(let v=0;v<mx;v+=ps)o+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--ln)"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${vEsc(g.u(v))}</text>`;
+ o+=`<line x1="${L}" x2="${W-R}" y1="${y(fx.md)}" y2="${y(fx.md)}" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="6 4"/>`;
+ s.forEach((q,i)=>{const v=vs[i],acima=v>fx.hi,t=q.nome+" · "+g.u(v)+" · esperado "+g.u(fx.lo)+" a "+g.u(fx.hi);
+  o+=`<g tabindex="0" role="button" aria-label="${vEsc(t)}" data-s="${vEsc(q.id)}" data-t="${vEsc(t)}"${q.id===CSEL?' class="sel" aria-pressed="true"':' aria-pressed="false"'}><rect x="${x(i)-20}" y="${T}" width="40" height="${H-T-16}" fill="transparent"/>`+(acima?`<rect class="al" x="${x(i)-6}" y="${y(v)-6}" width="12" height="12" transform="rotate(45 ${x(i)} ${y(v)})" fill="var(--warn)" stroke="var(--card)" stroke-width="2"/>`:`<circle class="al" cx="${x(i)}" cy="${y(v)}" r="7" fill="var(--run)" stroke="var(--card)" stroke-width="2"/>`)+`<text x="${x(i)}" y="${H-18}" text-anchor="middle">${vEsc(cCurto(q))}</text></g>`});
+ // na tela estreita o gráfico rola de lado: abre à direita, nas Sprints mais recentes; no redesenho da mesma página, fica onde estava
+ const gEl=$("g"),gk=k+"|"+CPAG,gx=gEl.scrollLeft;gEl.innerHTML=o+`<text x="${(W+L)/2}" y="${H-2}" text-anchor="middle">Sprint</text></svg>`;gEl.scrollLeft=gk===CROL?gx:gEl.scrollWidth;CROL=gk;
+ $("gm").textContent="tracejado: o mais comum, "+g.u(fx.md)+" · esperado: "+g.u(fx.lo)+" a "+g.u(fx.hi);
+ $("gf").textContent=(k==="v"?"1,0× quer dizer que a ponte anda igual ao caminho direto; de 1,5× para cima, o observa avisa. ":k==="c"?"Em dólar equivalente, o custo próprio de cada Sprint, sem o revisor. Esperado: a metade central das Sprints mostradas. ":"Duração = fim − início de cada Sprint. Esperado: a metade central das Sprints mostradas. ")+foraTxt().trim();
+ $("dica").textContent="Clique numa Sprint para ver o que foi feito nela.";
+ document.querySelectorAll("#g g[data-s]").forEach(e=>{const f=()=>$("dica").textContent=e.dataset.t;e.onmouseenter=f;e.onfocus=f;e.onclick=()=>cAbre(e.dataset.s);e.onkeydown=ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();cAbre(e.dataset.s)}}});
+ cAbre(CSEL)}
+const C_ST={DONE:["✓","verde",""],DONE_WITH_CONCERNS:["!","amb"," · com ressalva"],NEEDS_CONTEXT:["?","amb"," · precisa de contexto"],BLOCKED:["–","cinza"," · não feita"]};
+function cAbre(id){CSEL=id||null;document.querySelectorAll("#g g[data-s]").forEach(e=>{const on=e.dataset.s===CSEL;e.classList.toggle("sel",on);e.setAttribute("aria-pressed",String(on))});
+ const o=$("det");if(!CSEL){o.innerHTML="";return}const q=(CH.sprints||[]).find(s=>s.id===CSEL);if(!q){o.innerHTML="";return}
+ const NR="não registrado",cs=(Array.isArray(q.cards)?q.cards:[]).join(", ");
+ const rev=vNum(q.correcoes)?(q.correcoes?q.correcoes+(q.correcoes>1?" correções pedidas":" correção pedida")+" na revisão":"revisão sem correção"):"revisão: "+NR;
+ const its=(Array.isArray(q.tarefas)?q.tarefas:[]).filter(z=>z&&typeof z==="object");
+ o.innerHTML=`<h4>${vEsc(q.nome)}${cs?" · "+vEsc(cs):""}</h4><div class="sub">${vEsc(cMin(q.duracao_s))} · ${vNum(q.custo_usd)?vEsc(cUs(q.custo_usd)):"custo "+NR}${vNum(q.velocidade)?" · velocidade "+vEsc(cVx(q.velocidade)):""} · ${vEsc(rev)}</div><p>${q.assunto?vEsc(q.assunto.charAt(0).toUpperCase()+q.assunto.slice(1)):"Assunto "+NR+"."}</p><h5>O que foi implementado</h5>`+
+  (its.length?`<ul>${its.map(z=>{const m=C_ST[z.status]||["–","cinza",z.status?" · "+z.status:" · status "+NR];return`<li><span class="${m[1]}">${m[0]}</span><span>${vEsc(z.n)}. ${vEsc(z.titulo)}${vEsc(m[2])}</span></li>`}).join("")}</ul>`:`<p class="sub">Tarefas ${NR} (sem o bilhete do chat desta Sprint no ponte.md).</p>`)+
+  `<h5>Registro importante</h5><p${q.nota?"":' class="sub"'}>${q.nota?vEsc(q.nota):NR[0].toUpperCase()+NR.slice(1)+" (sem a nota da revisão do chat)."}</p>`}
+document.querySelectorAll("#aba-ciclo [data-g]").forEach(b=>b.onclick=()=>{CG=b.dataset.g;CPAG=0;cDes()});
+$("g-ant").onclick=()=>{CPAG++;cDes()};$("g-prox").onclick=()=>{CPAG--;cDes()};
+function cListas(c){const n=v=>`<td class="n">${int(v)}</td>`,ult=(a,k)=>CMAIS[k]?a:a.slice(-C_LISTA);
+ const lotes=c.lotes_por_etapa||[],st=c.status_por_lote||[];
+ $("tab-lotes").innerHTML=ult(lotes,"lotes").map(x=>`<tr><td>${esc(vEt(x.etapa))}</td>${n(x.lotes)}${n(x.pela_ponte)}${n(x.colados)}${n(x.com_placar)}</tr>`).join("")||'<tr><td colspan="5" class="cinza">— (nenhuma Sprint no ponte.md, no andamento.md ou nas Métricas)</td></tr>';
+ $("tab-status").innerHTML=ult(st,"status").map(x=>{const sem=x.motivo?` title="${esc(x.motivo)}"`:"",c4=v=>x.motivo?`<td class="n cinza"${sem}>—</td>`:n(v);return`<tr title="${x.motivo?esc(x.motivo):"bilhete de volta na linha "+x.linha+" do ponte.md"}"><td>${esc(vSp(x.etapa,x.lote))}</td>${c4(x.DONE)}${c4(x.DONE_WITH_CONCERNS)}${c4(x.NEEDS_CONTEXT)}${c4(x.BLOCKED)}</tr>`}).join("")||'<tr><td colspan="5" class="cinza">— (nenhum bilhete de volta no ponte.md)</td></tr>';
+ $("mais-lotes").hidden=CMAIS.lotes||lotes.length<=C_LISTA;$("mais-status").hidden=CMAIS.status||st.length<=C_LISTA;
+ $("mais-lotes").onclick=()=>{CMAIS.lotes=true;cListas(c)};$("mais-status").onclick=()=>{CMAIS.status=true;cListas(c)}}
+// ── O cartão Este computador (aba Ciclo; desenho: docs\planejamento\desempenho_rascunho.html): a velocidade da ponte,
+// Medir de novo, Ajustar e Desfazer (o desempenho.ps1 pela janela de administrador do Windows, com o comando fixo no
+// observa: a página só manda o nome da ação) e a solução de problemas, que só lê e explica.
+let PC=null,PC_ERRO="",PC_RELOGIO=null;
+const pcS=x=>vNum(x)?x.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})+" s":"—",pcVx=x=>vNum(x)?x.toFixed(1).replace(".",",")+"×":"—";
+async function pcPuxa(){try{PC=await api("/api/desempenho");PC_ERRO=""}catch(e){PC_ERRO="Não li a medida: "+e.message}pcDes()}
+async function pcPede(acao){PC_ERRO="";try{const r=await fetch("/api/desempenho",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao})});
+ const d=await r.json();if(!r.ok)PC_ERRO=d.erro||("erro "+r.status);else PC=d}catch(e){PC_ERRO="O pedido não chegou ao observa: "+e.message}pcDes()}
+function pcBt(acao,txt,p,dis){return`<button class="bt${p?" p":""}" type="button" data-pc="${acao}"${dis?" disabled":""}>${txt}</button>`}
+function pcDes(){const el=$("pc"),card=$("pc-card");if(!el)return;const d=PC;
+ if(!d){el.innerHTML=`<div class="sub">${vEsc(PC_ERRO||"lendo a última medida…")}</div>`;return}
+ const m=d.medida,op=d.operacao,ok=d.pode_mexer&&d.windows,ocup=op&&(op.etapa==="esperando_windows"||op.etapa==="medindo"),roda=d.sprint_rodando;
+ const quando=m?vEsc(m.origem==="sprint"?"medido no começo da "+(m.sprint||"última Sprint"):"medido aqui às "+vHora(m.hora)):"";
+ const tempos=m&&m.medido?"Pela ponte, "+pcS(m.ponte_s)+"; direto, "+pcS(m.direto_s):"";
+ let cls="",vx="—",cor="",h="",sub="",bts=[],nota="";
+ if(op&&op.etapa==="esperando_windows"){vx="…";cor="var(--run)";h="Esperando a sua confirmação no Windows";sub="O Windows abriu uma janela pedindo permissão de administrador. Sem o seu sim, nada muda."}
+ else if(op&&op.etapa==="medindo"){vx="…";cor="var(--run)";h=op.acao==="medir"?"Medindo…":"Medindo de novo, depois do "+(op.acao==="ajustar"?"ajuste":"desfazer")+"…";sub="O mesmo trabalho curto pela ponte e direto; leva poucos segundos."}
+ else if(op&&op.etapa==="feito"&&op.acao!=="medir"){const dp=op.depois||{},an=op.antes||{},lento=dp.medido&&vNum(dp.razao)&&dp.razao>=d.razao_aviso,n=vNum(op.programas)?op.programas:0,f=vNum(op.falhas)?op.falhas:0,mu=vNum(op.mudaram)?op.mudaram:Math.max(n-f,0);
+  const conta=f?`mudaram ${mu} de ${n} ${n===1?"programa":"programas"}; ${f} ${f===1?"não mudou":"não mudaram"}`:`${mu} ${mu===1?"programa":"programas"} ${op.acao==="ajustar"?(mu===1?"ajustado":"ajustados"):"de volta ao jeito do Windows"}, nenhuma falha`;
+  const ad=`Antes, ${an.medido?pcS(an.ponte_s):"sem medida"}; agora, ${dp.medido?pcS(dp.ponte_s):"sem medida ("+vEsc(dp.motivo||"")+")"}`;
+  if(op.acao==="desfazer"){vx=pcVx(dp.razao);cor=lento?"var(--wtx)":"var(--ok)";cls=lento?"w":"";h=f?"Desfeito em parte: nem todos os programas voltaram":"Desfeito: os programas voltaram ao jeito do Windows";sub=ad+" · "+conta;bts.push(pcBt("medir","Medir de novo"))}
+  else if(lento){cls="w";vx=pcVx(dp.razao);cor="var(--wtx)";h=f?"Ajustado em parte, e continua lenta":"Ajustado, mas continua lenta";sub=ad+" · "+conta+". A solução de problemas abaixo diz o que mais pode estar freando.";bts.push(pcBt("desfazer","Desfazer",false,!!roda))}
+  else{cls="o";vx=pcVx(dp.razao);cor="var(--ok)";h=f?"Ajustado em parte: a velocidade voltou ao normal":"Ajustado: a velocidade voltou ao normal";sub=ad+" · "+conta;bts.push(pcBt("desfazer","Desfazer",false,!!roda))}}
+ else if(!m||!m.medido){vx="—";cor="var(--mut)";h="A velocidade ainda não foi medida";sub=m&&m.motivo?"A última tentativa não mediu: "+vEsc(m.motivo)+".":"A próxima Sprint mede no começo; ou meça agora, com o mesmo trabalho curto.";bts.push(pcBt("medir","Medir agora"))}
+ else if(d.situacao==="lenta"){cls="w";vx=pcVx(m.razao);cor="var(--wtx)";h="A ponte está mais lenta que o normal";sub=tempos+". O Windows está freando os programas que a ponte inicia. O ajuste vale só para os programas que ela usa, e dá para desfazer.";bts.push(pcBt("medir","Medir de novo"),pcBt("ajustar","Ajustar",true,!!roda))}
+ else{vx=pcVx(m.razao);cor="var(--ok)";h="Velocidade normal";sub="O que nasce pela ponte leva o mesmo tempo que o caminho direto: "+tempos.replace("Pela","pela")+" · "+quando;bts.push(pcBt("medir","Medir de novo"));if(d.ajustados)bts.push(pcBt("desfazer","Desfazer",false,!!roda))}
+ if(op&&op.etapa==="recusado")nota=`<div class="sub" data-pc-nota="recusado"><b>Recusado na janela do Windows: nada mudou.</b></div>`;
+ else if(op&&op.etapa==="falhou")nota=`<div class="sub amb" data-pc-nota="falhou">${vEsc(op.acao==="medir"?"A medida não terminou: ":"O "+op.acao+" não terminou: ")}${vEsc(op.motivo||"sem motivo")}</div>`;
+ if(roda&&(bts.some(b=>b.includes('data-pc="ajustar"')||b.includes('data-pc="desfazer"'))))nota+=`<div class="sub" data-pc-nota="rodando">Há uma Sprint rodando (${vEsc(roda)}): o ajuste muda os programas que ela usa, então espera ela terminar.</div>`;
+ if(d.ajustados&&!(op&&op.etapa==="feito"&&op.acao!=="medir"))nota+=`<div class="sub">${d.ajustados} ${d.ajustados===1?"programa ajustado":"programas ajustados"} neste computador (a lista do ajuste).</div>`;
+ if(!ok){bts=[];nota+=`<div class="sub">${d.windows?"Os botões só aparecem no computador onde o observa roda.":"Só no Windows."}</div>`}
+ if(ocup)bts=[];
+ if(PC_ERRO)nota+=`<div class="sub amb" data-pc-nota="erro">${vEsc(PC_ERRO)}</div>`;
+ card.className="card"+(cls?" "+cls:"");card.dataset.situacao=op&&op.etapa&&op.etapa!=="feito"?op.etapa:op&&op.etapa==="feito"&&op.acao!=="medir"?op.acao+"-feito":d.situacao;
+ el.innerHTML=`<div class="sd"><div class="vx" style="color:${cor}">${vEsc(vx)}</div><div><h4>${vEsc(h)}</h4><div class="sub">${sub}</div>${nota}</div><div class="bts">${bts.join("")}</div></div>`;
+ el.querySelectorAll("[data-pc]").forEach(b=>b.onclick=()=>{b.disabled=true;pcPede(b.dataset.pc)});
+ const pb=Array.isArray(d.problemas)?d.problemas.filter(z=>z&&typeof z==="object"):null,ps=$("pc-ps");
+ if(pb&&pb.length){const S={ok:["✓","verde"],atencao:["!","amb"],nao_conferido:["–","cinza"]};
+  ps.innerHTML=`<div class="card w" id="pc-problemas"><div class="topo"><b>${op&&op.acao==="ajustar"&&op.etapa==="feito"?"O ajuste não bastou: o que foi conferido":"O que foi conferido neste computador"}</b>${ok?pcBt("conferir","Conferir de novo"):""}</div>`+
+   pb.map(z=>{const s=S[z.estado]||S.nao_conferido;return`<div class="pz"><span class="${s[1]}">${s[0]}</span><b>${vEsc(z.nome)}</b><span class="st ${z.estado==="ok"?"":s[1]}">${vEsc(z.valor)}</span>${z.dica?`<span class="sub">${vEsc(z.dica)}</span>`:""}</div>`}).join("")+
+   `<div class="fonte">Só lê e explica: não muda nada por conta própria.</div></div>`;
+  ps.querySelectorAll("[data-pc]").forEach(b=>b.onclick=()=>{b.disabled=true;pcPede(b.dataset.pc)})}
+ else ps.innerHTML="";
+ clearTimeout(PC_RELOGIO);if(ocup&&ABA==="ciclo")PC_RELOGIO=setTimeout(pcPuxa,1500)}
 // ── Aba Trilha: /api/trilha ──
 const dur=s=>{if(!num(s))return"—";s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=s%60;return h?h+" h "+String(m).padStart(2,"0")+" min":m+" min "+String(r).padStart(2,"0")+" s"};
 const hmin=s=>num(s)?Math.floor(s/3600)+" h "+String(Math.floor(s%3600/60)).padStart(2,"0")+" min":"—";
@@ -576,11 +677,13 @@ const vBlocoRevisor=(b,x,ab)=>{const a=b.agente&&typeof b.agente==="object"?b.ag
 const vPassosRevisor=(b,ab)=>b.agente&&typeof b.agente==="object"?vPassosBloco(b.agente,ab):null;
 const vLinhaFila=f=>f&&typeof f==="object"&&f.texto?`<div class="filalinha${f.parada?" amb":""}" data-fila="${f.parada?"parada":"em-curso"}">${vEsc(f.texto)}</div>`:"";
 const vTopo=d=>{const x=d.execucao,its=Array.isArray(d.itens)?d.itens:[],n=its.filter(i=>i.feito).length,tot=its.length,fx=d.faixa,dec=vNum(x.decorrido_s)?x.decorrido_s:0,rod=vRodando(x);
- const itens=its.map(i=>{const e=V_ITEM[i.estado]||["",""];return`<div class="it ${e[0]}" data-tip="${vEsc(i.n+". "+i.texto)}"><i></i><span>${vEsc(i.n)}. ${vEsc(i.texto)}</span><small>${i.feito?"✓"+(i.hora?" "+vEsc(i.hora):""):e[1]}</small></div>`}).join("");
- const prev=!fx?"Sem previsão: menos de 2 Sprints medidas":!rod?(x.estado==="terminado"?"Faixa das Sprints anteriores: "+vDur(fx.min_s)+" a "+vDur(fx.max_s):"Sem previsão enquanto estiver parada"):dec>fx.max_s?"Acima da faixa medida nas Sprints anteriores":"Previsão pelas Sprints anteriores: termina entre "+vSoma(x.inicio,Math.max(fx.min_s,dec))+" e "+vSoma(x.inicio,fx.max_s);
- const R=Math.max(fx?fx.max_s*1.12:0,dec*1.05,60),pc=v=>Math.max(0,Math.min(100,v/R*100)).toFixed(2)+"%";
- const pista=`<div class="pista"${fx?` data-tip="${vEsc("Mediana das "+fx.n+" Sprints medidas: "+vDur(fx.mediana_s)+". Faixa tracejada: "+vDur(fx.min_s)+" a "+vDur(fx.max_s))}"`:""}><div class="d" style="width:${pc(dec)}"></div>${fx?`<div class="f" style="left:${pc(fx.min_s)};width:${(Math.min(100,fx.max_s/R*100)-Math.min(100,fx.min_s/R*100)).toFixed(2)}%"></div><div class="m" style="left:${pc(fx.mediana_s)}"></div>`:""}</div>`;
- const custo=vNum(d.custo_usd)?" · custo final: US$ "+vUs(d.custo_usd):rod?" · custo correndo no painel acima":"";
+ const itens=its.map(i=>{const e=V_ITEM[i.estado]||["",""],es=i.est&&typeof i.est==="object"&&i.est.texto?i.est:null;return`<div class="it ${e[0]}${es&&es.atrasada?" late":""}" data-tip="${vEsc(i.n+". "+i.texto)}"><i></i><span>${vEsc(i.n)}. ${vEsc(i.texto)}</span>${es?`<span class="est">${vEsc(es.texto)}</span>`:`<small>${i.feito?"✓"+(i.hora?" "+vEsc(i.hora):""):e[1]}</small>`}</div>`}).join("");
+ const lo=fx&&vNum(fx.p25_s)?fx.p25_s:fx&&fx.min_s,hi=fx&&vNum(fx.p75_s)?fx.p75_s:fx&&fx.max_s,faixaTxt=fx?vMinN(lo)+" a "+vMin(hi)+", metade das Sprints anteriores · a mais comum leva "+vMin(fx.mediana_s):"";
+ const prev=!fx?"Sem previsão: menos de 2 Sprints medidas":!rod?(x.estado==="terminado"?"O esperado era "+faixaTxt:"Sem previsão enquanto estiver parada"):dec>hi?"Passou do esperado: "+faixaTxt:"O esperado: "+faixaTxt;
+ const R=Math.max(fx?hi*1.12:0,dec*1.05,60),pc=v=>Math.max(0,Math.min(100,v/R*100)).toFixed(2)+"%";
+ const pista=`<div class="pista"${fx?` data-tip="${vEsc("A mais comum das "+fx.n+" Sprints medidas: "+vMin(fx.mediana_s)+". Faixa tracejada: "+vMin(lo)+" a "+vMin(hi)+", a metade central")}"`:""}><div class="d" style="width:${pc(dec)}"></div>${fx?`<div class="f" style="left:${pc(lo)};width:${(Math.min(100,hi/R*100)-Math.min(100,lo/R*100)).toFixed(2)}%"></div><div class="m" style="left:${pc(fx.mediana_s)}"></div>`:""}</div>`;
+ const cr=d.custo&&typeof d.custo==="object"&&vNum(d.custo.custo_usd)?d.custo.custo_usd:null;
+ const custo=vNum(d.custo_usd)?" · custo final: US$ "+vUs2(d.custo_usd):rod?(cr!==null?" · custo até agora: US$ "+vUs2(cr):" · custo correndo no painel acima"):"";
  return`<section class="card"><div class="topo"><b>${vEsc(vSp(x.etapa,x.lote))}</b><span class="sub">${n} de ${tot} ${tot===1?"tarefa pronta":"tarefas prontas"} · começou às ${vHora(x.inicio)}${x.fim?" · terminou às "+vHora(x.fim):""} · ${vEsc(x.parou?"PAROU":x.estado)}</span></div>${vLinhaFila(d.fila)}${tot?`<div class="itens" style="--n:${Math.min(tot,8)}">${itens}</div>`:'<div class="sub">sem tarefas na seção de itens do andamento.md</div>'}<div class="rel"><span class="n">${vDur(dec)}</span>${pista}<span class="sub">${rod?"decorridos":"duração"}</span><span class="sub">${prev}${custo}</span></div></section>`};
 // a tela em partes: o que vai acima dos blocos, os blocos (chave, classe, cor e miolo) e o que vai abaixo; o DOM troca só o miolo dos blocos
 const V_BLNOME={dev:"Desenvolvedor",tes:"Tester",rev:"Revisor"};
@@ -607,7 +710,7 @@ const vBloco=b=>`<section class="${b.cls}" data-bloco="${b.k}" style="--bc:var(-
 const telaVivo=(d,c)=>{const P=telaPartes(d,c),corpo=P.antes+(P.blocos.length?`<div class="filas">${P.blocos.map(vBloco).join("")}</div>`:"")+P.depois;return P.alerta+(P.velho?`<div class="velho">${corpo}</div>`:corpo)};
 // painel do custo e do botão Parar: partes sem botão (redesenhadas a cada 2 s) e a
 // parte com botões (bt, x), redesenhada só quando a chave muda, para a escolha aberta e o foco não se perderem.
-const vUs=(n,d=2)=>vNum(n)?n.toLocaleString("pt-BR",{minimumFractionDigits:d,maximumFractionDigits:Math.max(d,6)}):"—";
+const vMinN=s=>vNum(s)?String(Math.max(1,Math.round(s/60))):"—",vMin=s=>vNum(s)?vMinN(s)+" min":"—";
 const vUs2=n=>vNum(n)?n.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2}):"—";
 const vCusto=(d,ui)=>{const x=d&&d.execucao;if(!x)return null;ui=ui||{};const rod=vRodando(x),c=d.custo,cp=c&&c.comparacao,par=d.parada||{},its=Array.isArray(d.itens)?d.itens:[];
  const cur=its.find(i=>i.estado==="em curso"),k=cur?cur.n:null,feitos=its.filter(i=>i.feito).length,falta=its.filter(i=>!i.feito);
@@ -622,7 +725,7 @@ const vCusto=(d,ui)=>{const x=d&&d.execucao;if(!x)return null;ui=ui||{};const ro
  let tr="";if((aviso!==null||lim!==null)&&v!==null&&(rod||x.parou)){const mx=Math.max(aviso!==null?aviso*1.5:0,lim!==null?lim*1.1:0,v*1.15),pc=n=>(n/mx*100).toFixed(1);
   tr=`<div class="ptrilho${lim!==null?" com-pa":""}"><i style="width:${pc(v)}%"></i>${aviso!==null?`<s style="left:${pc(aviso)}%"><b>aviso US$ ${vUs2(aviso)}</b></s>`:""}${lim!==null?`<s class="pa" style="left:${pc(lim)}%"><b>parada US$ ${vUs2(lim)}</b></s>`:""}</div>`}
  if(aviso===null&&rod)tl+=" · sem aviso configurado";
- let cf="";if(!rod&&!x.parou){if(cp&&vNum(cp.diferenca_usd))cf=cp.diferenca_usd===0?`Conferido: o contador somou US$ ${vUs(cp.contador_usd)}, igual ao custo final do Agent SDK.`:`Diferença de US$ ${vUs(cp.diferenca_usd)} entre o contador (US$ ${vUs(cp.contador_usd)}) e o custo final do Agent SDK (US$ ${vUs(cp.custo_sdk_proprio_usd)}).`;else if(cp&&cp.motivo)cf="Sem conferência com o custo final: "+cp.motivo+".";else if(!c)cf="Sem conferência: "+(d.custo_motivo||"sem custo.json")+".";else cf="Sem conferência: o contador não chegou ao fim.";}
+ let cf="";if(!rod&&!x.parou){if(cp&&vNum(cp.diferenca_usd))cf=cp.diferenca_usd===0?`Conferido: o contador somou US$ ${vUs2(cp.contador_usd)}, igual ao custo final do Agent SDK.`:`Diferença de ${Math.abs(cp.diferenca_usd)<0.005?"menos de US$ 0,01":"US$ "+vUs2(cp.diferenca_usd)} entre o contador (US$ ${vUs2(cp.contador_usd)}) e o custo final do Agent SDK (US$ ${vUs2(cp.custo_sdk_proprio_usd)}).`;else if(cp&&cp.motivo)cf="Sem conferência com o custo final: "+cp.motivo+".";else if(!c)cf="Sem conferência: "+(d.custo_motivo||"sem custo.json")+".";else cf="Sem conferência: o contador não chegou ao fim.";}
  const th=`${tr}<div class="sub" data-v="tempo">${vEsc(tl)}</div>${cf?`<div class="sub" data-v="conf">${vEsc(cf)}</div>`:""}`;
  // a parte com botões
  const pode=rod&&d.pode_parar===true,env=ui.enviando||null,pend=ui.enviado&&ui.enviado.id===x.id?ui.enviado.modo:null;
@@ -777,12 +880,12 @@ VBL.dica.querySelector("button").onclick=()=>{VBL.ordem=VBL.PAD.map(f=>[...f]);V
 function vDesenha(){const t=$("vivo"),ab=new Set([...t.querySelectorAll("details[open]")].map(x=>x.dataset.k)),y=window.scrollY;vDesenhaPainel();vDesenhaOnde();vMonta(t,telaPartes(VD,{abertos:ab,fora:VFORA,ultimo:VULT}));window.scrollTo(window.scrollX,y);document.title=ABA==="backlog"&&window.bkTitulo?bkTitulo():vTitulo(VD,PROJ,VFORA);try{vIconeAba(vCor(VD,VFORA))}catch(e){}}
 async function vPuxa(){try{const d=await api("/api/ao-vivo");VD=d;VFORA=null;VULT=new Date().toTimeString().slice(0,8);vSincroniza(d);const a=vAviso(VMARCO,d);VMARCO=vMarco(d);if(a)vNotifica(a);vAvisoDeCusto(d)}catch(e){if(!VFORA)VFORA={desde:new Date().toTimeString().slice(0,8),erro:e.message}}vDesenha();setTimeout(vPuxa,2000)}
 const tip=$("tip");document.addEventListener("pointermove",v=>{const q=v.target.closest("[data-tip]");tip.hidden=!q;if(q){tip.textContent=q.dataset.tip;tip.style.left=Math.min(v.clientX+12,innerWidth-tip.offsetWidth-8)+"px";tip.style.top=Math.min(v.clientY+14,innerHeight-tip.offsetHeight-8)+"px"}});
-// ── O bilhete do passo 2 (abas Ao vivo e Ciclo; desenho: docs\planejamento\bilhete_rascunho.html): o resumo ao passar o mouse
+// ── O bilhete do passo 2 (aba Ao vivo; desenho: docs\planejamento\bilhete_rascunho.html): o resumo ao passar o mouse
 // ou com o foco do teclado, e a janela com o bilhete inteiro no clique, no toque, com Enter ou espaço (rota /api/bilhete, pedida
 // só aí). Os dois ficam fora dos blocos: o redesenho de 2 s não os apaga, e a janela guarda o texto e a rolagem até fechar.
-const BIL={ciclo:null,de:null,volta:null,t:0,n:0,trocando:false},BRES=$("bres"),BJAN=$("bil"),BTX=$("bil-tx");
-const bilQuadro=o=>document.querySelector(`[data-bil="${o==="ciclo"?"ciclo":"vivo"}"]`);
-const bilDados=o=>o==="ciclo"?BIL.ciclo:VD&&VD.onde&&VD.onde.bilhete;
+const BIL={de:null,volta:null,t:0,n:0,trocando:false},BRES=$("bres"),BJAN=$("bil"),BTX=$("bil-tx");
+const bilQuadro=()=>document.querySelector('[data-bil="vivo"]');
+const bilDados=()=>VD&&VD.onde&&VD.onde.bilhete;
 function bilPoe(q){const W=document.documentElement.clientWidth,H=document.documentElement.clientHeight;BRES.style.maxWidth=(W-24)+"px";BRES.style.maxHeight=(H-16)+"px";
  const a=q.getBoundingClientRect(),w=BRES.offsetWidth,h=BRES.offsetHeight;let t=a.bottom+8;if(t+h>H-8&&a.top-8-h>=8)t=a.top-8-h;  // W e H: a largura e a altura visíveis, sem as barras de rolagem
  BRES.style.left=Math.max(8,Math.min(a.left,W-w-8))+"px";BRES.style.top=Math.max(8,Math.min(t,H-h-8))+"px"}
@@ -849,11 +952,12 @@ function ver(){
 }
 async function puxa(){
  try{const d=await api("/api/configuracoes");ERRO_REDE="";if(ERRO_ARQ){ERRO_ARQ="";SHA=null}
+  if(rdVoltou(d))return;
   const novo=SHA===null||d.sha256!==SHA;
   if(novo&&!mexido()){D=d;S={a:d.aviso,p:d.parada??null};SHA=d.sha256;MUDOU=false;por()}
   else{if(novo&&SHA!==null)MUDOU=true;D={...d,aviso:S?S.a:d.aviso,parada:S?S.p:d.parada}}
   q("cf-tab").innerHTML=(d.consulta||[]).map(c=>`<tr><td>${esc(c.campo)}</td><td>${esc(c.valor)}</td><td>${esc(c.motivo)}</td></tr>`).join("");
- }catch(e){if(e.status===422){ERRO_ARQ=e.erro;ERRO_REDE=""}else ERRO_REDE=e.message}
+ }catch(e){if(e.status===422){ERRO_ARQ=e.erro;ERRO_REDE=""}else if(!RD_RE)ERRO_REDE=e.message}
  topo();ver();agVer();rdVer();drVer();
 }
 for(const i of["aviso","l-aviso","modo","p-valor"])for(const ev of["input","change"])q("cf-"+i).addEventListener(ev,()=>{if(!S)return;if(i==="l-aviso"&&q("cf-"+i).checked&&!q("cf-aviso").value)q("cf-aviso").value=cu(S.a??8);TOPO="";topo();ver()});
@@ -914,7 +1018,27 @@ async function cfCopia(bt){const pre=q(bt.dataset.copia);if(!pre)return;const t=
  clearTimeout(bt._t);bt._t=setTimeout(()=>{bt.textContent="Copiar"},ok?2500:6000)}
 q("aba-config").addEventListener("click",ev=>{const bt=ev.target.closest&&ev.target.closest("button[data-copia]");if(bt)cfCopia(bt)});
 // Acesso pela rede: a opção guardada (execucao.rede_observa, vale ao reiniciar) e a situação de agora.
-let RD=null,RD_ESPERA=false,RD_MSG="";
+let RD=null,RD_ESPERA=false,RD_MSG="",RD_FW_ERRO="";
+// o reinício ao salvar a rede: o observa reinicia sozinho (start.ps1 restart, fora dele); a página pergunta a cada 1,5 s
+// e se recarrega quando ele volta (outro iniciado_em), no mesmo endereço e nesta aba. Sem voltar no limite: o comando.
+let RD_RE=null,RD_RE_T=null;
+const rdReLimite=()=>window.RD_RE_LIMITE_MS||90000;  // RD_RE_LIMITE_MS e RD_RE_HOST: só os testes mudam
+function rdVoltou(d){if(RD_RE&&d&&d.iniciado_em&&RD_RE.inicio&&d.iniciado_em!==RD_RE.inicio){clearInterval(RD_RE_T);location.reload();return true}return false}
+async function rdRePuxa(){if(!RD_RE)return;
+ try{const d=await api("/api/configuracoes");if(rdVoltou(d))return;RD_RE.caiu=false;if(d.reinicio)RD_RE.op=d.reinicio;if(D){D.firewall_op=d.firewall_op;D.firewall=d.firewall}}
+ catch(e){RD_RE.caiu=true}
+ const op=RD_RE.op||{};
+ if(RD_RE.t===null&&(RD_RE.caiu||op.etapa==="reiniciando"))RD_RE.t=Date.now();
+ // aberta pelo IP com a rede desligada: o observa novo só ouve neste computador e este endereço não volta; fica o aviso
+ // do endereço local (localhost), nunca o "não voltou"
+ if(RD_RE.t!==null&&op.etapa!=="falhou"&&!RD_RE.fora&&Date.now()-RD_RE.t>rdReLimite())RD_RE.nao_voltou=true;
+ if(op.etapa==="falhou"||RD_RE.nao_voltou){clearInterval(RD_RE_T);RD_RE_T=null}
+ rdVer()}
+function rdRe(r,p){const op=RD_RE.op||{},cmd=()=>cfCaixa("rd-cmd","Terminal (PowerShell)",r.reinicio,true);
+ if(op.etapa==="falhou")return`<div class="faixa e" data-re="falhou"><b>O observa não reiniciou:</b> ${esc(op.motivo||"sem motivo")}. Para valer, reinicie você: copie e cole no PowerShell.</div>`+cmd();
+ if(RD_RE.nao_voltou)return`<div class="faixa e" data-re="nao_voltou"><b>O observa não voltou em ${Math.round(rdReLimite()/1000)} s.</b> Reinicie você: copie e cole no PowerShell. Depois, recarregue esta página.</div>`+cmd();
+ if(op.etapa==="conferindo_firewall")return'<div class="faixa w" data-re="firewall">Salvo. Depois do firewall, o observa reinicia sozinho, e esta página volta sozinha.</div>';
+ return`<div class="faixa w" data-re="reiniciando"><b>Reiniciando o observa…</b> Esta página volta sozinha, nesta aba.${RD_RE.fora?` Com a rede desligada, este endereço deixa de abrir: neste computador, abra <b>localhost:${esc(String(p))}</b> no navegador.`:""}</div>`}
 const rdMexido=()=>RD!==null&&!q("rd-op").disabled&&q("rd-op").checked!==RD;
 function rdVer(){
  const r=D&&D.rede,ag=D&&D.rede_agora;if(!r||!ag)return;
@@ -922,23 +1046,39 @@ function rdVer(){
  if(RD===null||!rdMexido()&&!RD_ESPERA){RD=!!r.guardada;op.checked=RD}
  op.disabled=fora||!!erro;q("rd-et").textContent=op.checked?"ligado":"desligado";
  cfPoe(q("rd-erro"),(erro?`<div class="faixa e"><b>O bridge.yaml tem um valor inválido neste bloco.</b> ${esc(erro)}</div>`:"")+RD_MSG);
- q("rd-agora").textContent=ag.ligada?"Agora: esta tela abre também pela rede.":"Agora: esta tela só abre neste computador.";
+ q("rd-agora").textContent=ag.ligada?"":"Agora: esta tela só abre neste computador.";
  let dif="";
- if(!erro&&RD!==ag.ligada)dif=`<div class="faixa w">${RD?"A opção está salva, mas o observa ainda não reiniciou: por enquanto, esta tela só abre neste computador.":"O observa está aberto pela rede agora (subiu com --rede, ou a opção foi desligada e ele ainda não reiniciou). Ao reiniciar, volta a abrir só neste computador."} Para valer, reinicie o observa: copie e cole no PowerShell.</div>`+cfCaixa("rd-cmd","Terminal (PowerShell)",r.reinicio,true);
+ if(RD_RE)dif=rdRe(r,ag.porta);
+ else if(!erro&&RD!==ag.ligada)dif=`<div class="faixa w">${RD?"A opção está salva, mas o observa ainda não reiniciou: por enquanto, esta tela só abre neste computador.":"O observa está aberto pela rede agora (subiu com --rede, ou a opção foi desligada e ele ainda não reiniciou). Ao reiniciar, volta a abrir só neste computador."} Para valer, reinicie o observa: copie e cole no PowerShell.</div>`+cfCaixa("rd-cmd","Terminal (PowerShell)",r.reinicio,true);
  cfPoe(q("rd-dif"),dif);
  const p=ag.porta;
- cfPoe(q("rd-end"),ag.ligada?(ag.pelo_ip?cfCaixa("rd-ip","Pelo IP (use este no celular)",ag.pelo_ip)+'<div class="sub">O IP pode mudar (ao trocar de Wi-Fi, por exemplo): esta tela mostra sempre o atual.</div>':'<div class="sub">Sem endereço de rede agora: este computador não está conectado a uma rede.</div>')+(ag.pelo_nome?cfCaixa("rd-nome","Pelo nome do computador, se o seu aparelho encontrar",ag.pelo_nome):"")
-  :'<div class="sub">Com a rede ligada, os endereços para abrir no celular aparecem aqui.</div>');
- const f=D.firewall;let fw="";
- if(!fora&&f){if(f.situacao==="lendo")fw='<div class="sub fw">Conferindo o firewall do Windows…</div>';
-  else if(f.situacao==="liberado")fw=`<div class="sub fw">✓ O firewall do Windows já libera ${f.por==="programa"?"o programa do observa":"esta porta"}.</div>`;
-  else if(f.situacao==="bloqueado")fw=`<div class="sub fw">✗ O firewall do Windows não libera a porta ${esc(String(p))}: outro aparelho não abre esta tela. Se decidir liberar (só na rede privada), num PowerShell de administrador:</div>`+cfCaixa("rd-fw-cmd","PowerShell de administrador",f.comando,true)+'<div class="sub">Este programa nunca altera o firewall.</div>';
-  else fw=`<div class="sub fw">Não consegui ler o firewall do Windows: ${esc(f.motivo||"sem motivo")}. Confira à mão em Firewall do Windows › Regras de Entrada.</div>`}
+ // com a rede ligada, só duas coisas: o endereço (o IP de agora; sem IP, o nome) e se está acessível (o firewall, abaixo)
+ cfPoe(q("rd-end"),ag.ligada?(ag.pelo_ip||ag.pelo_nome?cfCaixa("rd-ip","Endereço no celular ou em outro computador",ag.pelo_ip||ag.pelo_nome):'<div class="sub">Sem endereço de rede agora: este computador não está conectado a uma rede.</div>')
+  :'<div class="sub">Com a rede ligada, o endereço para abrir no celular aparece aqui.</div>');
+ // acessível? o firewall do Windows (firewall.ps1 ler) e a liberação (o botão, ou sozinha ao salvar a rede ligada)
+ const f=D.firewall,o=D.firewall_op,mostra=!fora&&(RD||ag.ligada);let fw="";
+ if(mostra&&f){const esp=o&&(o.etapa==="esperando_windows"||o.etapa==="conferindo"),end=ag.pelo_ip||ag.pelo_nome,bt=(a,t)=>`<div class="acao"><button class="p" type="button" data-rdfw="${a}"${esp?" disabled":""}>${t}</button></div>`;
+  if(o&&o.etapa==="esperando_windows")fw='<div class="sub fw" data-fw="esperando"><b>Esperando a sua confirmação no Windows:</b> a janela pede permissão de administrador para liberar o acesso pela rede. Sem o seu sim, nada muda.</div>';
+  else if(o&&o.etapa==="conferindo")fw='<div class="sub fw">Conferindo o firewall do Windows…</div>';
+  else if(f.situacao==="lendo")fw='<div class="sub fw">Conferindo o firewall do Windows…</div>';
+  else if(f.situacao==="liberado")fw=`<div class="sub fw" data-fw="liberado">✓ <b>Acessível pela rede.</b> ${ag.ligada&&end?"Abra o endereço acima no outro aparelho.":ag.ligada?"O firewall do Windows libera a porta "+esc(String(p))+".":"O firewall do Windows libera a porta "+esc(String(p))+"; vale quando o observa reiniciar."}</div>`;
+  else if(f.situacao==="nao_li")fw=`<div class="sub fw" data-fw="nao_li">Não consegui ler o firewall do Windows: ${esc(f.motivo||"sem motivo")}.</div>`+bt("liberar","Liberar");
+  else{const nr=f.nome_da_rede?" ("+esc(f.nome_da_rede)+")":"",pq=f.situacao==="rede_publica"?`o Windows marca esta rede${nr} como pública, e nela a porta fica fechada`:f.situacao==="rede_dominio"?`o Windows marca esta rede${nr} como de empresa (domínio), e a liberação do auto-bridge vale só na rede privada`:f.situacao==="python_bloqueado"?"uma regra do firewall do Windows bloqueia o Python que roda o observa":"o firewall do Windows fecha a porta "+esc(String(p));
+   fw=`<div class="sub fw" data-fw="${esc(f.situacao)}">✗ <b>Ainda não acessível pela rede:</b> ${pq}.</div>`;
+   if(o&&o.etapa==="recusado")fw+='<div class="sub" data-fw-nota="recusado"><b>Recusado na janela do Windows: nada mudou.</b></div>';
+   else if(o&&o.etapa==="falhou")fw+=`<div class="sub amb" data-fw-nota="falhou">A liberação não terminou: ${esc(o.motivo||"sem motivo")}</div>`;
+   fw+=f.situacao==="rede_publica"?bt("liberar_e_marcar_privada","Liberar e marcar esta rede como privada"):f.situacao==="rede_dominio"?`<div class="sub" data-fw-nota="dominio">Nesta rede, quem libera a porta ${esc(String(p))} é quem cuida dela.</div>`:bt("liberar","Liberar")}
+  if(RD_FW_ERRO)fw+=`<div class="sub amb">${esc(RD_FW_ERRO)}</div>`}
  cfPoe(q("rd-fw"),fw);
  const esconde=fora||!!erro;q("rd-acao").hidden=esconde;q("rd-acao").style.display=esconde?"none":"";
  const mud=rdMexido();q("rd-salvar").disabled=!mud||RD_ESPERA;q("rd-desc").disabled=!mud||RD_ESPERA;
  if(RD_ESPERA)q("rd-res").textContent="Salvando…";else if(mud)q("rd-res").textContent="Mudança ainda não salva";else if(q("rd-res").textContent==="Mudança ainda não salva")q("rd-res").textContent="";
 }
+// o botão Liberar: a janela de administrador do Windows, pelo observa (só neste computador; o comando é fixo lá)
+q("rd-fw").addEventListener("click",async ev=>{const b=ev.target.closest&&ev.target.closest("button[data-rdfw]");if(!b)return;b.disabled=true;RD_FW_ERRO="";
+ try{const r=await fetch("/api/firewall",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:b.dataset.rdfw})});let d={};try{d=await r.json()}catch(e){}
+  if(!r.ok)RD_FW_ERRO="Não pedi a liberação: "+(d.erro||("resposta "+r.status));else if(D){D.firewall_op=d.firewall_op;if(d.firewall)D.firewall=d.firewall}}
+ catch(e){RD_FW_ERRO="O pedido não chegou ao observa: "+e.message}rdVer()});
 q("rd-op").addEventListener("change",()=>{RD_MSG="";rdVer()});
 q("rd-desc").onclick=()=>{q("rd-op").checked=RD;RD_MSG="";q("rd-res").textContent="";rdVer()};
 q("rd-salvar").onclick=async()=>{
@@ -947,7 +1087,9 @@ q("rd-salvar").onclick=async()=>{
   if(r.status===409){MUDOU=true;q("rd-res").textContent=""}
   else if(!r.ok){RD_MSG=`<div class="faixa e"><b>Não salvei.</b> ${esc(d.erro||("resposta "+r.status))}</div>`;q("rd-res").textContent=""}
   else{RD=!!d.para.rede;SHA=d.sha256;MUDOU=false;if(D&&D.rede)D.rede={...D.rede,guardada:RD,ausente:false};
-   q("rd-res").textContent=(d.backup?"Salvo no bridge.yaml, com cópia de segurança.":"Nada mudou no bridge.yaml.")+" Vale quando o observa reiniciar."}
+   q("rd-res").textContent=(d.backup?"Salvo no bridge.yaml, com cópia de segurança.":"Nada mudou no bridge.yaml.")+(d.reinicio?" O observa reinicia sozinho para valer.":" Vale quando o observa reiniciar.");
+   if(d.reinicio){const op=d.reinicio;RD_RE={inicio:D&&D.iniciado_em,op,t:op.etapa==="reiniciando"?Date.now():null,caiu:false,nao_voltou:false,fora:!RD&&!["localhost","127.0.0.1"].includes(window.RD_RE_HOST||location.hostname)};
+    clearInterval(RD_RE_T);RD_RE_T=op.etapa==="falhou"?null:setInterval(rdRePuxa,1500)}}
  }catch(e){RD_MSG=`<div class="faixa e"><b>Não salvei.</b> Sem resposta do observa (${esc(e.message)}). O que você marcou continua aqui.</div>`;q("rd-res").textContent=""}
  RD_ESPERA=false;topo();rdVer()};
 // Conferir instalação (rota POST /api/doctor): só ao clicar, só neste computador.
@@ -1133,7 +1275,7 @@ window.tmAbre=ativa=>{S.aberta=ativa;clearInterval(RELOGIO_TM);clearInterval(TIQ
  if(ativa){puxa();RELOGIO_TM=setInterval(puxa,2000);TIQUE_TM=setInterval(situacao,1000);requestAnimationFrame(()=>{ponte();fimDaLista()})}};
 }
 if((location.hash||"").slice(1)==="terminal")window.tmAbre(true);
-// ── Aba Update: /api/atualizacao ──
+// ── Aba Upgrade (o endereço continua #update): /api/atualizacao ──
 // update:puro:inicio · funções sem DOM (os testes rodam este trecho no Node)
 const uEsc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uCard=h=>`<section class="card">${h}</section>`;
@@ -1152,7 +1294,7 @@ function uTela(d,agora){
  const so=mexe?"":'<div class="sub u-so">De outro aparelho, esta aba só mostra: para atualizar, abra o observa no computador onde ele roda.</div>';
  const bt=(acao,t)=>mexe?`<div class="u-ac"><button type="button" class="p" data-u="${acao}"${sp.length?" disabled":""}>${t}</button></div>`:"";
  const espera=sp.length?`<div class="u-f w">Espere para atualizar: há uma Sprint rodando ${uNomes(sp)}.</div>`:"";
- if(!d.copia)return{sino:false,html:uCard(`<h2>Update</h2><div class="sub">Versão deste auto-bridge: ${v}.</div><div class="u-f w">${uEsc(d.motivo)}</div>`)};
+ if(!d.copia)return{sino:false,html:uCard(`<h2>Upgrade</h2><div class="sub">Versão deste auto-bridge: ${v}.</div><div class="u-f w">${uEsc(d.motivo)}</div>`)};
  if(a&&a.vale){
   const N=(a.etapas||[]).length,k=Math.min(a.etapa??0,Math.max(N-1,0)),para=uEsc(a.para||"?"),de=uEsc(a.de||"?"),ls=uLista(a.etapas),
    mot=uEsc(a.motivo||"")+(a.acao?" "+uEsc(a.acao):"");
@@ -1191,7 +1333,7 @@ let U=null,U_INICIO=null,U_HTML="",U_ESPERA=false,U_ABERTA=false,RELOGIO_U=null,
 const uRodando=()=>!!(U&&U.andamento&&U.andamento.vale&&["iniciando","rodando"].includes(U.andamento.estado));
 function uRitmo(){const ms=U_ABERTA||uRodando()?2000:60000;if(RELOGIO_U&&RELOGIO_U.ms===ms)return;if(RELOGIO_U)clearInterval(RELOGIO_U.id);RELOGIO_U={ms,id:setInterval(uPuxa,ms)}}
 async function uPuxa(){let d;
- try{d=await api("/api/atualizacao")}catch(e){if(!U)uId("u-tela").innerHTML=uCard(`<h2>Update</h2><div class="u-f w">Não li a aba Update: ${uEsc(e.message)}</div>`);uRitmo();return}
+ try{d=await api("/api/atualizacao")}catch(e){if(!U)uId("u-tela").innerHTML=uCard(`<h2>Upgrade</h2><div class="u-f w">Não li a aba Upgrade: ${uEsc(e.message)}</div>`);uRitmo();return}
  // o servidor reiniciou (a atualização reinicia o observa com a versão nova): a página se recarrega para ter a tela nova
  if(U_INICIO===null)U_INICIO=d.iniciado_em;else if(d.iniciado_em&&d.iniciado_em!==U_INICIO){location.reload();return}
  U=d;uDesenha();uRitmo()}

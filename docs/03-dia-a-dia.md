@@ -225,10 +225,10 @@ execução. As Métricas ficam fora do commit da Sprint: entra na tarefa 1 da Sp
   fica no ar sozinho, sem janela, mesmo com o terminal fechado) e o navegador.
 
 O observa é uma página local com oito abas: **Ao vivo** (a Sprint rodando agora: o bloco **Onde estamos**, tarefas,
-relógio com a faixa medida e, por agente, o que está fazendo, a última fala e o passo a passo), **Ciclo** (em que etapa está a Sprint e
-os 3 Gates), **Terminal** (a conversa corrida do Claude Code, abaixo), **Trilha** (as execuções, as durações medidas e a projeção), **Métricas** (as Métricas de cada Sprint, com o custo de cada tarefa e o do fechamento), **Backlog** (o quadro do
+relógio com a faixa medida, a previsão de cada tarefa e, por agente, o que está fazendo, a última fala e o passo a passo), **Ciclo** (a
+velocidade deste computador com o botão Ajustar, o esperado e o realizado de cada Sprint e as listas), **Terminal** (a conversa corrida do Claude Code, abaixo), **Trilha** (as execuções, as durações medidas e a projeção), **Métricas** (as Métricas de cada Sprint, com o custo de cada tarefa e o do fechamento), **Backlog** (o quadro do
 projeto, só leitura), **Configurações** (o custo por Sprint, quem trabalha em cada Sprint, a conferência da versão
-nova e o acesso pela rede: o único lugar em que a página grava no `bridge.yaml`) e **Update** (a versão nova e o botão
+nova e o acesso pela rede: o único lugar em que a página grava no `bridge.yaml`) e **Upgrade** (a versão nova e o botão
 que atualiza o projeto, abaixo). Na
 entrega de um bilhete, a ponte já roda o `start.ps1` sozinha e abre a aba Ao vivo; se a página já está aberta, não
 abre outra: a aba se destaca (título com a tarefa em curso; no ícone, um olho que pisca e olha para os lados, na cor
@@ -293,14 +293,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 stop
 ```
 
 - **No celular (ou noutro computador do mesmo Wi-Fi):** na aba Configurações, bloco **Acesso pela rede**, marque
-  **Permitir abrir pela rede**, clique em **Salvar** e reinicie o observa com o comando que a aba mostra (botão
-  **Copiar**). Depois do reinício, a aba diz "Agora: esta tela abre também pela rede." e mostra os endereços: primeiro
-  **Pelo IP (use este no celular)**; embaixo, **Pelo nome do computador, se o seu aparelho encontrar**; cada um com o
-  **Copiar**. O IP pode mudar (ao trocar de Wi-Fi, por exemplo): a aba mostra sempre o atual. E o firewall do Windows
-  ("✓ O firewall do Windows já libera esta porta.", ou o comando de administrador para você decidir: nada altera o
-  firewall). ⚠️ **Quem estiver no mesmo Wi-Fi vê a tela**, sem senha, inclusive a conversa da aba Terminal; de outro
-  aparelho, só dá para olhar. A opção fica no `bridge.yaml` (`execucao.rede_observa`) e vale em toda subida; para
-  desligar, desmarque, salve e reinicie.
+  **Permitir abrir pela rede** e clique em **Salvar**. O Windows pede uma vez, numa janela de administrador, a
+  liberação do firewall para a porta do observa: aceite. Depois, o observa reinicia sozinho, e a página volta sozinha,
+  na mesma aba (se ele não voltar, a aba mostra o comando para reiniciar, com o botão **Copiar**). A aba mostra então só duas coisas: o **Endereço no celular ou em outro computador**, com o
+  **Copiar**, e se está acessível ("✓ Acessível pela rede."; se não, o motivo e o botão **Liberar**). Quem estiver no
+  mesmo Wi-Fi abre a tela sem senha, só para olhar. A opção fica no `bridge.yaml` (`execucao.rede_observa`) e vale em
+  toda subida; para desligar, desmarque e salve (o observa reinicia sozinho).
 - **Só nesta subida, sem mudar a opção:**
 
 🟢 **Terminal (PowerShell) · copie e cole:**
@@ -321,16 +319,27 @@ Sim. Entregue o bilhete pela ponte com janela=true e me diga o id da execução.
 ```
 - **Onde estamos:** logo abaixo do painel do custo, a aba Ao vivo mostra as 7 etapas do ciclo e os 3 Gates, com a
   etapa de agora em destaque e uma linha com **Agora**, **Com quem está** e **Depois** (por exemplo: "o Claude Code
-  executa a tarefa 3 de 5, há 6 min" · "Desenvolvedor (Claude Code)" · "bilhete de volta"). Atualiza a cada 2 s, como o resto da aba, e
-  segue a mesma regra da aba Ciclo. Enquanto a Sprint roda, a etapa Sprint pulsa; se a execução para no meio, ela fica
+  executa a tarefa 3 de 5, há 6 min" · "Desenvolvedor (Claude Code)" · "bilhete de volta"). Atualiza a cada 2 s, como o resto da aba.
+  Enquanto a Sprint roda, a etapa Sprint pulsa; se a execução para no meio, ela fica
   vermelha. Com o bilhete de volta e o Item do Backlog em "Entregue" (o chat move com o seu sim, ou com a revisão dele, com a autonomia ligada), o Gate 3 fica verde e a etapa
   de agora passa a ser Retrospectiva. Na etapa Sprint Review, o resultado gravado pelo chat separa três momentos: **em
   revisão** (azul, o chat ainda revisa), **revisado** (âmbar, sem correção obrigatória: falta o seu aprovado, e o
   Gate 3 fica âmbar) e **com correção** (vermelho: o chat propõe uma Sprint de correção, com o seu sim). Passe o mouse
   numa etapa ou num Gate para ver de onde veio a cor. Na etapa **Sprint Planning**, o mouse mostra o resumo do bilhete
-  do chat (o assunto e as tarefas), e um clique, um toque ou Enter abre o bilhete inteiro, só para leitura; a aba Ciclo faz
-  o mesmo. Com o observa aberto para a rede, os outros aparelhos também leem o bilhete. Na aba Métricas, o cartão O1
+  do chat (o assunto e as tarefas), e um clique, um toque ou Enter abre o bilhete inteiro, só para leitura. Com o observa aberto para a rede, os outros aparelhos também leem o bilhete. Na aba Métricas, o cartão O1
   mostra a versão do plano da Sprint (a da linha `DET` do bilhete) e o O5, o resultado da revisão.
+- **A previsão de cada tarefa:** embaixo de cada tarefa da aba Ao vivo, a pronta mostra a hora e quanto levou; a que
+  está rodando, há quanto tempo e "deve acabar perto de" uma hora ("até" outra); a que ainda não começou, quanto
+  "costuma levar". A conta vem das Sprints anteriores, pela hora de cada commit e pela posição da tarefa (a primeira,
+  as do meio e a última); com menos de 8 medidas, a tela diz que não há previsão e por quê. Passou do esperado, o
+  texto fica âmbar. Com a Sprint parada, esperando você ou terminada, não há previsão.
+- **A aba Ciclo:** no alto, o cartão **Este computador** mostra a velocidade da ponte (o mesmo trabalho curto pela
+  ponte e direto) com **Medir de novo** e, quando ela está lenta, **Ajustar** (guia 05, "A ponte está lenta").
+  Embaixo, o gráfico do **esperado e do realizado** por Sprint, em Duração, Custo ou Velocidade: a faixa é a metade
+  central das Sprints mostradas, o tracejado é a mais comum e o losango âmbar marca a que passou do esperado. Mostra as
+  20 últimas, com as anteriores num botão; a Sprint que parou no meio ou foi continuada fica fora, e a nota embaixo diz
+  qual. Um clique (ou Tab e Enter) numa Sprint mostra o que foi feito nela: o bilhete do chat, o status de cada tarefa e
+  a revisão, só o que está gravado. As listas (Sprints por etapa e status das tarefas) ficam fechadas, com as 10 últimas.
 - **Acompanhar o custo:** no alto da aba Ao vivo, preso ao rolar, fica o painel da Sprint: o **custo até agora**
   (equivalente, em dólares), o tempo rodando, quantas **respostas do modelo** já vieram e a hora da última. O custo
   sobe a cada resposta do modelo, subagentes incluídos; a linha do trilho é o **aviso** do `bridge.yaml`. A borda do
@@ -406,11 +415,11 @@ Sim. Entregue o bilhete pela ponte com janela=true e me diga o id da execução.
   - **Quando roda:** só ao clicar (abrir a aba não roda nada), uma conferência por vez, com limite de 150 s. Durante,
     o botão fica parado e diz "Conferindo…". Sem resposta no limite, a aba mostra o erro e diz como rodar no terminal.
   - **De outro aparelho:** o botão não aparece, com o motivo; a conferência só roda no computador do observa.
-- **Update**, depois do Conferir instalação (só numa cópia instalada num projeto; no modelo, não aparece): a caixa
+- **Upgrade**, depois do Conferir instalação (só numa cópia instalada num projeto; no modelo, não aparece): a caixa
   **Conferir sozinho**, marcada de fábrica. Desmarcada, o observa nunca consulta a versão publicada. Grava só em
   `x_backup\observa\` (fora do git), sem mexer no `bridge.yaml`.
 - **Acesso pela rede**, por último: a opção e a situação de agora (acima, "No celular").
-- **A aba Update**, a última do menu: a versão de hoje e a publicada. Quando há versão nova, um 🔔 aparece ao lado do
+- **A aba Upgrade**, a última do menu: a versão de hoje e a publicada. Quando há versão nova, um 🔔 aparece ao lado do
   nome no menu, e a aba mostra as novidades, o aviso de que o Claude Desktop vai fechar e abrir sozinho e o botão
   **Atualizar para a <versão>**. O clique corre a lista inteira (conferir, atualizar e reiniciar), e a aba acompanha
   etapa por etapa até **Falta só você**: as Instruções do Project (se o texto mudou) e o pedido da conversa nova, cada

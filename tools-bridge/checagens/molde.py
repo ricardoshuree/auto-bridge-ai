@@ -213,6 +213,27 @@ def itens(b: Bilhete) -> list[tuple[int, int]]:
     return achados
 
 
+_RX_TAMANHO = re.compile(r"^\s*[-*]?\s*Tamanho:\s*(pequena|pequeno|m[ée]dia|m[ée]dio|grande)\b", re.IGNORECASE)
+_TAMANHOS = {"pequena": "pequena", "pequeno": "pequena", "média": "média", "media": "média", "médio": "média",
+             "medio": "média", "grande": "grande"}  # fmt: skip
+
+
+def tamanhos(b: Bilhete) -> dict[int, str]:
+    """{número do item: "pequena", "média" ou "grande"} da linha "Tamanho:" de cada item de ITENS (entre a linha do
+    item e a do próximo, ou o fim da seção). Item sem a linha fica de fora (bilhete de antes da regra, por exemplo)."""
+    trecho = trecho_da_secao(b, "ITENS")
+    lista = itens(b)
+    achados: dict[int, str] = {}
+    for k, (n, i) in enumerate(lista):
+        fim = lista[k + 1][1] if k + 1 < len(lista) else (trecho[1] if trecho else len(b.linhas))
+        for t in b.linhas[i + 1:fim]:
+            m = _RX_TAMANHO.match(t)
+            if m:
+                achados[n] = _TAMANHOS[m.group(1).lower()]
+                break
+    return achados
+
+
 def _ids(texto: str) -> list[str]:
     return [c.strip().upper() for c in texto.split(",") if c.strip()]
 

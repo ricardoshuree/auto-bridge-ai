@@ -206,7 +206,7 @@ def test_titulo_colunas_e_card_com_html_escapado(pagina):
         card7:[...document.querySelectorAll('#bk-kb [data-id]')].find(b=>b.dataset.id==="TASK-7").innerText,
         sub:document.getElementById("bk-sub").textContent})""")
     assert r["titulo"] == f"{PROJETO} · Backlog" and r["h2"] == f"{PROJETO} · Backlog", r
-    assert r["aba"] == "Backlog" and r["ordem"] == ["Ao vivo", "Ciclo", "Terminal", "Trilha", "Métricas", "Backlog", "Configurações", "Update"]
+    assert r["aba"] == "Backlog" and r["ordem"] == ["Ao vivo", "Ciclo", "Terminal", "Trilha", "Métricas", "Backlog", "Configurações", "Upgrade"]
     assert r["colunas"] == ["A fazer", "Especificar", "Em execução", "Em teste", "Entregue",
                             "<i>Revisão</i>fora das colunas do quadro"], r  # fmt: skip
     assert r["xss"] is True and r["imgs"] == 0, r

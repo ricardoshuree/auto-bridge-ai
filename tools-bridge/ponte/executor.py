@@ -91,6 +91,27 @@ A fila de bilhetes (fila.py): no fim de todo lote, depois do estado final e do p
 o próximo bilhete de <bridge-notes>\\fila\\ começa (pela ponte.entregar, num executor novo) ou para, com o motivo no
 campo fila do estado.json. Sem bilhete esperando, nada muda.
 
+Os resumos do contexto: logo depois de conectar, o executor lê o limite do resumo automático em vigor na sessão, sem
+pedido (sem gastar modelo; até LIMITE_LEITURA_RESUMO_S), e grava no estado.json (resumo_limite: janela, limite e ligado;
+os três None e o motivo quando não deu para ler). Cada resumo (SystemMessage compact_boundary) vira um evento "resumo",
+com o motivo (automático ou pedido), os tokens de antes e de depois e a duração; o estado.json conta quantos houve
+(resumos). Só lê: nenhum limite é fixado. O limite do get_context_usage é o da janela inteira do modelo; no
+evento de início (com o modelo), conferir_janela_do_resumo acha a janela do resumo em vigor (a variável, o
+autoCompactWindow do modelo ou, com "auto", a configuração em cache) e, menor que a lida, grava janela_do_resumo, a
+origem e limite_confirmado false, com o motivo.
+
+O modo de eficiência do Windows (eficiencia.py): o main desliga o modo neste processo e sobe a Vigia dos
+descendentes. A conta dela (quantos desligou, quantas falhas, a última falha, o intervalo e o custo de uma volta) vai
+para o campo vigia do estado.json e para um evento "eficiencia" na primeira falha e no fim. Quem grava é o laço do
+executor, nunca a linha da Vigia.
+
+A velocidade da ponte (velocidade.py): no main, antes da Vigia e do Claude Code, o executor compara o mesmo trabalho
+curto de processador por três caminhos (um filho dele sem mexer no modo, um filho que desliga o modo em si, a
+referência, e um filho do explorer.exe), em até 5 s, e grava os tempos, a razão (ponte sobre direto), o computador, a
+hora, a tomada e o plano de energia no campo velocidade do estado.json e num evento "velocidade". Razão de 1,5 ou mais:
+um evento "aviso" com o comando que ajusta (desempenho.ps1 ajustar). Com o cliente falso, só com
+PONTE_FALSO_VELOCIDADE=1.
+
 Ambiente: o executor recebe PONTE_BRIDGE_YAML do servidor (o bridge.yaml em uso), mas o Claude
 Code nasce sem ela (sem_variavel_da_ponte): um comando dele que importe a ponte de outra cópia leria
 o bridge.yaml errado.
@@ -98,6 +119,7 @@ o bridge.yaml errado.
 Com PONTE_SDK_FALSO=1 no ambiente, usa um cliente falso (testes; não chama o modelo). Com
 PONTE_FALSO_BILHETE=1, o cliente falso também grava um bilhete de volta no ponte.md da
 configuração em uso (ensaio sem custo até "terminado"; nunca no ponte.md real de um projeto).
+Com PONTE_FALSO_RESUMO=1, ele também manda um resumo automático de ensaio.
 """
 
 from __future__ import annotations
@@ -105,6 +127,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import difflib
+import json
 import os
 import re
 import subprocess
@@ -116,6 +139,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import configuracao
 import contador
+import eficiencia
+import velocidade
 import linha_fixa
 import ponte
 
@@ -982,7 +1007,7 @@ class Tradutor:
     testes imita as mesmas classes). Guarda os comandos pedidos para casar cada um com o seu
     Resultado e, depois de um git commit, registrar a linha Commit.
 
-    Tipos: inicio · texto (Claude) · leitura · edicao (+N −M) · comando · retorno (Resultado
+    Tipos: inicio · resumo (o resumo do contexto) · texto (Claude) · leitura · edicao (+N −M) · comando · retorno (Resultado
     do comando) · commit · subagente (chamada da ferramenta Agent ou Task) · subagente_fim (o
     retorno dela: o subagente terminou) · ferramenta (as outras) · resultado (fim do turno).
 
@@ -1040,6 +1065,8 @@ class Tradutor:
     @staticmethod
     def _sistema(msg) -> list[dict]:
         dados = getattr(msg, "data", {}) or {}
+        if getattr(msg, "subtype", "") == SUBTIPO_RESUMO:
+            return [evento_do_resumo(dados)]
         if getattr(msg, "subtype", "") != "init":
             return []
         servidores = [s.get("name") for s in dados.get("mcp_servers") or []]
@@ -1150,6 +1177,134 @@ class Tradutor:
             "nome": self.subagentes[ident],
             "erro": erro,
         }
+
+
+SUBTIPO_RESUMO = "compact_boundary"  # o aviso do resumo automático do Claude Code (SystemMessage)
+MOTIVOS_DO_RESUMO = {"auto": "automático", "manual": "pedido"}
+LIMITE_LEITURA_RESUMO_S = 5.0  # a leitura do limite em vigor no começo: passou disto, segue sem o número
+
+
+def _milhar(n) -> str:
+    return f"{n:,}".replace(",", ".") if isinstance(n, int) else "?"
+
+
+def evento_do_resumo(dados: dict) -> dict:
+    """O evento "resumo" de um SystemMessage compact_boundary: o motivo (automático ou pedido), os tokens de antes e
+    de depois e a duração. Campo que não veio sai None (nunca 0)."""
+    meta = dados.get("compact_metadata") if isinstance(dados.get("compact_metadata"), dict) else {}
+    gatilho = meta.get("trigger")
+    motivo = MOTIVOS_DO_RESUMO.get(gatilho, gatilho if isinstance(gatilho, str) else None)
+    antes, depois = _inteiro(meta.get("pre_tokens")), _inteiro(meta.get("post_tokens"))
+    ms = _numero(meta.get("duration_ms"))
+    duracao = round(ms / 1000, 1) if ms is not None else None
+    texto = (f"resumo {motivo or 'sem motivo lido'} do contexto: {_milhar(antes)} → {_milhar(depois)} tokens"
+             + (f" em {str(duracao).replace('.', ',')} s" if duracao is not None else ""))  # fmt: skip
+    return {"tipo": "resumo", "texto": texto, "motivo": motivo, "tokens_antes": antes, "tokens_depois": depois,
+            "duracao_s": duracao}  # fmt: skip
+
+
+def _inteiro(valor):
+    return valor if isinstance(valor, int) and not isinstance(valor, bool) else None
+
+
+async def ler_limite_do_resumo(cliente, limite_s: float = LIMITE_LEITURA_RESUMO_S) -> dict:
+    """O limite do resumo automático em vigor na sessão, lido logo depois de conectar, sem pedido (sem gastar
+    modelo): {"janela", "limite", "ligado"}. Não deu (cliente sem a leitura, demora além de `limite_s`, erro):
+    os três None e o motivo. Nunca derruba nem atrasa a Sprint além de `limite_s`. Só lê: não fixa limite."""
+    vazio = {"janela": None, "limite": None, "ligado": None}
+    ler = getattr(cliente, "get_context_usage", None)
+    if ler is None:
+        return {**vazio, "motivo": "o cliente do Agent SDK não tem a leitura do contexto (get_context_usage)"}
+    try:
+        uso = await asyncio.wait_for(ler(), timeout=limite_s)
+    except TimeoutError:
+        return {**vazio, "motivo": f"a leitura do contexto não respondeu em {limite_s:g} s"}
+    except Exception as e:  # noqa: BLE001 (a leitura nunca derruba a Sprint)
+        return {**vazio, "motivo": f"a leitura do contexto falhou ({type(e).__name__}: {_curto(str(e), 150)})"}
+    if not isinstance(uso, dict):
+        return {**vazio, "motivo": "a leitura do contexto não devolveu os números"}
+    ligado = uso.get("isAutoCompactEnabled")
+    r = {"janela": _inteiro(uso.get("maxTokens")), "limite": _inteiro(uso.get("autoCompactThreshold")),
+         "ligado": ligado if isinstance(ligado, bool) else None}  # fmt: skip
+    if r["limite"] is None:
+        r["motivo"] = "a leitura do contexto veio sem o limite do resumo (autoCompactThreshold)"
+    return r
+
+
+VARIAVEL_JANELA_DO_RESUMO = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"  # a variável que fixa a janela (vale sobre a configuração)
+BANDEIRA_JANELA_AUTO = "tengu_glimmering_blanket"  # a configuração remota, em cache no ~/.claude.json, com a janela "auto" por modelo
+
+
+def _janela_em_texto(v) -> int | str | None:
+    """200000, "200k", "1m" ou "auto" → o número (ou "auto"); o que não se lê, None."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v
+    if not isinstance(v, str):
+        return None
+    t = v.strip().lower().replace("_", "")
+    if t == "auto":
+        return "auto"
+    mult = {"k": 1000, "m": 1000000}.get(t[-1:], 1)
+    try:
+        n = int(float(t[:-1] if mult > 1 else t) * mult)
+    except ValueError:
+        return None
+    return n if n > 0 else None
+
+
+def _ler_json_local(caminho: Path) -> dict:
+    try:
+        d = json.loads(caminho.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def conferir_janela_do_resumo(lim: dict | None, modelo: str | None, casa: Path | None = None, ambiente=None) -> dict | None:
+    """A janela do resumo em vigor de verdade, sem pedido ao modelo. O get_context_usage do Agent SDK dá o limite da
+    janela inteira do modelo (1.000.000 → 967.000), mas o resumo segue a janela do resumo: a variável
+    CLAUDE_CODE_AUTO_COMPACT_WINDOW, se houver; senão, o autoCompactWindow do modelo no settings.json do usuário; com
+    "auto", a janela do modelo na configuração remota em cache (~/.claude.json). Achada uma janela menor que a lida,
+    grava janela_do_resumo e a origem, e o limite fica "não confirmado" (o ponto exato dentro da janela não se lê
+    daqui). Nunca levanta; sem o que conferir, devolve `lim` como veio."""
+    if not isinstance(lim, dict) or not modelo:
+        return lim
+    casa = casa or Path.home()
+    ambiente = os.environ if ambiente is None else ambiente
+    try:
+        janela, origem = None, None
+        var = _janela_em_texto(ambiente.get(VARIAVEL_JANELA_DO_RESUMO))
+        if var is not None:
+            janela, origem = var, f"variável {VARIAVEL_JANELA_DO_RESUMO}"
+        else:
+            cfg = _ler_json_local(casa / ".claude" / "settings.json")
+            por_modelo = cfg.get("modelSettings") if isinstance(cfg.get("modelSettings"), dict) else {}
+            do_modelo = por_modelo.get(modelo) if isinstance(por_modelo.get(modelo), dict) else {}
+            v = _janela_em_texto(do_modelo.get("autoCompactWindow", cfg.get("autoCompactWindow")))
+            if v is not None:
+                janela, origem = v, f"autoCompactWindow de {modelo} no settings.json do usuário"
+        if janela == "auto":
+            feats = _ler_json_local(casa / ".claude.json").get("cachedGrowthBookFeatures")
+            band = feats.get(BANDEIRA_JANELA_AUTO) if isinstance(feats, dict) else None
+            jan = band.get("windows") if isinstance(band, dict) else None
+            n = _inteiro(jan.get(modelo)) if isinstance(jan, dict) else None
+            if n is None:
+                return {**lim, "janela_do_resumo": None, "limite_confirmado": False, "janela_origem": origem + ' ("auto")',
+                        "motivo": "não confirmado: o modelo está no autoCompactWindow \"auto\" e a janela dele não está na "
+                                  "configuração em cache (~/.claude.json); o limite lido do Agent SDK é o da janela inteira"}  # fmt: skip
+            janela, origem = n, origem + f' ("auto": {BANDEIRA_JANELA_AUTO} em cache no ~/.claude.json)'
+        if not isinstance(janela, int):
+            return lim
+        lida = lim.get("janela")
+        if isinstance(lida, int) and janela >= lida:
+            return {**lim, "janela_do_resumo": lida, "janela_origem": origem, "limite_confirmado": True}
+        return {**lim, "janela_do_resumo": janela, "janela_origem": origem, "limite_confirmado": False,
+                "motivo": f"não confirmado: o resumo segue a janela de {_milhar(janela)} tokens ({origem}), não a de "
+                          f"{_milhar(lida)} que o Agent SDK informa; o ponto exato dentro dela não se lê daqui"}  # fmt: skip
+    except Exception as e:  # noqa: BLE001 (a conferência nunca derruba a Sprint)
+        return {**lim, "limite_confirmado": False, "motivo": f"não confirmado: a conferência da janela falhou ({type(e).__name__})"}
 
 
 def traduzir(msg) -> list[dict]:
@@ -1435,6 +1590,7 @@ async def executar(pasta: Path, fabrica=fabrica_sdk) -> dict:
     campos[CAMPO_LIMITES] = limites_do_inicio(pasta)
     ponte.atualizar_estado(pasta, **campos)
     vigia_fila = asyncio.create_task(_vigiar_fila(pasta))
+    conta_da_vigia = asyncio.create_task(_vigiar_a_vigia(pasta))
     try:
         await _executar_lote(pasta, fabrica)
     except ponte.ErroPonte as e:  # erro com motivo fora do trecho do modelo: nunca "rodando" para sempre
@@ -1443,6 +1599,8 @@ async def executar(pasta: Path, fabrica=fabrica_sdk) -> dict:
         ponte.atualizar_estado(pasta, estado=ponte.ERRO, fim=ponte.agora(), erro=motivo)
     finally:
         vigia_fila.cancel()
+        conta_da_vigia.cancel()
+        registrar_a_vigia(pasta, NO_FIM)
         encerrar_tester(pasta)  # em todo final (sem tester, nada)
         marcar_fila_vista(pasta)  # antes do placar e da decisão: caindo entre os dois, a marca já está gravada
         ponte.atualizar_estado(pasta, commit_fim=commit_atual(raiz) if raiz else None)
@@ -1608,6 +1766,8 @@ async def _executar_lote(pasta: Path, fabrica=fabrica_sdk) -> dict:
         with sem_variavel_da_ponte(sem_conteudo=receptor is not None):
             cliente = fabrica(montar_opcoes(pedido, pasta, receptor, sinal))
             await cliente.connect()
+        resumos = 0
+        ponte.atualizar_estado(pasta, resumo_limite=await ler_limite_do_resumo(cliente), resumos=resumos)
         vigia = asyncio.create_task(_vigiar_parada(pasta, cliente, sinal))
         if sinal["limite"] is not None and not sinal.get("limite_encerrado"):
             vigia_limite = asyncio.create_task(_vigiar_limite(pasta, receptor, sinal))
@@ -1624,6 +1784,9 @@ async def _executar_lote(pasta: Path, fabrica=fabrica_sdk) -> dict:
                         if motivo_custo:
                             ev["custo_motivo"] = motivo_custo
                     ponte.registrar_evento(pasta, **ev)
+                    if ev["tipo"] == "resumo":
+                        resumos += 1
+                        ponte.atualizar_estado(pasta, resumos=resumos)
                     if ev["tipo"] == "commit" and sinal["limite"] is not None:
                         if ev.get("custo_usd") is None:  # um item gravado sem número: a parada não tem base
                             parada_inativa(pasta, sinal, ev.get("custo_motivo") or "contador sem número")
@@ -1633,6 +1796,10 @@ async def _executar_lote(pasta: Path, fabrica=fabrica_sdk) -> dict:
                         campos = {"modelo": ev.get("modelo")}
                         if ev.get("sessao"):
                             campos["sessao"] = ev["sessao"]
+                        lim = conferir_janela_do_resumo((ponte.ler_json(pasta / "estado.json") or {}).get("resumo_limite"),
+                                                        ev.get("modelo"))  # fmt: skip
+                        if lim is not None:
+                            campos["resumo_limite"] = lim
                         ponte.atualizar_estado(pasta, **campos)
                     if ev["tipo"] == "inicio" and "navegador" in liberar:
                         ok = navegador_na_sessao(ev)
@@ -1699,8 +1866,8 @@ async def _executar_lote(pasta: Path, fabrica=fabrica_sdk) -> dict:
 
 
 class SystemMessage:
-    def __init__(self, data):
-        self.subtype, self.data = "init", data
+    def __init__(self, data, subtype="init"):
+        self.subtype, self.data = subtype, data
 
 
 class TextBlock:
@@ -1746,11 +1913,17 @@ class ClienteFalso:
     async def interrupt(self):
         self.interrompido = True
 
+    async def get_context_usage(self):
+        return {"maxTokens": 1000000, "autoCompactThreshold": 967000, "isAutoCompactEnabled": True}
+
     async def receive_response(self):
         sessao = self.opcoes.get("resume") or "sessao-falsa"
         yield SystemMessage(
             {"session_id": sessao, "model": "modelo-falso", "tools": [], "mcp_servers": []}
         )
+        if os.environ.get("PONTE_FALSO_RESUMO") == "1":  # um resumo automático de ensaio
+            yield SystemMessage({"type": "system", "subtype": SUBTIPO_RESUMO, "compact_metadata": {
+                "trigger": "auto", "pre_tokens": 167434, "post_tokens": 11303, "duration_ms": 65470}}, SUBTIPO_RESUMO)
         espera = float(os.environ.get("PONTE_FALSO_S", "0"))
         fim = asyncio.get_running_loop().time() + espera
         while asyncio.get_running_loop().time() < fim and not self.interrompido:
@@ -1765,6 +1938,100 @@ class ClienteFalso:
         return None
 
 
+def texto_eficiencia(ef: dict) -> str:
+    """A linha do log sobre o modo de eficiência do Windows (eficiencia.ao_comecar)."""
+    if ef.get("fora_do_windows"):
+        return "modo de eficiência: fora do Windows, nada a desligar"
+    antes = ef.get("antes") or {}
+    era = (f"controle {antes.get('controle')}, estado {antes.get('estado')}" if antes.get("lido")
+           else f"não lido: {antes.get('motivo')}")  # fmt: skip
+    if ef.get("desligou"):
+        return (f"modo de eficiência desligado neste processo (antes: {era}); os descendentes novos, a cada "
+                f"{ef.get('vigia'):g} s no começo, ajustado ao custo de cada volta")  # fmt: skip
+    return f"modo de eficiência: não consegui desligar ({ef.get('motivo')}; antes: {era}); a execução segue"
+
+
+VIGIA_DA_EXECUCAO: eficiencia.Vigia | None = None  # a Vigia que o main deste executor subiu (None nos testes)
+NA_FALHA, NO_FIM = "primeira falha", "fim"
+INTERVALO_CONTA_VIGIA_S = 1.0
+
+
+def texto_da_vigia(r: dict, quando: str) -> str:
+    base = (f"a Vigia ({quando}): {r.get('descendentes_desligados')} descendentes com o modo de eficiência desligado, "
+            f"{r.get('falhas')} falhas")  # fmt: skip
+    if r.get("ultima_falha"):
+        base += f" (a última: {r['ultima_falha']})"
+    if r.get("acabaram_antes"):
+        base += f"; {r['acabaram_antes']} acabaram antes de ela abrir (não contam como falha)"
+    if r.get("custo_volta_ms") is not None:
+        base += f"; volta a cada {str(r.get('intervalo_s')).replace('.', ',')} s, {str(r['custo_volta_ms']).replace('.', ',')} ms de processador"
+    return base
+
+
+def registrar_a_vigia(pasta: Path, quando: str, vigia: eficiencia.Vigia | None = None) -> dict | None:
+    """A conta da Vigia (quantos desligou, quantas falhas, a última falha, o intervalo e o custo) num evento
+    "eficiencia" e no campo vigia do estado.json. Sem Vigia neste executor (fora do Windows, testes): nada."""
+    v = vigia or VIGIA_DA_EXECUCAO
+    if v is None:
+        return None
+    try:
+        r = {**v.resumo(), "quando": quando}
+        ponte.registrar_evento(pasta, "eficiencia", texto_da_vigia(r, quando), vigia=r)
+        ponte.atualizar_estado(pasta, vigia=r)
+        return r
+    except Exception:  # noqa: BLE001 (o registro é só para mostrar; nunca derruba a Sprint)
+        return None
+
+
+async def _vigiar_a_vigia(pasta: Path, vigia: eficiencia.Vigia | None = None) -> None:
+    """Na primeira falha da Vigia, grava a conta na hora (evento e estado.json), uma vez só. Roda no laço do executor,
+    que é quem grava o estado.json: a linha da Vigia nunca grava nada (sem duas gravações ao mesmo tempo)."""
+    v = vigia or VIGIA_DA_EXECUCAO
+    if v is None:
+        return
+    while not v.falhas:
+        await asyncio.sleep(INTERVALO_CONTA_VIGIA_S)
+    registrar_a_vigia(pasta, NA_FALHA, v)
+
+
+def desligar_eficiencia(pasta: Path) -> dict:
+    """Desliga o modo de eficiência do Windows 11 neste processo e nos que ele iniciar (eficiencia.ao_comecar) e
+    registra o estado lido na execução (evento "eficiencia" e o campo eficiencia do estado.json). Nunca derruba o lote."""
+    global VIGIA_DA_EXECUCAO
+    try:
+        ef = eficiencia.ao_comecar()
+        VIGIA_DA_EXECUCAO = eficiencia.vigia()
+    except Exception as e:  # noqa: BLE001
+        ef = {"desligou": False, "motivo": f"{type(e).__name__}: {e}"}
+    try:
+        ponte.registrar_evento(pasta, "eficiencia", texto_eficiencia(ef), **ef)
+        ponte.atualizar_estado(pasta, eficiencia=ef)
+    except Exception:  # noqa: BLE001, S110 (o registro é só para mostrar)
+        pass
+    return ef
+
+
+def medir_velocidade(pasta: Path, medir=None) -> dict | None:
+    """No começo da Sprint, antes de abrir o Claude Code e antes da Vigia (que mexeria nos filhos medidos): a
+    velocidade da ponte neste computador (velocidade.medir, até 5 s). Grava no campo velocidade do estado.json e num
+    evento "velocidade"; razão de 1,5 ou mais vira um evento "aviso" com o comando que ajusta. Com o cliente falso
+    (testes e ensaio), só mede com PONTE_FALSO_VELOCIDADE=1. Nunca derruba nem para a Sprint."""
+    if os.environ.get("PONTE_SDK_FALSO") == "1" and os.environ.get("PONTE_FALSO_VELOCIDADE") != "1":
+        return None
+    try:
+        r = (medir or velocidade.medir)()
+    except Exception as e:  # noqa: BLE001
+        r = {"medido": False, "motivo": f"{type(e).__name__}: {e}"}
+    try:
+        ponte.registrar_evento(pasta, "velocidade", velocidade.texto(r), velocidade=r)
+        ponte.atualizar_estado(pasta, velocidade=r)
+        if velocidade.precisa_de_aviso(r):
+            ponte.registrar_evento(pasta, "aviso", velocidade.texto_aviso(r), comando=velocidade.COMANDO_AJUSTE)
+    except Exception:  # noqa: BLE001, S110 (o registro é só para mostrar)
+        pass
+    return r
+
+
 def main(argv: list[str]) -> int:
     caminho_novo = argv[1:] == [ponte.MARCA_CIM]
     if len(argv) != 1 and not caminho_novo:
@@ -1774,6 +2041,8 @@ def main(argv: list[str]) -> int:
     if caminho_novo and (pasta / ponte.CIM_CANCELADO).exists():
         return 0  # a ponte desistiu do caminho novo e iniciou outro executor como antes: este sai sem tocar em nada
     fabrica = ClienteFalso if os.environ.get("PONTE_SDK_FALSO") == "1" else fabrica_sdk
+    medir_velocidade(pasta)  # antes da Vigia e do Claude Code
+    desligar_eficiencia(pasta)
     estado = asyncio.run(executar(pasta, fabrica))
     return 0 if estado.get("estado") != ponte.ERRO else 1
 

@@ -1,6 +1,6 @@
-r"""atualizar.py · o processo que corre a lista das etapas da aba Update.
+r"""atualizar.py · o processo que corre a lista das etapas da aba Upgrade.
 
-Nasce de um clique na aba Update, fora do observa e do grupo de processos do Claude Desktop (o observa o inicia pelo
+Nasce de um clique na aba Upgrade, fora do observa e do grupo de processos do Claude Desktop (o observa o inicia pelo
 Win32_Process.Create, o mesmo caminho da ponte: tools-bridge\ponte\grupo.py). Faz as etapas em ordem e grava cada uma
 ao começar e ao terminar em x_backup\observa\atualizacao\andamento.json; a tela só lê. Fechar a página ou reiniciar o
 observa não para nada.
@@ -501,7 +501,7 @@ class Corrida:
     def e_observa(self) -> None:
         self.marcar("observa", "rodando")
         codigo, txt = self.sistema.rodar([*POWERSHELL, str(self.copia / "start.ps1"), "restart", "--sem-navegador"], self.copia,
-                                         self.pasta / "start.log", limite_s=LIMITE_START_S, ambiente={"AUTO_BRIDGE_FORA_DO_GRUPO": "1"})  # fmt: skip
+                                         self.pasta / "start.log", limite_s=LIMITE_START_S, ambiente={"AUTO_BRIDGE_FORA_DO_GRUPO": "1", "AUTO_BRIDGE_SEM_PEDIDO_ADMIN": "1"})  # fmt: skip
         if codigo != 0:
             raise Parar(f"{self.etapa('observa')['texto']}: {ultima_linha(txt) or 'o start.ps1 não respondeu'}.",
                         f"Na pasta {self.copia}, rode: powershell -NoProfile -ExecutionPolicy Bypass -File .\\start.ps1 restart")  # fmt: skip
@@ -548,7 +548,7 @@ class Corrida:
 
 
 def main(argv: list[str] | None = None, *, sistema: Sistema | None = None) -> int:
-    a = argparse.ArgumentParser(description="o processo que corre a lista da aba Update")
+    a = argparse.ArgumentParser(description="o processo que corre a lista da aba Upgrade")
     a.add_argument("--copia", required=True)
     a.add_argument("--id", required=True)
     a.add_argument("--para")

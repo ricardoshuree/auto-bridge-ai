@@ -20,7 +20,9 @@
 # Depois de cada instalação, relê o PATH da máquina e do usuário e acrescenta à sessão o que faltar
 # (nunca substitui: entradas só da sessão ficam). Sem winget, Git ou Node que faltar viram ❌ com o
 # link oficial. Falha de uma peça: ❌ com o erro; pula só o que depende dela e segue. No fim, chama o
-# doctor.ps1. Saída 0 sem ❌; 1 com algum ❌ (do install.ps1 ou do doctor).
+# doctor.ps1 e mostra o comando do desempenho.ps1, para quando a ponte ficar lenta neste computador. Saída 0 sem ❌;
+# 1 com algum ❌ (do install.ps1 ou do doctor). Na instalação num projeto, com o ajuste do desempenho.ps1 já feito
+# neste computador, lembra de rodá-lo de novo para o ambiente Python da cópia nova.
 #
 # -SoConferir: as mesmas conferências, com "instalaria: <comando>" no que falta; não instala nem
 # chama o doctor.
@@ -232,6 +234,21 @@ function Invoke-Doctor {
     $script:CodigoDoctor = $LASTEXITCODE
 }
 
+# O desempenho.ps1 (medir, ajustar e desfazer o freio de energia do Windows nos programas da ponte): a lista do que
+# o ajustar mudou neste computador fica fora do git, uma por computador (a mesma do desempenho.ps1).
+$ComandoDesempenho = 'powershell -NoProfile -ExecutionPolicy Bypass -File .\desempenho.ps1'
+
+function Get-ListaDoDesempenho {
+    if ($env:AUTO_BRIDGE_DESEMPENHO_LISTA) { return $env:AUTO_BRIDGE_DESEMPENHO_LISTA }
+    return (Join-Path $env:LOCALAPPDATA 'auto-bridge\desempenho-ajustados.txt')
+}
+
+function Write-AjusteDeNovo([string]$Pasta) {
+    # Só neste computador com o ajuste feito: o ambiente Python novo (ou trocado) ainda não foi tirado do freio.
+    if (-not (Test-Path -LiteralPath (Get-ListaDoDesempenho))) { return }
+    Write-Output "Este computador tem o ajuste de energia do desempenho.ps1: para o ambiente Python desta cópia entrar nele, rode de novo, num PowerShell de administrador, na pasta $($Pasta): $ComandoDesempenho ajustar"
+}
+
 # ── Fluxo ────────────────────────────────────────────────────────────────────
 
 function Invoke-Peca($Peca, [hashtable]$Falhou, [switch]$SoConferir) {
@@ -362,6 +379,8 @@ function Invoke-Instalacao([switch]$SoConferir) {
     if (-not $SoConferir) {
         Write-Output ''
         Invoke-Doctor
+        Write-Output ''
+        Write-Output "Se a ponte ficar lenta neste computador (o doctor avisa): $ComandoDesempenho medir ; o que fazer: docs\05-problemas-comuns.md, A ponte está lenta."
     }
     if ($erros -gt 0 -or $script:CodigoDoctor -ne 0) { $script:CodigoSaida = 1 }
 }
@@ -784,6 +803,7 @@ function Complete-InstalacaoProjeto {
     Save-Instalacao
     $faltas = @($script:Passos | Where-Object { $_.situacao -eq 'falta' }).Count
     Write-Output ''
+    if ($script:Copia) { Write-AjusteDeNovo $script:Copia }
     Write-Output "Resumo da instalação: $($script:Contagem[$OK]) $OK · $($script:Contagem[$AVISO]) $AVISO · $($script:Contagem[$ERRO]) $ERRO"
     if ($script:Copia -and (Test-Path -LiteralPath (Join-Path $script:Copia 'bridge-notes'))) {
         Write-Output "Resultado gravado em $(Join-Path $script:Copia 'bridge-notes\instalacao.json')"

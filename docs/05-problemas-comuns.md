@@ -11,10 +11,10 @@ prefixo das tools do projeto.
 |---|---|---|
 | As tools `<prefixo>…` não aparecem no chat | O Claude Desktop não foi reiniciado **pela bandeja** depois do registro; ou a ponte não foi registrada; ou foi registrada com outro Python | Rode o doctor da cópia (guia 02, passo 6; pessoa ou Claude Code). `⚠️ ponte … não registrada` → guia 02, passo 5. `❌ ponte … registrada com outro Python` → siga a linha `→`. Depois, confira as pontes (guia 02, passo 8a) e reinicie pela bandeja (só pessoa). |
 | As tools `<prefixo>…` sumiram ou não respondem depois de atualizar o método (o `update.ps1` terminou com `ATUALIZAÇÃO PRONTA`) | O Claude Desktop segue com a ponte de antes até o reinício **pela bandeja**; ou o reinício não aconteceu porque havia Sprint rodando noutra ponte; ou as ferramentas da cópia (`tools-bridge\.venv`) ficaram pela metade | Bloco "A ponte não responde depois de atualizar". |
-| A aba **Update** diz "Não atualizei: parou na etapa N de 16", com "Tudo voltou como estava" | Uma recusa ou uma falha antes do commit: Sprint rodando, mudança por guardar além do `bridge.yaml`, merge pela metade, sem internet para baixar, o `uv sync` ou o doctor da cópia com erro. O próprio `update.ps1` desfaz o que tinha feito | Leia o motivo e o "O que fazer" na aba, resolva e clique em **Tentar de novo** (pessoa). O passo a passo de cada etapa está no guia 04, "O caminho de um botão". |
-| A aba **Update** diz "A atualização parou na etapa N de 16", com a hora | O processo que corria a lista terminou antes do fim: o computador desligou, ou alguém o fechou. Ninguém desfez nada depois disso | Bloco "A atualização parou no meio", abaixo (pessoa ou Claude Code). |
-| A aba **Update** diz "A <versão> está instalada; falta reiniciar o Claude Desktop" | Logo antes de fechar o Claude Desktop, havia uma Sprint rodando em algum projeto (a lista confere de novo nessa hora e não fecha); ou fechar, abrir ou a ponte não deu certo | Quando a Sprint terminar, clique em **Reiniciar o Claude Desktop agora** (ou **Continuar de onde parou**); ou reinicie pela bandeja: Sair, e abra de novo (só pessoa). A versão nova já está instalada e com commit. |
-| A aba **Update** diz que não conferiu a versão ("sem internet", "resposta estranha") ou nunca mostra o 🔔 | Sem internet, o GitHub fora do ar ou respondendo outra coisa; ou **Conferir sozinho** desmarcado na aba Configurações (nenhuma consulta sai) | Com internet, clique em **Conferir de novo** (uma vez por minuto). Desligado de propósito: a aba diz isso; marque de novo nas Configurações para voltar a conferir (pessoa). |
+| A aba **Upgrade** diz "Não atualizei: parou na etapa N de 16", com "Tudo voltou como estava" | Uma recusa ou uma falha antes do commit: Sprint rodando, mudança por guardar além do `bridge.yaml`, merge pela metade, sem internet para baixar, o `uv sync` ou o doctor da cópia com erro. O próprio `update.ps1` desfaz o que tinha feito | Leia o motivo e o "O que fazer" na aba, resolva e clique em **Tentar de novo** (pessoa). O passo a passo de cada etapa está no guia 04, "O caminho de um botão". |
+| A aba **Upgrade** diz "A atualização parou na etapa N de 16", com a hora | O processo que corria a lista terminou antes do fim: o computador desligou, ou alguém o fechou. Ninguém desfez nada depois disso | Bloco "A atualização parou no meio", abaixo (pessoa ou Claude Code). |
+| A aba **Upgrade** diz "A <versão> está instalada; falta reiniciar o Claude Desktop" | Logo antes de fechar o Claude Desktop, havia uma Sprint rodando em algum projeto (a lista confere de novo nessa hora e não fecha); ou fechar, abrir ou a ponte não deu certo | Quando a Sprint terminar, clique em **Reiniciar o Claude Desktop agora** (ou **Continuar de onde parou**); ou reinicie pela bandeja: Sair, e abra de novo (só pessoa). A versão nova já está instalada e com commit. |
+| A aba **Upgrade** diz que não conferiu a versão ("sem internet", "resposta estranha") ou nunca mostra o 🔔 | Sem internet, o GitHub fora do ar ou respondendo outra coisa; ou **Conferir sozinho** desmarcado na aba Configurações (nenhuma consulta sai) | Com internet, clique em **Conferir de novo** (uma vez por minuto). Desligado de propósito: a aba diz isso; marque de novo nas Configurações para voltar a conferir (pessoa). |
 | O chat diz que a ponte está ocupada: a entrega foi recusada | Já há uma execução rodando **neste** projeto: a ponte roda uma por vez | Peça ao chat o andamento (`<prefixo>andamento`; só pessoa, no chat) e espere terminar. Nada a consertar. |
 | O andamento mostra **PAROU** | O processo do Claude Code morreu com o estado "rodando": queda de conexão no meio da tarefa (lição L-11), reinício ou atualização do Claude Desktop com a Sprint iniciada como antes, dentro do grupo dele (L-07), ou o computador desligou | A perda é de no máximo uma tarefa: as anteriores já têm commit e push. Veja o bloco "Retomar depois de PAROU". |
 | A execução caiu logo depois de o Claude Desktop se atualizar sozinho | A Sprint nasceu como antes, dentro do grupo de processos do Claude Desktop (L-07): a resposta da entrega trouxe o aviso "Esta Sprint não sobrevive a uma atualização do Claude Desktop", com o motivo (no `estado.json` da execução, campo `lancamento`); ou o aviso "Não deu para confirmar que esta Sprint sobrevive a uma atualização do Claude Desktop" (nasceu pelo caminho novo, mas a ponte não conseguiu conferir o grupo); ou ela é de uma versão de antes do caminho novo. O doctor diz se aqui a Sprint nasce fora do grupo | Igual ao PAROU: retomar da primeira tarefa sem `[x]`. Para evitar: rode o doctor e veja a linha do grupo do Claude Desktop; com o aviso, não reinicie nem aceite atualização com Sprint rodando (guia 03, passo 6). |
@@ -38,7 +38,7 @@ prefixo das tools do projeto.
 | O doctor avisa "`execucao.pastas_de_registro`: … vale, mas não dá para saber se os testes leem esta pasta" | Uma parte dos testes não diz pasta nenhuma (`pytest`, `npm test`, um script): o tester não sabe o que ela lê. A pasta vale; se um teste a ler, uma mudança só nela fecharia a Sprint sem teste | Escreva a pasta dos testes no comando da parte (`pytest tests -q`) ou tire a pasta do registro; se ela é mesmo só registro, deixe: o aviso é só um lembrete (pessoa ou chat) |
 | A cada Sprint, abre uma janela preta do Windows Terminal chamada "claude", vazia, na frente das outras | A ponte lançava o programa que roda a Sprint sem terminal nenhum; o Windows criava então um terminal visível para ele, e o Claude Code, que usa o mesmo terminal, punha nele o título "claude". A janela não mostra nada, mas é da Sprint | O conserto vem na versão 0.5.0: o programa da Sprint nasce com um terminal escondido, e nada mais aparece, nem com o tester, o revisor ou a fila. A ponte é carregada pelo Claude Desktop quando ele abre: depois de atualizar a cópia (guia 04), reinicie o Claude Desktop **pela bandeja** (Sair e abrir de novo), sem Sprint rodando. Até lá, minimize a janela; **não a feche com Sprint rodando**: fechar derruba a Sprint, e o andamento mostra PAROU. Para ver o que o Claude Code está fazendo, a janela não serve (ela fica vazia): use a aba **Terminal** do observa, a conversa corrida da Sprint, só de leitura (guia 03, passo 3) (pessoa). |
 | Mudei a tela (o `observa.html`) e a página continua a de antes, mesmo recarregando | O observa lê a página uma vez, quando sobe, e serve sempre essa: recarregar o navegador não traz a nova | Na pasta `auto-bridge`: `powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 restart` e recarregue a página (pessoa ou Claude Code). |
-| O celular (ou outro computador do mesmo Wi-Fi) não abre a página | O observa está sem a rede (só abre neste computador): a opção não foi salva, ou foi salva e o observa não reiniciou; ou o firewall do Windows bloqueia a porta; ou o endereço usado é o do nome do computador, que muitos celulares não encontram; ou o IP mudou | Neste computador, na aba Configurações, bloco **Acesso pela rede**: "Agora: esta tela só abre neste computador." → marque **Permitir abrir pela rede**, **Salvar** e reinicie com o comando que a aba mostra. Com "✗ O firewall do Windows não libera a porta …", a decisão é sua (pessoa): o comando de administrador vem na aba, com o **Copiar**; o método nunca altera o firewall. Use o primeiro endereço, **Pelo IP (use este no celular)**; o de baixo, **Pelo nome do computador, se o seu aparelho encontrar**, muitos celulares não abrem. O IP pode mudar (ao trocar de Wi-Fi, por exemplo): a aba mostra sempre o atual; abra-a de novo neste computador e copie. Celular e computador precisam estar no mesmo Wi-Fi. Lembre: quem estiver no mesmo Wi-Fi vê a tela. |
+| O celular (ou outro computador do mesmo Wi-Fi) não abre a página | O observa está sem a rede (só abre neste computador): a opção não foi salva, ou foi salva e o observa não voltou do reinício; ou o firewall do Windows bloqueia a porta; ou o endereço usado é o do nome do computador, que muitos celulares não encontram; ou o IP mudou | Neste computador, na aba Configurações, bloco **Acesso pela rede**: "Agora: esta tela só abre neste computador." → marque **Permitir abrir pela rede** e **Salvar**: o observa reinicia sozinho (se ele não voltar, a aba mostra o comando, com o **Copiar**). Com "✗ Ainda não acessível pela rede: …", clique em **Liberar** (ou **Liberar e marcar esta rede como privada**, quando o Windows marca a rede como pública; na rede de empresa, a de domínio, quem libera a porta é quem cuida da rede) e aceite a janela de administrador do Windows (pessoa); recusada, nada muda e o botão continua ali. O `doctor.ps1` diz o mesmo na linha `rede_observa`. Use o **Endereço no celular ou em outro computador** que a aba mostra; o IP pode mudar (ao trocar de Wi-Fi, por exemplo): abra a aba de novo neste computador e copie. Celular e computador precisam estar no mesmo Wi-Fi. |
 | O `install.ps1 -Projeto` termina com `❌ a pasta do projeto: falta · pasta com código (…): projeto com código só instala com -ComCodigo` | A pasta já tem código (dependências, fontes ou commits com eles) e a caixa veio sem `-ComCodigo`: o caso é o roteiro B, que o chat combina antes (etapa 4 do prompt). Nada foi gravado | Volte ao chat; com o seu sim na etapa 4, ele põe `-ComCodigo` (e `-Testes`, se houver testes) na caixa da etapa 5 (pessoa, no chat). |
 | `❌ a pasta do projeto: falta · a pasta tem mais de 20000 itens, e a procura por código parou antes de ver tudo` | A procura por código chegou ao limite sem achar nenhum: sem ver a pasta inteira, não dá para dizer que ela não tem código. Nada foi gravado | Confira se `$projeto` é mesmo a pasta do projeto (e não uma pasta de cima, como a do usuário). Se for, e tiver código, volte ao chat para combinar o roteiro B (pessoa). |
 | `❌ o repositório git do projeto: falta · o CLAUDE.md (ou o .gitignore) da raiz tem mudanças por guardar` | Com `-ComCodigo`, o commit da instalação leva o `CLAUDE.md` e o `.gitignore`: uma mudança sua neles, ainda sem commit, iria junto. Nada foi gravado. As linhas que a própria instalação acrescentou numa rodada interrompida não contam | Guarde a mudança num commit seu (`git add CLAUDE.md ; git commit -m "..."`) ou desfaça; depois cole a caixa de novo (pessoa ou Claude Code). |
@@ -49,6 +49,7 @@ prefixo das tools do projeto.
 | Qualquer ❌ ou ⚠️ do doctor ou do `install.ps1` | Varia: cada linha traz embaixo (`→ …`) o comando ou a ação | Tabelas do guia 01 ("O que fazer com cada ❌ e ⚠️"). |
 | `git commit` falha com `Please tell me who you are` | Falta o `user.name` ou o `user.email` do git | `git config --global user.name "<seu nome>"` e `git config --global user.email "<seu e-mail>"` (guia 01, tabela do doctor). |
 | O Windows não deixa apagar a pasta de um projeto tirado do método | O `python.exe` da cópia continua aberto pelo Claude Desktop até o reinício (L-12) | Reinicie o Claude Desktop pela bandeja e rode o mesmo `uninstall.ps1` de novo (bloco "Tirar um projeto do método"): a segunda rodada termina o que falta. |
+| A Sprint está bem mais lenta que o mesmo trabalho no terminal; o doctor ou um aviso da Sprint diz "a ponte está N vezes mais lenta que o direto" | O Windows põe no modo de eficiência (o freio de energia) o programa sem janela que nasce pela ponte. Cada Sprint mede isso no começo (a razão de 1,5 ou mais vira aviso) | Bloco "A ponte está lenta", abaixo (o medir, pessoa ou Claude Code; o ajustar, só pessoa, como administrador). |
 
 ## Retomar depois de PAROU
 
@@ -189,9 +190,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\doctor.ps1
 ## A atualização parou no meio
 
 - **Quem faz:** pessoa ou Claude Code; o reinício, **só pessoa**. **Onde:** PowerShell (com `$projeto` do guia 02,
-  passo 1) e a aba Update.
+  passo 1) e a aba Upgrade.
 
-O processo da aba Update terminou antes do fim (o computador desligou, ou ele foi fechado). O que ficou depende de onde
+O processo da aba Upgrade terminou antes do fim (o computador desligou, ou ele foi fechado). O que ficou depende de onde
 ele estava: antes do commit da atualização, os arquivos podem estar pela metade; depois, a versão nova já está
 instalada.
 
@@ -203,7 +204,7 @@ git -C $projeto status --short
 #pronto
 ```
 
-- **O último commit é "auto-bridge: método atualizado da … para a …":** a versão nova está instalada. Na aba Update,
+- **O último commit é "auto-bridge: método atualizado da … para a …":** a versão nova está instalada. Na aba Upgrade,
   clique em **Continuar de onde parou** (refaz só o reinício), ou reinicie o Claude Desktop pela bandeja.
 - **Não é, e o branch é `auto-bridge-<versão>`:** a troca ficou pela metade. Volte ao que era: `git -C $projeto
   restore --staged --worktree auto-bridge` (os arquivos que já existiam), `git -C $projeto switch <o branch de antes>`
@@ -214,6 +215,47 @@ git -C $projeto status --short
 - **O que fica gravado:** o andamento da lista em `auto-bridge\x_backup\observa\atualizacao\andamento.json` e as
   saídas do `update.ps1` e do `start.ps1` na mesma pasta (fora do git).
 
+## A ponte está lenta
+
+- **Quem faz:** o medir, pessoa ou Claude Code; o ajustar e o desfazer, **só pessoa** (pedem administrador). **Onde:**
+  a aba Ciclo do observa, ou o PowerShell, na pasta da cópia (ou do modelo).
+
+**Pelo observa (o mais fácil):** aba **Ciclo**, cartão **Este computador**. **Medir de novo** roda a medida curta;
+com a ponte lenta, **Ajustar** abre a janela de administrador do Windows (recusou: nada muda) e, depois, mede de novo e
+mostra o antes e o depois, com quantos programas ajustou e as falhas; **Desfazer** volta tudo. Os botões só aparecem no
+computador onde o observa roda e esperam a Sprint que estiver rodando terminar. Se continuar lenta, a tela confere e
+explica o que mais pode frear (a tomada, o plano de energia, o processador ocupado, o disco; o antivírus aparece como
+"não conferido"), só lendo. Sem o observa, o caminho é o PowerShell, abaixo.
+
+**1 · Medir** (só lê; perto de meio minuto, ou um minuto no computador lento):
+
+🟢 **Terminal (PowerShell) · copie e cole:**
+```powershell
+cd (Join-Path $projeto 'auto-bridge')
+powershell -NoProfile -ExecutionPolicy Bypass -File .\desempenho.ps1 medir
+#pronto
+```
+
+- **O que esperar:** uma tabela com o mesmo trabalho direto, pela ponte e pelo explorer, e a razão pela ponte sobre
+  direto. Perto de 1: a ponte não está lenta aqui, e o ajuste não muda nada. De 1,5 para cima: siga para o 2.
+
+**2 · Ajustar**, num PowerShell aberto como administrador (clique direito, "Executar como administrador"):
+
+🟢 **Terminal (PowerShell) · copie e cole:**
+```powershell
+cd (Join-Path $projeto 'auto-bridge')
+powershell -NoProfile -ExecutionPolicy Bypass -File .\desempenho.ps1 ajustar
+#pronto
+```
+
+- **O que faz:** mostra a lista dos programas que a ponte usa (Python, Node, Git, uv, PowerShell, cmd, o Claude Code
+  e os ambientes das cópias registradas) e tira cada um do freio (`powercfg /powerthrottling disable`). Vale para o
+  que abrir depois; não reinicia nada. Sem administrador, diz como abrir e não muda nada.
+- **Depois:** meça de novo (passo 1). Ambiente Python novo (projeto novo, `uv` que recriou o `.venv`) pede rodar o
+  ajustar outra vez.
+- **Desfazer:** o mesmo comando com `desfazer`, como administrador. Ele usa a lista que o ajustar guardou em
+  `%LOCALAPPDATA%\auto-bridge\desempenho-ajustados.txt` (fora do git, uma por computador).
+
 ## Não verificado
 
 - **Rodado:** a remoção do registro com `registrar.py --remover` e a ordem registro → reinício → pasta (num ensaio com
@@ -222,6 +264,8 @@ git -C $projeto status --short
 - **Rodado em pasta temporária:** o `uninstall.ps1` instalando e desfazendo num projeto vazio e num com código, quadro
   e regras próprias, comparado byte a byte com o de antes; as recusas, o `-SoConferir`, a cópia de segurança que falha e
   o `python.exe` preso, simulado (testes do install).
+- **Rodado com um powercfg de mentira:** o ajustar e o desfazer do bloco "A ponte está lenta" (testes do install);
+  o medir rodou de verdade num computador onde a ponte não é lenta (razão perto de 1).
 - **Não rodado de ponta a ponta:** o bloco "Trocar o servidor ou o prefixo", só conferido no parser do PowerShell 5.1;
   o `uninstall.ps1` num projeto real com o Claude Desktop aberto (o `python.exe` preso de verdade). O arquivo com o
   histórico do método para o Product Owner ainda não tem comando próprio: o histórico fica no git do projeto.

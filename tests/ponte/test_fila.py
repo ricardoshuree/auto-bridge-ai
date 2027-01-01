@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -124,9 +125,11 @@ class Projeto:
         return 999999
 
 
-@pytest.fixture()
-def proj(tmp_path, monkeypatch):
-    raiz = tmp_path / "projeto com espaço"
+@pytest.fixture(scope="session")
+def _modelo_proj(tmp_path_factory) -> Path:
+    """O projeto de partida, montado uma vez (arquivos e o repositório git com o branch do card). Cada teste recebe a
+    sua cópia inteira (proj): nenhum teste mexe no modelo."""
+    raiz = tmp_path_factory.mktemp("modelo-fila") / "projeto com espaço"
     notas = raiz / "bridge-notes"
     (notas / "backlog" / "tasks").mkdir(parents=True)
     (notas / "backlog" / "tasks" / "task-1 - Fila.md").write_text("---\nid: TASK-1\ntitle: Fila\nstatus: Em execução\n---\n", encoding="utf-8")
@@ -141,6 +144,14 @@ def proj(tmp_path, monkeypatch):
     _git(raiz, "add", "-A")
     _git(raiz, "commit", "-q", "-m", "começo")
     _git(raiz, "checkout", "-q", "-b", BRANCH)
+    return raiz
+
+
+@pytest.fixture()
+def proj(tmp_path, monkeypatch, _modelo_proj):
+    raiz = tmp_path / "projeto com espaço"
+    shutil.copytree(_modelo_proj, raiz, symlinks=True)
+    arq = raiz / "bridge.yaml"
     monkeypatch.setenv(configuracao.VARIAVEL, str(arq))
     monkeypatch.setattr(ponte, "_config", configuracao.carregar(arq))
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)

@@ -24,6 +24,9 @@ Funções (a ponte e o doctor usam):
   conferir(pid, grupo)               fora · dentro · acabou (o processo já tinha terminado) · sem grupo ·
                                      não conferido (não consegui ler o grupo)
   testar_caminho_novo()              o teste do doctor: inicia um programa inofensivo e confere o grupo dele
+  iniciar_pelo_explorer(...)         o caminho candidato, só para medir (a Sprint não nasce por ele): CreateProcess
+                                     com o explorer.exe da sessão como pai (PROC_THREAD_ATTRIBUTE_PARENT_PROCESS);
+                                     o filho herda dele o job, a prioridade e o token
   encerrar_marcados(marcas)          encerra só os processos cuja linha de comando tem todas as marcas
 
 Pela linha de comando (o Python de base roda este arquivo; só a biblioteca padrão no topo):
@@ -143,6 +146,119 @@ def iniciar(comando: str, pasta: str | Path, ambiente: dict[str, str], *, limite
     if retorno != 0 or pid <= 0:
         raise FalhaCim(f"o Windows recusou iniciar o programa (código {retorno}: {RETORNOS.get(retorno, 'sem descrição')})")
     return Inicio(pid=pid, inicio=inicio_do_processo(pid), segundos=segundos)
+
+
+# ── O caminho candidato: o explorer.exe como pai (só para medir) ────────────
+
+PROCESS_CREATE_PROCESS = 0x0080
+PROC_THREAD_ATTRIBUTE_PARENT_PROCESS = 0x00020000
+EXTENDED_STARTUPINFO_PRESENT = 0x00080000
+CREATE_UNICODE_ENVIRONMENT = 0x00000400
+STARTF_USESHOWWINDOW = 0x00000001
+PAI_CANDIDATO = "explorer.exe"
+
+
+def explorer_da_sessao() -> int | None:
+    """O pid do explorer.exe da mesma sessão do Windows e do mesmo usuário deste processo (o mais antigo); None sem
+    ele (fora do Windows, sem área de trabalho, outra sessão)."""
+    if not no_windows():
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes as w
+
+        import psutil
+
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+
+        def sessao(pid: int) -> int | None:
+            s_ = w.DWORD()
+            return s_.value if k.ProcessIdToSessionId(w.DWORD(pid), ctypes.byref(s_)) else None
+
+        minha, eu = sessao(os.getpid()), psutil.Process().username()
+        achados = []
+        for p in psutil.process_iter(["name"]):  # o usuário só dos explorer.exe: ler o de todos leva mais de 1 s
+            try:
+                if (p.info.get("name") or "").casefold() == PAI_CANDIDATO and sessao(p.pid) == minha \
+                        and p.username() == eu:  # fmt: skip
+                    achados.append((p.create_time(), p.pid))
+            except Exception:  # noqa: BLE001, S112 (acabou ou negado)
+                continue
+        return min(achados)[1] if achados else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _bloco_do_ambiente(ambiente: dict[str, str]):
+    import ctypes
+
+    texto = "".join(f"{x}\0" for x in linhas_do_ambiente(ambiente)) + "\0"
+    return ctypes.create_unicode_buffer(texto, len(texto))
+
+
+def iniciar_pelo_explorer(comando: str, pasta: str | Path, ambiente: dict[str, str], *, pai: int | None = None) -> Inicio:
+    """Inicia `comando` na `pasta`, com o `ambiente` inteiro, sem janela, como filho do explorer.exe da sessão
+    (ou de `pai`): CreateProcessW com PROC_THREAD_ATTRIBUTE_PARENT_PROCESS. O filho herda do pai o job, a prioridade
+    e o token; a pasta, o ambiente e o "sem janela" vão no pedido. Só para medir. Falhou: FalhaCim com o motivo."""
+    if not no_windows():
+        raise FalhaCim("o caminho pelo explorer só existe no Windows")
+    import ctypes
+    from ctypes import wintypes as w
+
+    pid_pai = pai or explorer_da_sessao()
+    if not pid_pai:
+        raise FalhaCim("não achei o explorer.exe desta sessão e deste usuário")
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype = w.HANDLE
+
+    class StartupInfo(ctypes.Structure):
+        _fields_ = [("cb", w.DWORD), ("lpReserved", w.LPWSTR), ("lpDesktop", w.LPWSTR), ("lpTitle", w.LPWSTR),
+                    ("dwX", w.DWORD), ("dwY", w.DWORD), ("dwXSize", w.DWORD), ("dwYSize", w.DWORD),
+                    ("dwXCountChars", w.DWORD), ("dwYCountChars", w.DWORD), ("dwFillAttribute", w.DWORD),
+                    ("dwFlags", w.DWORD), ("wShowWindow", w.WORD), ("cbReserved2", w.WORD),
+                    ("lpReserved2", ctypes.c_void_p), ("hStdInput", w.HANDLE), ("hStdOutput", w.HANDLE),
+                    ("hStdError", w.HANDLE)]  # fmt: skip
+
+    class StartupInfoEx(ctypes.Structure):
+        _fields_ = [("StartupInfo", StartupInfo), ("lpAttributeList", ctypes.c_void_p)]
+
+    class ProcessInformation(ctypes.Structure):
+        _fields_ = [("hProcess", w.HANDLE), ("hThread", w.HANDLE), ("dwProcessId", w.DWORD), ("dwThreadId", w.DWORD)]
+
+    t0 = time.monotonic()
+    h_pai = k.OpenProcess(PROCESS_CREATE_PROCESS, False, int(pid_pai))
+    if not h_pai:
+        raise FalhaCim(f"não abri o explorer.exe para ser o pai (erro {ctypes.get_last_error()})")
+    lista = None
+    try:
+        tamanho = ctypes.c_size_t(0)
+        k.InitializeProcThreadAttributeList(None, 1, 0, ctypes.byref(tamanho))
+        lista = ctypes.create_string_buffer(tamanho.value)
+        if not k.InitializeProcThreadAttributeList(lista, 1, 0, ctypes.byref(tamanho)):
+            raise FalhaCim(f"a lista de atributos não abriu (erro {ctypes.get_last_error()})")
+        valor = w.HANDLE(h_pai)
+        if not k.UpdateProcThreadAttribute(lista, 0, ctypes.c_size_t(PROC_THREAD_ATTRIBUTE_PARENT_PROCESS),
+                                           ctypes.byref(valor), ctypes.sizeof(valor), None, None):  # fmt: skip
+            raise FalhaCim(f"o Windows recusou o pai (erro {ctypes.get_last_error()})")
+        si = StartupInfoEx()
+        si.StartupInfo.cb = ctypes.sizeof(StartupInfoEx)
+        si.StartupInfo.dwFlags = STARTF_USESHOWWINDOW
+        si.StartupInfo.wShowWindow = 0  # SW_HIDE
+        si.lpAttributeList = ctypes.cast(lista, ctypes.c_void_p)
+        pi = ProcessInformation()
+        linha = ctypes.create_unicode_buffer(comando)
+        flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | FLAGS_CIM
+        if not k.CreateProcessW(None, linha, None, None, False, flags, _bloco_do_ambiente(ambiente), str(pasta),
+                                ctypes.byref(si), ctypes.byref(pi)):  # fmt: skip
+            raise FalhaCim(f"o Windows recusou iniciar o programa (erro {ctypes.get_last_error()})")
+        k.CloseHandle(w.HANDLE(pi.hThread))
+        k.CloseHandle(w.HANDLE(pi.hProcess))
+        return Inicio(pid=int(pi.dwProcessId), inicio=inicio_do_processo(pi.dwProcessId),
+                      segundos=round(time.monotonic() - t0, 3))  # fmt: skip
+    finally:
+        if lista is not None:
+            k.DeleteProcThreadAttributeList(lista)
+        k.CloseHandle(w.HANDLE(h_pai))
 
 
 def inicio_do_processo(pid: int | None) -> float | None:

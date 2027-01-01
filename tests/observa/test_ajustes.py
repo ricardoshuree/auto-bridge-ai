@@ -834,11 +834,16 @@ def test_a_atualizacao_saiu_da_aba_configuracoes(tmp_path):
     assert lido["rede"]["reinicio"].endswith("-File .\\start.ps1 restart\n#pronto")
 
 
-def test_o_comando_do_firewall_e_o_mesmo_do_start_ps1():
-    texto = (RAIZ / "start.ps1").read_text(encoding="utf-8-sig")
-    linha = next(x.strip() for x in texto.splitlines() if "New-NetFirewallRule" in x and "Write-Linha" in x)
-    no_start = re.search(r'"\s*(New-NetFirewallRule[^"]*)"', linha)[1].replace("$Porta", "8701")
-    assert observa.comando_liberar_firewall(8701) == no_start
+def test_o_start_ps1_e_o_observa_usam_o_mesmo_caminho_do_firewall():
+    """Um só caminho para ler e liberar: o tools-bridge\\observa\\firewall.ps1; nenhum dos dois monta comando
+    de firewall próprio nem mostra comando de administrador para colar."""
+    start = (RAIZ / "start.ps1").read_text(encoding="utf-8-sig")
+    fonte = (RAIZ / "tools-bridge" / "observa" / "observa.py").read_text(encoding="utf-8")
+    assert "$Firewall = Join-Path $Raiz 'tools-bridge\\observa\\firewall.ps1'" in start and "pedir-liberar" in start
+    assert observa.firewall_mod.SCRIPT == RAIZ / "tools-bridge" / "observa" / "firewall.ps1"
+    for texto in (start, fonte):
+        assert "New-NetFirewallRule" not in texto and "HNetCfg.FwPolicy2" not in texto
+    assert not hasattr(observa, "comando_liberar_firewall")
 
 
 def test_rede_de_agora_e_firewall_na_rota(srv, monkeypatch, firewall_simulado):

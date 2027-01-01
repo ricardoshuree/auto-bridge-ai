@@ -18,7 +18,8 @@
 # Com o .venv, chama tools-bridge\ponte\diagnostico.py (bridge.yaml, <sinais>, {{ }} nas
 # instruções, projeto do cliente, registro e colisão no Claude Desktop, a ponte que responde (o servidor.py
 # pelo stdio, as sete ferramentas com o prefixo e o andamento), porta_observa igual à de outro
-# projeto registrado (⚠️), CRLF) e a linha com o resumo das
+# projeto registrado (⚠️), a última medida da velocidade da ponte (⚠️ com a razão de 1,5 ou mais, e o comando do
+# desempenho.ps1 ajustar), CRLF) e a linha com o resumo das
 # checagens (molde e cruzada do último par de bilhetes; atalhos): ✅ sem achado, ⚠️ com achado, nunca ❌.
 
 $ErrorActionPreference = 'Continue'
@@ -61,6 +62,13 @@ function Get-AcaoForaDoPath([string]$Pasta) {
 function Get-ObservaDestaPasta([int]$Porta) {
     # pid do observa deste projeto na porta (GET /api/saude com app "observa" e o observa.py desta pasta na
     # linha de comando do pid), ou $null. Só lê.
+    $d = Get-SaudeDestaPasta $Porta
+    if ($d) { return [int]$d.pid }
+    return $null
+}
+
+function Get-SaudeDestaPasta([int]$Porta) {
+    # a saúde (/api/saude: pid, rede) do observa deste projeto na porta, ou $null. Só lê.
     try {
         $req = [Net.HttpWebRequest]::Create("http://127.0.0.1:$Porta/api/saude")
         $req.Proxy = $null; $req.Timeout = 2000; $req.ReadWriteTimeout = 2000
@@ -69,9 +77,43 @@ function Get-ObservaDestaPasta([int]$Porta) {
         finally { $resp.Close() }
         if (-not $d -or $d.app -ne 'observa' -or -not $d.pid) { return $null }
         $cmd = "$((Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$d.pid)" -ErrorAction Stop).CommandLine)"
-        if ($cmd.ToLower().Contains((Join-Path $Raiz 'tools-bridge\observa\observa.py').ToLower())) { return [int]$d.pid }
+        if ($cmd.ToLower().Contains((Join-Path $Raiz 'tools-bridge\observa\observa.py').ToLower())) { return $d }
     } catch { }
     return $null
+}
+
+function Write-RedeDoObserva([string]$Rede, [string]$Porta, $Saude) {
+    # A linha da rede (execucao.rede_observa): acessível pelos outros aparelhos? Só lê: o firewall.ps1 ler (o mesmo
+    # caminho do start.ps1 e do observa), só com o observa deste projeto no ar com a rede ($Saude de
+    # Get-SaudeDestaPasta). Nunca pede a janela de administrador; para liberar, o botão da aba Configurações.
+    if ($Rede -ne 'true') { Write-Conferencia $OK 'rede_observa desligada: o observa abre só neste computador'; return }
+    if ($Porta -notmatch '^\d+$') { Write-Conferencia $AVISO 'rede_observa ligada, mas sem porta_observa: o observa não sobe' 'escreva execucao.porta_observa no bridge.yaml'; return }
+    if (-not $Saude) { Write-Conferencia $OK "rede_observa ligada; o observa não está no ar (vale ao subir: .\start.ps1 start)"; return }
+    if (-not $Saude.rede) { Write-Conferencia $AVISO "rede_observa ligada, mas o observa está no ar sem ela (pid $($Saude.pid)): falta reiniciar" '.\start.ps1 restart'; return }
+    $firewall = Join-Path $Raiz 'tools-bridge\observa\firewall.ps1'
+    $pastaLocal = if ($env:AUTO_BRIDGE_FIREWALL_PASTA) { $env:AUTO_BRIDGE_FIREWALL_PASTA } else { Join-Path $env:LOCALAPPDATA 'auto-bridge' }
+    $f = $null
+    if (Test-Path -LiteralPath $firewall) {
+        try {
+            $saida = @(& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $firewall ler -Porta $Porta -Processo "$($Saude.pid)" -Pasta $pastaLocal 2>$null)
+            $f = @($saida | Where-Object { "$_".Trim() })[-1] | ConvertFrom-Json
+        } catch { $f = $null }
+    }
+    $botao = 'o botão "Liberar" no bloco Acesso pela rede, na aba Configurações do observa'
+    if (-not $f -or $f.situacao -eq 'nao_li') {
+        Write-Conferencia $AVISO "rede_observa ligada; acessível pela rede: não sei (não consegui ler o firewall do Windows$(if ($f -and $f.motivo) { ": $($f.motivo)" }))" 'rode o doctor de novo; se repetir, leve esta linha ao bilhete'
+        return
+    }
+    if ($f.situacao -eq 'liberado') { Write-Conferencia $OK "rede_observa ligada e acessível pela rede (porta $Porta liberada no firewall do Windows)"; return }
+    $porque = switch ($f.situacao) {
+        'rede_publica' { "o Windows marca esta rede$(if ($f.nome_da_rede) { " ($($f.nome_da_rede))" }) como pública" }
+        'rede_dominio' { "o Windows marca esta rede$(if ($f.nome_da_rede) { " ($($f.nome_da_rede))" }) como de empresa (domínio)" }
+        'python_bloqueado' { 'uma regra do firewall do Windows bloqueia o Python que roda o observa' }
+        default { "o firewall do Windows fecha a porta $Porta" }
+    }
+    if ($f.situacao -eq 'rede_publica') { $botao = 'o botão "Liberar e marcar esta rede como privada", na aba Configurações do observa' }
+    if ($f.situacao -eq 'rede_dominio') { $botao = "a liberação do auto-bridge vale só na rede privada; nesta, quem libera a porta $Porta é quem cuida da rede" }
+    Write-Conferencia $AVISO "rede_observa ligada, mas ainda não acessível pela rede: $porque" $botao
 }
 
 function Read-CampoDoBridgeYaml([string]$Campo) {
@@ -205,6 +247,13 @@ try {
                 Write-Conferencia $AVISO "$campo $porta ocupada por $quem" "se não for o app ou o observa deste projeto, encerre o processo ou troque execucao.$campo no bridge.yaml"
             }
         }
+    }
+
+    # ── A rede do observa (execucao.rede_observa): acessível pelos outros aparelhos? ──
+    Invoke-Conferencia 'rede_observa' {
+        $porta = "$(Read-CampoDoBridgeYaml 'porta_observa')"
+        $saude = if ($porta -match '^\d+$') { Get-SaudeDestaPasta ([int]$porta) } else { $null }
+        Write-RedeDoObserva "$(Read-CampoDoBridgeYaml 'rede_observa')" $porta $saude
     }
 
     # ── Conferências em Python (diagnostico.py) ──────────────────────────────

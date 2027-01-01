@@ -516,7 +516,7 @@ def abrir_pagina(start: Path | None = None, espera_s: float = ESPERA_PAGINA_S) -
     # o PowerShell do start fica no grupo do Claude Desktop (a saída dele vem por pipe); o observa que ele sobe nasce
     # fora, pelo caminho novo, porque AUTO_BRIDGE_FORA_DO_GRUPO=1 vai só no ambiente dele (o start.ps1 diz se não deu)
     comum = {"cwd": str(start.parent), "stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE,
-             "stderr": subprocess.STDOUT, "close_fds": True, "env": {**os.environ, FORA_DO_GRUPO: "1"}}  # fmt: skip
+             "stderr": subprocess.STDOUT, "close_fds": True, "env": {**os.environ, FORA_DO_GRUPO: "1", SEM_PEDIDO_ADMIN: "1"}}  # fmt: skip
     flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
     try:
         try:  # o pedido de saída do job não tira do grupo do Claude Desktop (medido em 30/12/2026): fica pelo console escondido
@@ -553,6 +553,7 @@ def abrir_pagina(start: Path | None = None, espera_s: float = ESPERA_PAGINA_S) -
 
 
 FORA_DO_GRUPO = "AUTO_BRIDGE_FORA_DO_GRUPO"  # "1" só no start.ps1 que a entrega roda: o observa sobe pelo caminho novo
+SEM_PEDIDO_ADMIN = "AUTO_BRIDGE_SEM_PEDIDO_ADMIN"  # "1": ninguém está ali para clicar; o start.ps1 não pede a liberação do firewall
 
 
 def aviso_do_observa(pid: int, conferir=None) -> str | None:

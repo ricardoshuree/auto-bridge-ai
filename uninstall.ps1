@@ -18,7 +18,10 @@
 #      CLAUDE.md e do .gitignore em <modelo>\x_backup\uninstall\<projeto>.<data>\, com a contagem de
 #      arquivos conferida; falhou: para, sem mudar nada no projeto;
 #   b. para o observa da cópia, pela identidade dele (a linha de comando com o observa.py desta
-#      cópia), nunca outro programa;
+#      cópia), nunca outro programa; e desfaz o que o acesso pela rede dessa cópia fez no firewall (os registros
+#      firewall-<porta>.json de %LOCALAPPDATA%\auto-bridge com a raiz da cópia): apaga a regra que ele criou e religa as
+#      do Python que ele desligou, pelo tools-bridge\observa\firewall.ps1 do modelo, numa janela de administrador;
+#      recusado ou sem administrador, diz o que ficou (⚠️) e segue; a regra de outro projeto não é tocada;
 #   c. registrar.py --remover do modelo, com a cópia como alvo (--raiz): só tira a ponte se o servidor.py
 #      registrado for o desta cópia; o de outra pasta fica, com um aviso (uma cópia antiga ainda tem o
 #      registrar.py sem essa regra). A configuração do Claude Desktop ganha backup na mesma pasta;
@@ -440,6 +443,62 @@ function Invoke-RetiradaObserva([string]$Copia) {
     [pscustomobject]@{ Parados = @($parados); Ficaram = @($ficaram) }
 }
 
+function Get-PastaDoFirewall {
+    if ($env:AUTO_BRIDGE_FIREWALL_PASTA) { return $env:AUTO_BRIDGE_FIREWALL_PASTA }
+    return (Join-Path $env:LOCALAPPDATA 'auto-bridge')
+}
+
+function Get-FirewallDaCopia([string]$Copia) {
+    # Os registros do que o acesso pela rede desta cópia fez no firewall deste computador (firewall-<porta>.json, do
+    # tools-bridge\observa\firewall.ps1): a regra da porta que ele criou e as do Python que ele desligou. Só lê.
+    $pasta = Get-PastaDoFirewall
+    if (-not (Test-Path -LiteralPath $pasta)) { return @() }
+    $lista = @()
+    foreach ($f in @(Get-ChildItem -LiteralPath $pasta -Filter 'firewall-*.json' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^firewall-\d+\.json$' })) {
+        try { $d = [IO.File]::ReadAllText($f.FullName, [Text.Encoding]::UTF8) | ConvertFrom-Json } catch { continue }
+        $mesma = $false
+        try { $mesma = ([IO.Path]::GetFullPath("$($d.raiz)").TrimEnd('\') -ieq [IO.Path]::GetFullPath($Copia).TrimEnd('\')) } catch { }
+        if ($mesma) { $lista += $d }
+    }
+    return $lista
+}
+
+function Get-TextoDoFirewall($Registros) {
+    $partes = @()
+    foreach ($d in @($Registros)) {
+        if ($d.criada) { $partes += "a regra '$($d.regra)'" }
+        $n = @(@($d.desligadas) | Where-Object { $_ }).Count
+        if ($n) { $partes += "$n regra(s) que bloqueavam o Python $(@(@($d.desligadas) | Where-Object { $_ })[0].programa), desligadas" }
+    }
+    if (-not $partes.Count) { return 'nada que o auto-bridge tenha criado' }
+    return ($partes -join '; ')
+}
+
+function Invoke-RetiradaFirewall([string]$Copia) {
+    # O firewall.ps1 do modelo (o da cópia pode faltar ou ser antigo), pela janela de administrador do Windows: apaga a
+    # regra que o auto-bridge desta cópia criou e religa as do Python que ele desligou. Devolve o código (1223 recusado).
+    $ps1 = Join-Path $Raiz 'tools-bridge\observa\firewall.ps1'
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $ps1 pedir-desfazer -Raiz $Copia -Pasta (Get-PastaDoFirewall) 2>&1 | Out-Null
+    return [int]$LASTEXITCODE
+}
+
+function Remove-FirewallComEtapa([string]$Copia) {
+    $regs = @(Get-FirewallDaCopia $Copia)
+    if (-not $regs.Count) { Add-Etapa '(b) o firewall do observa' 'já estava' 'o acesso pela rede desta cópia não mexeu no firewall deste computador'; return }
+    $oQue = Get-TextoDoFirewall $regs
+    $c = Invoke-RetiradaFirewall $Copia
+    $res = $null
+    try { $res = [IO.File]::ReadAllText((Join-Path (Get-PastaDoFirewall) 'firewall-resultado.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json } catch { }
+    if ($c -eq 0 -and -not @(Get-FirewallDaCopia $Copia).Count) {
+        $extra = if ($res -and $res.passadas) { "; $($res.passadas) seguem desligadas porque outro projeto deste computador usa o mesmo Python" } else { '' }
+        Add-Etapa '(b) o firewall do observa' 'feito' "desfeito: $oQue (apagada, e as do Python religadas)$extra"
+        return
+    }
+    $porque = if ($c -eq 1223) { 'recusado na janela do Windows' } elseif ($res -and $res.motivo) { "$($res.motivo)" } else { "o firewall.ps1 saiu com $c" }
+    # o resto da desinstalação segue: o firewall não prende a pasta
+    Write-Conferencia $AVISO "(b) o firewall do observa: ficou · $porque; ficou: $oQue" "para desfazer depois, num PowerShell de administrador, na pasta do modelo: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools-bridge\observa\firewall.ps1 desfazer -Raiz '$Copia'"
+}
+
 function Invoke-RetiradaRegistro([string]$Copia) {
     # O registrar.py do modelo, com a cópia como alvo e o Python do modelo (o da cópia pode estar preso
     # ou faltar; o registrar.py de uma cópia antiga tiraria a ponte de outra pasta com o mesmo nome).
@@ -657,6 +716,8 @@ function Invoke-Desinstalacao([string]$ProjetoBruto, [switch]$SoConferir) {
     if ($SoConferir) {
         Add-Etapa '(a) a cópia de segurança' 'faria' "$(@($lista.Arquivos).Count) arquivos da auto-bridge (sem o .venv e os caches), o CLAUDE.md e o .gitignore, em $PastaDosBackups\$(Split-Path -Leaf $proj).<data>"
         Add-Etapa '(b) o observa da cópia' 'faria' $(if ($observas.Count -gt 0) { "pararia $(($observas | ForEach-Object { "$($_.Name) (pid $($_.ProcessId))" }) -join ', ')" } else { 'não está no ar: nada a parar' })
+        $regs = @(Get-FirewallDaCopia $copia)
+        Add-Etapa '(b) o firewall do observa' 'faria' $(if ($regs.Count) { "desfaria, numa janela de administrador do Windows: $(Get-TextoDoFirewall $regs)" } else { 'nada: o acesso pela rede desta cópia não mexeu no firewall deste computador' })
         Add-Etapa '(c) o registro da ponte no Claude Desktop' 'faria' "registrar.py --remover ($($info.Servidor)), só se o registro for o desta cópia"
         foreach ($a in $planos.Keys) {
             $p = $planos[$a]
@@ -681,9 +742,10 @@ function Invoke-Desinstalacao([string]$ProjetoBruto, [switch]$SoConferir) {
         Complete-Retirada $null; return
     }
 
-    # b. O observa
+    # b. O observa e o que o acesso pela rede dele fez no firewall
     Stop-ObservaComEtapa $copia
     if (-not $script:ObservaParou) { Complete-Retirada $info; return }
+    Remove-FirewallComEtapa $copia
 
     # c. O registro da ponte
     $r = Invoke-RetiradaRegistro $copia

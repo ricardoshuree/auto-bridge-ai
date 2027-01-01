@@ -125,7 +125,8 @@ aberto):
 
 **Rede e guarda:** sem `--rede`, o observa ouve só em `127.0.0.1`; com `--rede`, ouve em
 `0.0.0.0` e imprime os endereços (neste computador, pelo nome da máquina e pelo IP da rota padrão). Sem chave, senha
-nem token (decisão do Product Owner); o firewall do Windows não é tocado. Em toda resposta (página, rotas, 404 e 405), conferido
+nem token (decisão do Product Owner); a liberação do firewall do Windows passa pelo `tools-bridge\observa\firewall.ps1`
+(a regra da porta no perfil privado, numa janela de administrador: ao salvar a rede ligada e no `start.ps1` à mão). Em toda resposta (página, rotas, 404 e 405), conferido
 a cada pedido: o cabeçalho `Host` (um só, `<nome>:<porta>`; aceita `127.0.0.1` e `localhost` e, só com `--rede`, o nome
 e os IPv4 da máquina; ausente ou repetido → 400, desconhecido → 421) e o cliente (só rede privada: 127.0.0.0/8, 10/8,
 172.16/12, 192.168/16, 169.254/16; fora → 403).

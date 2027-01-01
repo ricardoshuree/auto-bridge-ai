@@ -261,7 +261,7 @@ def comando_na_pasta(arq: Path, linha: str) -> str:
 
 def ler(arq: Path) -> dict:
     """O que a aba mostra do bridge.yaml: o aviso, a parada, os ajudantes, a rede guardada, os campos de consulta e o
-    sha256. (A atualização saiu daqui para a aba Update: atualizacao.py.)"""
+    sha256. (A atualização saiu daqui para a aba Upgrade: atualizacao.py.)"""
     arq = Path(arq)
     try:
         dados = arq.read_bytes()

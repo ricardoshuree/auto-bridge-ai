@@ -470,3 +470,61 @@ def test_commit_nos_eventos_git_indisponivel_e_placar_antigo_sem_o_campo(projeto
     placar.gravar_placar(projeto["pasta"], configuracao.carregar(projeto["raiz"] / "bridge.yaml"))
     assert antigo.read_bytes() == antes  # os gravados antes do campo não o têm e não são regravados
     assert all("commit_nos_eventos" not in i for i in json.loads(antes)["itens"])
+
+
+# ── Os resumos do contexto ───────────────────────────────────────────────────
+
+
+def test_resumos_o_limite_em_vigor_e_cada_resumo(projeto):
+    _gravar(projeto["pasta"], "estado.json", {**ESTADO, "resumos": 2,
+            "resumo_limite": {"janela": 1000000, "limite": 967000, "ligado": True}})  # fmt: skip
+    _gravar(projeto["pasta"], "eventos.jsonl", [
+        {"tipo": "resumo", "hora": "2027-01-01T10:00:00-03:00", "motivo": "automático", "tokens_antes": 967500,
+         "tokens_depois": 12000, "duracao_s": 65.5},
+        {"tipo": "texto", "texto": "x"},
+        {"tipo": "resumo", "hora": "2027-01-01T10:30:00-03:00", "motivo": "pedido", "tokens_antes": None,
+         "tokens_depois": None, "duracao_s": None}])  # fmt: skip
+    p = placar.montar_placar(projeto["pasta"], projeto["raiz"])
+    r = p["resumos"]
+    assert (r["limite"], r["janela"], r["ligado"], r["limite_motivo"], r["quantos"]) == (967000, 1000000, True, None, 2)
+    assert [x["motivo"] for x in r["lista"]] == ["automático", "pedido"]
+    assert r["lista"][0]["tokens_antes"] == 967500 and r["lista"][1]["duracao_s"] is None
+    assert p["fonte"]["resumos"] == placar.FONTE_RESUMOS
+
+
+def test_resumos_com_a_janela_do_resumo_conferida(projeto):
+    _gravar(projeto["pasta"], "estado.json", {**ESTADO, "resumos": 1, "resumo_limite": {
+        "janela": 1000000, "limite": 967000, "ligado": True, "janela_do_resumo": 400000, "janela_origem": "variável X",
+        "limite_confirmado": False, "motivo": "não confirmado: a janela de 400.000"}})  # fmt: skip
+    r = placar.montar_placar(projeto["pasta"], projeto["raiz"])["resumos"]
+    assert (r["janela_do_resumo"], r["janela_origem"], r["limite_confirmado"]) == (400000, "variável X", False), r
+    assert r["limite_motivo"].startswith("não confirmado")
+
+
+def test_resumos_limite_nao_lido_sai_null_com_o_motivo_e_execucao_antiga_sem_o_bloco(projeto):
+    _gravar(projeto["pasta"], "estado.json", {**ESTADO, "resumos": 0, "resumo_limite": {
+        "janela": None, "limite": None, "ligado": None, "motivo": "a leitura do contexto não respondeu em 5 s"}})  # fmt: skip
+    r = placar.montar_placar(projeto["pasta"], projeto["raiz"])["resumos"]
+    assert r["limite"] is None and "não respondeu" in r["limite_motivo"] and r["quantos"] == 0 and r["lista"] == []
+    _gravar(projeto["pasta"], "estado.json", ESTADO)  # execução de antes do registro
+    p = placar.montar_placar(projeto["pasta"], projeto["raiz"])
+    assert p["resumos"] is None and p["fonte"]["resumos"] == placar.SEM_RESUMOS
+
+
+def test_a_hora_de_cada_commit_e_o_tamanho_de_cada_tarefa(projeto):
+    """Cada item ganha a hora do commit (git, com fuso); o bloco tamanhos vem da linha "Tamanho:" de cada tarefa do
+    bilhete do chat da Sprint no ponte.md (só para medir depois)."""
+    raiz = projeto["raiz"]
+    _commit(raiz, "a.py", "1\n", "Fase 3 · Lote 1 · item 1/2: um", data="2026-12-21T15:20:00-03:00")
+    fim = _commit(raiz, "a.py", "2\n", "Fase 3 · Lote 1 · item 2/2: dois", data="2026-12-21T15:31:00-03:00")
+    _gravar(projeto["pasta"], "estado.json", {**ESTADO, "commit_inicio": projeto["base"], "commit_fim": fim})
+    _gravar(projeto["pasta"], "pedido.json", {"etapa": "Fase 3", "lote": "1"})
+    p = placar.montar_placar(projeto["pasta"], raiz)
+    assert [i["hora"] for i in p["itens"]] == ["2026-12-21T15:20:00-03:00", "2026-12-21T15:31:00-03:00"]
+    assert p["tamanhos"] is None and "ponte.md" in p["fonte"]["tamanhos"]  # sem ponte.md: null com o motivo
+    (raiz / "bridge-notes" / "ponte.md").write_text(
+        "🟪 BILHETE · Claude do chat → Claude Code\nFase: 3 · Sprint: 1\n\nITENS\n\n"
+        "1. Um · requisito: X\n   - Tamanho: grande.\n   - outra linha\n2. Dois · requisito: Y\n   - sem tamanho\n\n"
+        "REGRA DE PARADA\n- Tamanho: pequena (fora dos itens)\n\nFIM DO BILHETE\n", encoding="utf-8")
+    p = placar.montar_placar(projeto["pasta"], raiz)
+    assert p["tamanhos"] == {"1": "grande"} and p["fonte"]["tamanhos"].startswith("ponte.md")

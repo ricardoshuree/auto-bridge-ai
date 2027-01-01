@@ -41,6 +41,8 @@ Conferências:
     programa inofensivo numa pasta temporária, confere de quem ele é filho e se recebeu o ambiente inteiro, e o
     encerra; ✅ deu, ⚠️ não deu (a Sprint nasce do jeito antigo e cai numa atualização do Claude Desktop); e a
     última Sprint, quando ela guarda o caminho usado: ✅ fora do grupo, ⚠️ como antes, com o motivo;
+  - a última medida da velocidade da ponte (campo velocidade do estado.json, gravado no começo de cada Sprint):
+    ✅ com os tempos e a razão; ⚠️ com razão de 1,5 ou mais, com o comando do desempenho.ps1 ajustar;
   - CRLF nos arquivos de texto versionados de knowledge-bridge\, templates\, docs\, no doctor.ps1
     e no install.ps1 (e BOM nos .ps1, que rodam no Windows PowerShell 5.1);
   - as revisões do chat (bridge-notes\revisoes\, quando a pasta existe), com a regra do observa
@@ -1087,6 +1089,39 @@ def _caminho_da_ultima(cfg: configuracao.Configuracao) -> list[Conferencia]:
     return [Conferencia(OK, f"a última Sprint ({nome}): {lanc['caminho']}" + (f" ({conf})" if conf else ""))]
 
 
+RAZAO_AVISO_VELOCIDADE = 1.5  # a mesma do velocidade.py (o diagnóstico não importa o executor)
+ACAO_VELOCIDADE = ("num PowerShell de administrador, na raiz do auto-bridge: powershell -NoProfile -ExecutionPolicy "
+                   "Bypass -File .\\desempenho.ps1 ajustar (o que é: docs\\05-problemas-comuns.md, A ponte está lenta)")  # fmt: skip
+
+
+def _n(x) -> str:
+    return str(x).replace(".", ",")
+
+
+def conferir_velocidade(cfg: configuracao.Configuracao) -> list[Conferencia]:
+    """A última medida da velocidade da ponte (campo velocidade do estado.json, gravado pelo executor no começo de cada
+    Sprint): ✅ com os tempos e a razão; ⚠️ com razão de 1,5 ou mais, e o comando que ajusta. Só lê. Sem nenhuma
+    Sprint medida: ✅ dizendo que a próxima mede."""
+    base = cfg.execucoes
+    pastas = sorted((p for p in base.iterdir() if p.is_dir()), reverse=True) if base.is_dir() else []
+    for pasta in pastas[:50]:
+        try:
+            v = json.loads((pasta / "estado.json").read_text(encoding="utf-8")).get("velocidade")
+        except (OSError, ValueError):
+            continue
+        if not isinstance(v, dict):
+            continue
+        onde = f"na Sprint {pasta.name}" + (f", em {v['computador']}" if v.get("computador") else "")
+        if not v.get("medido") or not isinstance(v.get("razao"), int | float):
+            return [Conferencia(OK, f"a velocidade da ponte não foi medida {onde}: {v.get('motivo') or 'sem motivo gravado'}")]
+        texto = (f"a última medida da velocidade da ponte ({onde}): pela ponte {_n(v.get('ponte_s'))} s, direto "
+                 f"{_n(v.get('direto_s'))} s, razão {_n(v['razao'])}")  # fmt: skip
+        if v["razao"] >= RAZAO_AVISO_VELOCIDADE:
+            return [Conferencia(AVISO, texto + ": o Windows está reduzindo o que nasce pela ponte", ACAO_VELOCIDADE)]
+        return [Conferencia(OK, texto)]
+    return [Conferencia(OK, "a velocidade da ponte ainda não foi medida: a próxima Sprint mede no começo")]
+
+
 # ── Tudo ─────────────────────────────────────────────────────────────────────
 
 
@@ -1101,6 +1136,7 @@ def diagnosticar(raiz: Path, config: Path | None) -> list[Conferencia]:
         saida += conferir_ponte(cfg)
         saida += conferir_porta_observa(cfg, config)
         saida += conferir_grupo(cfg)
+        saida += conferir_velocidade(cfg)
     if cfg is not None:
         saida += conferir_revisoes(cfg)
         saida += conferir_tester(cfg)

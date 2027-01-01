@@ -196,9 +196,10 @@ def test_ordem_dos_blocos_custo_onde_estamos_e_lote(tela):
     assert r["ordem"][:3] == ["painel", "onde", "vivo"], r  # só acréscimo: o painel e o lote no mesmo lugar
     b = js(p, BLOCO)
     assert b["sub"].startswith("Fase 7 · Sprint 1 · TASK-5") and len(b["portoes"]) == 3 and b["tg"] == 1, b
-    # a aba Ciclo mantém o bloco dela
+    # o fluxo "Onde estamos" saiu da aba Ciclo (desenho de desempenho_rascunho.html): lá ficam o gráfico e as listas
     js(p, 'location.hash="#ciclo";true')
-    esperar(p, 'document.querySelectorAll("#fluxo .fase").length===7', 15000)
+    esperar(p, 'document.querySelector("#g svg,#gsem")!==null', 15000)
+    assert js(p, 'document.querySelectorAll("#aba-ciclo .fase,#aba-ciclo [data-bil]").length') == 0
 
 
 @COM_NAVEGADOR
@@ -707,27 +708,19 @@ def test_bilhete_sem_bilhete_o_quadro_fica_como_hoje(tela):
 
 
 @COM_NAVEGADOR
-def test_bilhete_na_aba_ciclo(tela):
+def test_o_bilhete_do_passo_2_fica_so_na_aba_ao_vivo(tela):
+    """Com o fluxo fora da aba Ciclo, o bilhete do passo 2 fica só no bloco "Onde estamos" da aba Ao vivo, igual."""
     p = tela
     _escrever(p["notas"], ponte=PONTE_BIL, estado={"estado": "rodando"})
     esperar(p, NOVO, 15000)
+    esperar(p, f'document.querySelector({json.dumps(QV)})!==null', 15000)
     js(p, 'location.hash="#ciclo";true')
-    esperar(p, f'document.querySelector({json.dumps(QC)})&&BIL.ciclo&&BIL.ciclo.assunto', 15000)
-    q = js(p, f'(()=>{{const q=document.querySelector({json.dumps(QC)});return{{title:q.getAttribute("title"),role:q.getAttribute("role"),'
-              'n:[...document.querySelectorAll("#fluxo .fase")].indexOf(q),texto:q.innerText}})()')
-    assert q["title"] is None and q["role"] == "button" and q["n"] == 2 and "ver bilhete" not in q["texto"].lower(), q
-    x, y = _meio(p, QC)
-    r = _valores(cdp(p, [_mover(x, y), _depois(200, _res(QC))]))[0]
-    assert r["vis"] and r["dentro"] and "Fase 7 · Sprint 1" in r["txt"] and r["rz"] == r["dica"] and r["li"] == 3, r
-    cdp(p, _clique(x, y))
-    j = esperar(p, 'document.getElementById("bil-tx").textContent.startsWith("🟪")&&' + JAN, 10000)
-    assert j["texto"] == TEXTO_BIL, j
-    r = js(p, 'document.getElementById("bil-fe").click(),' + JAN)
-    assert not r["open"] and r["foco"] == "ciclo", r
+    esperar(p, 'document.querySelector("#g svg,#gsem")!==null', 15000)
+    assert js(p, f'document.querySelector({json.dumps(QC)})') is None
 
 
 @COM_NAVEGADOR
-@pytest.mark.parametrize("aba", ["ao-vivo", "ciclo"])
+@pytest.mark.parametrize("aba", ["ao-vivo"])
 @pytest.mark.parametrize("tema", ["light", "dark"])
 @pytest.mark.parametrize("largura", [1280, 390])
 def test_bilhete_tema_e_largura(tela, aba, tema, largura):
@@ -763,7 +756,7 @@ def test_bilhete_tema_e_largura(tela, aba, tema, largura):
 
 
 @COM_NAVEGADOR
-@pytest.mark.parametrize("aba", ["ao-vivo", "ciclo"])
+@pytest.mark.parametrize("aba", ["ao-vivo"])
 def test_bilhete_resumo_na_largura_visivel_com_barra_de_rolagem(tela, aba):
     """A 390 px, com a barra de rolagem da página ocupando parte da largura, o resumo cabe na largura visível
     (sem a barra): a borda direita aparece inteira, a 8 px dela."""

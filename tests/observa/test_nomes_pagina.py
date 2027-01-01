@@ -172,7 +172,7 @@ def tela(tmp_path_factory):
 # (aba, condição de pronta: os dados já chegaram)
 ABAS = (
     ("ao-vivo", 'document.querySelector("#vivo .topo")&&document.getElementById("onde-bloco")&&document.querySelector("[data-bloco=tes] .tst")'),
-    ("ciclo", 'document.querySelectorAll("#fluxo .fase").length===7&&document.querySelector("#tab-status tr td")'),
+    ("ciclo", 'document.querySelector("#g svg,#gsem")&&document.querySelector("#tab-status tr td")&&document.getElementById("pc").textContent.length>20'),
     ("terminal", 'document.querySelector("#tm-li .g")&&document.getElementById("tm-lote").textContent.includes("Sprint")'),
     ("trilha", 'document.querySelector("#tlinhas .linha")&&document.querySelector("#tab-intervalos td")'),
     ("placar", 'document.querySelector("#tab tr td")&&document.getElementById("o5rev").textContent.length>2'),
@@ -181,14 +181,13 @@ ABAS = (
 )  # fmt: skip
 
 # O texto que a pessoa lê na aba aberta: o alto (nome, porta e as abas), a aba, os textos ao passar o mouse, os rótulos
-# para leitor de tela, o título da aba do navegador e, nas abas Ao vivo e Ciclo, o resumo do bilhete do passo 2.
+# para leitor de tela, o título da aba do navegador e, na aba Ao vivo, o resumo do bilhete do passo 2.
 # Fica de fora o que é dado do projeto, escrito como está no arquivo: o valor de cada campo do bridge.yaml (aba Configurações).
 TEXTO = r"""(qual=>{const s=document.getElementById("aba-"+qual),h=document.querySelector("header");let corpo=s.innerText;
   for(const d of s.querySelectorAll("#cf-tab td:nth-child(2)"))corpo=corpo.replace(d.innerText,"");
   const t=[h.innerText,corpo,document.title];
   for(const e of [h,...h.querySelectorAll("*"),s,...s.querySelectorAll("*")])for(const a of ["title","data-tip","data-dica","aria-label","placeholder"])if(e.getAttribute&&e.getAttribute(a))t.push(e.getAttribute(a));
   if(qual==="ao-vivo"&&VD&&VD.onde)t.push(vResumo(VD.onde.bilhete,""));
-  if(qual==="ciclo"&&BIL.ciclo)t.push(vResumo(BIL.ciclo,""));
   return t.join("\n")})"""
 
 # endereços, rotas, arquivos e campos não mudam: saem antes da busca
@@ -211,6 +210,8 @@ def test_a_busca_pega_as_palavras_e_deixa_os_enderecos():
 def _abrir(p: dict, aba: str, pronta: str) -> None:
     js(p, f'location.hash="#{aba}";true')
     esperar(p, pronta, 20000)
+    if aba == "ciclo":  # as listas fechadas também são texto da aba
+        js(p, 'document.getElementById("c-listas").open=true;true')
     if aba == "backlog":  # o detalhe do card também é texto da aba (o clique abre e fecha: só se estiver fechado)
         js(p, 'document.getElementById("bk-dt").hidden&&document.querySelector("#bk-kb [data-id]").click();true')
         esperar(p, '!document.getElementById("bk-dt").hidden', 10000)
@@ -229,14 +230,19 @@ def test_nenhum_nome_antigo_no_texto_da_aba(tela, aba, pronta):
 def test_os_nomes_novos_estao_la(tela):
     """O que mudou de nome aparece com o nome novo: a aba Métricas (endereço #placar), os Gates, as etapas do Scrum e
     "Sprint N" no lugar de "Lote N", também num lote antigo."""
-    _abrir(tela, "ciclo", ABAS[1][1])
-    ciclo = js(tela, f'{TEXTO}("ciclo")').lower()  # os títulos dos blocos vêm em maiúsculas pela folha de estilo
+    _abrir(tela, "ao-vivo", ABAS[0][1])  # o fluxo "Onde estamos" fica na aba Ao vivo
+    vivo = js(tela, f'{TEXTO}("ao-vivo")').lower()  # os títulos dos blocos vêm em maiúsculas pela folha de estilo
     for nome in ("Backlog", "Refinamento", "Sprint Planning", "Incremento", "Sprint Review", "Retrospectiva", "Gate 1",
-                 "Gate 3", "Fase 7 · Sprint 1", "Fase 6 · Sprint 1", "Status das tarefas por Sprint"):  # fmt: skip
+                 "Gate 3", "Fase 7 · Sprint 1"):  # fmt: skip
+        assert nome.lower() in vivo, nome
+    _abrir(tela, "ciclo", ABAS[1][1])
+    ciclo = js(tela, f'{TEXTO}("ciclo")').lower()
+    for nome in ("Fase 6 · Sprint 1", "Status das tarefas por Sprint", "Esperado e realizado, por Sprint",
+                 "Este computador"):  # fmt: skip
         assert nome.lower() in ciclo, nome
     # o nome de cada aba sem o sino da aba Update (um span à parte, escondido sem versão nova)
     assert js(tela, '[...document.querySelectorAll("nav a")].map(a=>a.getAttribute("href")+" "+a.firstChild.textContent).join("|")') == (
-        "#ao-vivo Ao vivo|#ciclo Ciclo|#terminal Terminal|#trilha Trilha|#placar Métricas|#backlog Backlog|#config Configurações|#update Update")
+        "#ao-vivo Ao vivo|#ciclo Ciclo|#terminal Terminal|#trilha Trilha|#placar Métricas|#backlog Backlog|#config Configurações|#update Upgrade")
     _abrir(tela, "placar", ABAS[4][1])
     assert "o4 · métricas da sprint, por tarefa" in js(tela, f'{TEXTO}("placar")').lower()
 

@@ -34,6 +34,14 @@ ANDAMENTO_MD = """\
 """
 
 
+def _segundo_novo() -> None:
+    """Espera o relógio entrar no segundo seguinte: o que nasce depois (o id, as horas em segundos) fica noutro segundo,
+    a garantia que a espera fixa de 1,1 s dava, sem esperar o segundo inteiro."""
+    s = int(time.time())
+    while int(time.time()) == s:
+        time.sleep(0.01)
+
+
 @pytest.fixture()
 def repo(tmp_path, monkeypatch):
     raiz = tmp_path / "ab"
@@ -384,7 +392,7 @@ def test_falha_ao_fechar_o_contador_nao_muda_o_lote(repo, monkeypatch):
 def test_continuacao_compara_com_o_custo_proprio(repo):
     est1, pasta1 = _executar(_cliente([[api_request(1.0, "a")]], 1.0))
     ponte.atualizar_estado(pasta1, sessao="sessao-falsa")
-    time.sleep(1.1)  # id novo
+    _segundo_novo()  # id novo
     r = ponte.responder("continue", lancador=lambda p: os.getpid())
     pasta2 = ponte.config().execucoes / r["id"]
     asyncio.run(executor.executar(pasta2, _cliente([[api_request(0.5, "b")]], 1.5)))

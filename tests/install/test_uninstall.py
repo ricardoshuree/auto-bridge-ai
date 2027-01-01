@@ -94,10 +94,13 @@ def _desktop(tmp_path: Path, servidores: dict | None = None) -> Path:
     return arq
 
 
-def desinstalar(p, git_cfg: Path, desktop: Path, backups: Path, *, so_conferir=False, script: Path | None = None) -> dict:
-    """Uma rodada do Invoke-Desinstalacao (o script carregado com "."); devolve a saída e o código."""
+def desinstalar(p, git_cfg: Path, desktop: Path, backups: Path, *, so_conferir=False, script: Path | None = None,
+                antes: str = "") -> dict:  # fmt: skip
+    """Uma rodada do Invoke-Desinstalacao (o script carregado com "."); devolve a saída e o código. `antes`: linhas
+    de PowerShell depois de carregar o script (variáveis de ambiente, funções trocadas)."""
     caso = desktop.parent / f"caso-{time.time_ns()}.ps1"
     texto = CABECALHO.format(gitcfg=_ps(git_cfg), desktop=_ps(desktop), uninstall=_ps(script or UNINSTALL), backups=_ps(backups))
+    texto += antes + "\n"
     texto += f"Invoke-Desinstalacao {_ps(p)}{' -SoConferir' if so_conferir else ''}\n'CODIGO=' + $script:CodigoSaida\n"
     caso.write_bytes(texto.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8-sig"))
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(caso)],
@@ -211,7 +214,8 @@ def test_projeto_vazio_instala_desfaz_e_volta_ao_que_era(caso, git_cfg, fx_vazio
     r = desinstalar(p, git_cfg, c["desktop"], c["backups"])
     assert r["codigo"] == 0 and r["ultima"] == PRONTA, r["saida"]
     etapas = [x.split(":")[0][2:] for x in r["linhas"] if re.match(r"^(✅|❌) \([a-f]\)", x)]
-    assert [e[:3] for e in etapas] == ["(a)", "(b)", "(c)", "(d)", "(d)", "(e)", "(f)"], r["saida"]
+    assert [e[:3] for e in etapas] == ["(a)", "(b)", "(b)", "(c)", "(d)", "(d)", "(e)", "(f)"], r["saida"]
+    assert "(b) o firewall do observa: já estava · o acesso pela rede desta cópia não mexeu no firewall" in r["saida"], r["saida"]
     assert _arquivos(p) == {} and sorted(x.name for x in p.iterdir()) == [".git"]
     assert _commits(p, git_cfg) == [RETIRADA, INSTALACAO]
     assert _git(p, git_cfg, "ls-tree", "HEAD").strip() == "" and _git(p, git_cfg, "status", "--porcelain").strip() == ""
@@ -624,3 +628,58 @@ def test_registro_de_outra_pasta_com_o_mesmo_nome_fica(caso, git_cfg, fx_vazio, 
     assert servidor_py in linha and "não a desta cópia" in linha, linha
     assert c["desktop"].read_bytes() == desk and not list(c["desktop"].parent.glob("claude_desktop_config.backup_*"))
     assert not (p / "auto-bridge").exists()
+
+
+# ── O firewall do acesso pela rede (o firewall.ps1 de verdade, com as funções de mentira: nada muda no Windows) ──
+
+FW_FALSO = RAIZ / "tests" / "observa" / "firewall_falso.ps1"
+PY_REAL = r"C:\uv\python\cpython-3.14.3-windows-x86_64-none\python.exe"
+
+
+def _firewall_do_caso(tmp_path: Path, copia: Path, recusar: bool = False) -> tuple[Path, Path, str]:
+    pasta, estado = tmp_path / "ab-local", tmp_path / "fw-estado.json"
+    pasta.mkdir(parents=True, exist_ok=True)
+    estado.write_text(json.dumps({"admin": False, "exe": "", "caminho_real": "", "recusar": recusar, "chamadas": [],
+        "rede": {"Indice": 3, "Categoria": 1, "Nome": "Casa"}, "regras": [
+            {"Nome": "observa auto-bridge 8790", "Ligada": True, "Entrada": True, "Permite": True, "Protocolo": 6, "Portas": "8790",
+             "Programa": "", "Servico": "", "Perfis": 2},
+            {"Nome": "observa auto-bridge 8791", "Ligada": True, "Entrada": True, "Permite": True, "Protocolo": 6, "Portas": "8791",
+             "Programa": "", "Servico": "", "Perfis": 2},
+            {"Nome": "python.exe", "Ligada": False, "Entrada": True, "Permite": False, "Protocolo": 6, "Portas": "*",
+             "Programa": PY_REAL, "Servico": "", "Perfis": 2}]}), encoding="utf-8")  # fmt: skip
+    (pasta / "firewall-8790.json").write_text(json.dumps({"porta": 8790, "raiz": str(copia), "regra": "observa auto-bridge 8790",
+        "criada": True, "programa": PY_REAL, "caminhos": [PY_REAL],
+        "desligadas": [{"nome": "python.exe", "programa": PY_REAL, "protocolo": 6, "perfis": 2}]}), encoding="utf-8")  # fmt: skip
+    # o de outro projeto, com outro Python: não se toca
+    (pasta / "firewall-8791.json").write_text(json.dumps({"porta": 8791, "raiz": r"C:\outro\auto-bridge", "regra": "observa auto-bridge 8791",
+        "criada": True, "programa": r"C:\outro\python.exe", "caminhos": [r"C:\outro\python.exe"], "desligadas": []}), encoding="utf-8")  # fmt: skip
+    antes = (f"$env:AUTO_BRIDGE_FIREWALL_PASTA = {_ps(pasta)}\n$env:AUTO_BRIDGE_FIREWALL_FALSO = {_ps(FW_FALSO)}\n"
+             f"$env:AUTO_BRIDGE_FIREWALL_ESTADO = {_ps(estado)}")  # fmt: skip
+    return pasta, estado, antes
+
+
+def test_o_firewall_que_o_acesso_pela_rede_criou_sai_e_o_python_volta(caso, git_cfg, fx_vazio, tmp_path):
+    c = caso(fx_vazio)
+    pasta, estado, antes = _firewall_do_caso(tmp_path, c["pasta"] / "auto-bridge")
+    r = desinstalar(c["pasta"], git_cfg, c["desktop"], c["backups"], antes=antes)
+    assert r["codigo"] == 0 and r["ultima"] == PRONTA, r["saida"]
+    assert "(b) o firewall do observa: feito · desfeito: a regra 'observa auto-bridge 8790'; 1 regra(s) que bloqueavam o Python" in r["saida"], r["saida"]
+    e = json.loads(estado.read_text(encoding="utf-8-sig"))
+    nomes = [x["Nome"] for x in e["regras"]]
+    assert "observa auto-bridge 8790" not in nomes and "observa auto-bridge 8791" in nomes, nomes  # a do outro projeto fica
+    assert [x["Ligada"] for x in e["regras"] if not x["Permite"]] == [True]  # o Python volta a ser bloqueado
+    assert len([x for x in e["chamadas"] if x.startswith("janela ")]) == 1
+    assert not (pasta / "firewall-8790.json").exists() and (pasta / "firewall-8791.json").exists()
+
+
+def test_o_firewall_recusado_diz_o_que_ficou_e_a_desinstalacao_segue(caso, git_cfg, fx_vazio, tmp_path):
+    c = caso(fx_vazio)
+    pasta, estado, antes = _firewall_do_caso(tmp_path, c["pasta"] / "auto-bridge", recusar=True)
+    conferir = desinstalar(c["pasta"], git_cfg, c["desktop"], c["backups"], so_conferir=True, antes=antes)
+    assert "(b) o firewall do observa: faria · desfaria, numa janela de administrador do Windows: a regra 'observa auto-bridge 8790'" in conferir["saida"], conferir["saida"]
+    r = desinstalar(c["pasta"], git_cfg, c["desktop"], c["backups"], antes=antes)
+    assert r["codigo"] == 0 and r["ultima"] == PRONTA, r["saida"]
+    linha = next(x for x in r["linhas"] if "(b) o firewall do observa" in x)
+    assert linha.startswith(AVISO) and "recusado na janela do Windows; ficou: a regra 'observa auto-bridge 8790'" in linha, linha
+    assert "firewall.ps1 desfazer -Raiz" in r["saida"]
+    assert len(json.loads(estado.read_text(encoding="utf-8-sig"))["regras"]) == 3 and (pasta / "firewall-8790.json").exists()

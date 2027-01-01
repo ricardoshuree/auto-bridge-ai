@@ -56,6 +56,14 @@ ANDAMENTO_MD = """\
 """
 
 
+def _segundo_novo() -> None:
+    """Espera o relógio entrar no segundo seguinte: o que nasce depois (o id, as horas em segundos) fica noutro segundo,
+    a garantia que a espera fixa de 1,1 s dava, sem esperar o segundo inteiro."""
+    s = int(time.time())
+    while int(time.time()) == s:
+        time.sleep(0.01)
+
+
 @pytest.fixture()
 def repo(tmp_path, monkeypatch):
     """Um auto-bridge temporário (pasta "."): bridge.yaml, bridge-notes/ponte.md e andamento.md.
@@ -140,7 +148,7 @@ def test_responder_continua_a_mesma_sessao(repo):
         ponte.responder("sim", lancador=_lancador_vivo)
     pasta = _exec() / r["id"]
     ponte.atualizar_estado(pasta, estado=ponte.ESPERANDO, sessao="abc-123")
-    time.sleep(1.1)  # id novo (data e hora no nome)
+    _segundo_novo()  # id novo (data e hora no nome)
     r2 = ponte.responder("pode seguir", lancador=_lancador_vivo)
     pedido = ponte.ler_json(_exec() / r2["id"] / "pedido.json")
     assert pedido == {**pedido, "resume": "abc-123", "origem": r["id"], "mensagem": "pode seguir"}
@@ -298,7 +306,7 @@ def test_responder_com_aviso_de_custo_invalido_segue_e_avisa(repo):
     r = ponte.entregar("lote", lancador=_lancador_vivo)
     ponte.atualizar_estado(_exec() / r["id"], estado=ponte.ESPERANDO, sessao="abc-123")
     _so_custo(repo, "  teto_lote_usd: zero\n")
-    time.sleep(1.1)  # id novo (data e hora no nome)
+    _segundo_novo()  # id novo (data e hora no nome)
     r2 = ponte.responder("pode seguir", lancador=_lancador_vivo)
     assert r2["avisos_configuracao"][0].startswith("custo.teto_lote_usd inválido")
     assert ponte.ler_json(_exec() / r2["id"] / "pedido.json")["resume"] == "abc-123"
@@ -821,9 +829,12 @@ def _autonomia(repo, linha: str | None) -> None:
 
 
 def _entrega_e_resposta(monkeypatch) -> list[dict]:
-    monkeypatch.setattr(ponte, "entregar", lambda m, **k: {"id": "x", "avisos_molde": []})
-    monkeypatch.setattr(ponte, "responder", lambda m, **k: {"id": "y"})
-    return [json.loads(servidor.entregar("lote")), json.loads(servidor.responder("segue"))]
+    """A entrega e a resposta pelo servidor, com o entregar e o responder da ponte trocados só aqui dentro: na volta,
+    o resto do teste segue com o repo do teste e com as trocas do conftest (sem o start.ps1 de verdade)."""
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(ponte, "entregar", lambda m_, **k: {"id": "x", "avisos_molde": []})
+        m.setattr(ponte, "responder", lambda m_, **k: {"id": "y"})
+        return [json.loads(servidor.entregar("lote")), json.loads(servidor.responder("segue"))]
 
 
 @pytest.mark.parametrize("linha", [None, "autonomia: false\n"])
@@ -832,13 +843,12 @@ def test_autonomia_false_ou_ausente_devolve_false_e_os_textos_de_hoje(repo, monk
     _autonomia(repo, linha)
     for r in _entrega_e_resposta(monkeypatch):
         assert r["autonomia"] is False and r["proximo"] == servidor.PROXIMO_ENTREGA
-    monkeypatch.undo()
     for estado in (ponte.RODANDO, ponte.TERMINADO, ponte.ESPERANDO, ponte.PARADO, ponte.ERRO):
         resp = _andamento_no_estado(repo, estado)
         assert resp["autonomia"] is False and "aviso_autonomia" not in resp
         assert resp["proximo"] == servidor.PROXIMO_ANDAMENTO[estado], estado
         ponte.atualizar_estado(_exec() / resp["execucao"]["id"], estado=ponte.TERMINADO)
-        time.sleep(1.1)  # id novo (data e hora no nome)
+        _segundo_novo()  # id novo (data e hora no nome)
 
 
 def test_os_textos_de_hoje_nao_mudaram():
@@ -886,7 +896,7 @@ def test_autonomia_true_no_andamento_muda_so_rodando_e_terminado(repo):
         esperado = servidor.PROXIMO_ANDAMENTO_AUTONOMIA.get(estado, servidor.PROXIMO_ANDAMENTO[estado])
         assert resp["proximo"] == esperado, estado
         ponte.atualizar_estado(_exec() / resp["execucao"]["id"], estado=ponte.TERMINADO)
-        time.sleep(1.1)  # id novo (data e hora no nome)
+        _segundo_novo()  # id novo (data e hora no nome)
     terminado = servidor.PROXIMO_ANDAMENTO_AUTONOMIA[ponte.TERMINADO]
     assert terminado.startswith("Terminado: leia o bilhete com ponte_teste_bilhete")
     for t in ("revise pelos critérios do trabalho.md §9", "leve o Item do Backlog a Entregue", "fila aprovada pelo Product Owner", *NUNCA_COM_AUTONOMIA):
@@ -905,7 +915,7 @@ def test_autonomia_true_com_lote_parado_parou_e_vazio_espera_o_dono(repo):
     resp = json.loads(servidor.andamento())
     assert resp["execucao"]["vazia"] is True and resp["proximo"] == servidor.PROXIMO_VAZIA
     ponte.atualizar_estado(_exec() / resp["execucao"]["id"], estado=ponte.TERMINADO, vazia=False)
-    time.sleep(1.1)  # id novo
+    _segundo_novo()  # id novo
     resp = _andamento_no_estado(repo, None, lancador=lambda p: 999_999_999)
     assert resp["autonomia"] is True and resp["proximo"] == servidor.PROXIMO_PAROU
 
@@ -979,6 +989,44 @@ def test_executor_destacado_roda_e_registra(repo, monkeypatch):
     if sys.platform == "win32":  # fora do grupo do Claude Desktop (abaixo dele, conferido; no terminal, nada a deixar)
         assert lanc["caminho"] == ponte.CAMINHO_NOVO and lanc["conferencia"] in ("fora", "sem grupo", "acabou"), lanc
         assert "aviso_atualizacao" not in r and r["caminho"] == ponte.CAMINHO_NOVO
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="o modo de eficiência só existe no Windows")
+def test_executor_destacado_desliga_o_modo_de_eficiencia(repo, monkeypatch):
+    """O executor de verdade, pelo caminho da ponte: o modo de eficiência do Windows desligado nele, lido por ele
+    (campo eficiencia do estado.json e o evento) e, enquanto roda, lido de fora pelo pid."""
+    import eficiencia
+
+    monkeypatch.setenv("PONTE_SDK_FALSO", "1")
+    monkeypatch.setenv("PONTE_FALSO_S", "4")
+    monkeypatch.setenv("PONTE_FALSO_VELOCIDADE", "1")  # a medida do começo, pelo main de verdade
+    r = ponte.entregar("oi")
+    pasta = _exec() / r["id"]
+    import psutil
+
+    rodando = _esperar(pasta, (ponte.RODANDO,))
+    fim = time.monotonic() + 30
+    while time.monotonic() < fim and not any(e["tipo"] == "eficiencia" for e in ponte.ler_eventos(pasta, 500)):
+        time.sleep(0.1)
+    lancador = psutil.Process(rodando["pid"])  # o lançador do .venv; o executor de verdade é o filho dele
+    executores = [p for p in [lancador, *lancador.children(recursive=True)] if "executor.py" in " ".join(p.cmdline())]
+    de_fora = eficiencia.ler(executores[-1].pid)
+    est = _esperar(pasta, ponte.ESTADOS_FINAIS)
+    ef = est["eficiencia"]
+    assert ef["desligou"] and ef["depois"]["desligado"], ef
+    assert de_fora["desligado"], de_fora
+    fim = time.monotonic() + 30  # a conta da Vigia no fim vem depois do estado final (no fim do executar)
+    while time.monotonic() < fim and not ponte.ler_json(pasta / "estado.json").get("vigia"):
+        time.sleep(0.1)
+    eventos = [e for e in ponte.ler_eventos(pasta, 500) if e["tipo"] == "eficiencia"]
+    assert len(eventos) == 2 and "desligado neste processo" in eventos[0]["texto"], eventos
+    assert "a Vigia (fim)" in eventos[1]["texto"] and eventos[1]["vigia"]["quando"] == "fim", eventos
+    vigia = ponte.ler_json(pasta / "estado.json")["vigia"]
+    vel = ponte.ler_json(pasta / "estado.json")["velocidade"]
+    assert vel["medido"] and vel["razao"] and vel["total_s"] <= 5.5, vel  # antes da Vigia, até 5 s
+    assert [e["tipo"] for e in ponte.ler_eventos(pasta, 500)].index("velocidade") < [
+        e["tipo"] for e in ponte.ler_eventos(pasta, 500)].index("eficiencia")
+    assert vigia["falhas"] == 0 and vigia["voltas"] >= 1 and 0.5 <= vigia["intervalo_s"] <= 2.0, vigia
 
 
 def test_executor_destacado_para_pela_acao_parar(repo, monkeypatch):
@@ -1152,6 +1200,102 @@ def test_inicio_registra_o_liberado_e_avisa_sem_navegador(repo):
                for e in eventos)  # fmt: skip
     assert ponte.ler_json(pasta / "estado.json")["navegador_disponivel"] is False
     assert executor.navegador_na_sessao({"mcp": ["claude-in-chrome"], "ferramentas": []})
+
+
+def test_o_resumo_do_contexto_vira_evento_com_os_numeros():
+    meta = {"trigger": "auto", "pre_tokens": 167434, "post_tokens": 11303, "duration_ms": 65470}
+    (ev,) = executor.traduzir(executor.SystemMessage({"compact_metadata": meta}, executor.SUBTIPO_RESUMO))
+    assert ev == {"tipo": "resumo", "texto": "resumo automático do contexto: 167.434 → 11.303 tokens em 65,5 s",
+                  "motivo": "automático", "tokens_antes": 167434, "tokens_depois": 11303, "duracao_s": 65.5}
+    (pedido,) = executor.traduzir(executor.SystemMessage({"compact_metadata": {"trigger": "manual"}}, "compact_boundary"))
+    assert pedido["motivo"] == "pedido" and pedido["tokens_antes"] is None and pedido["duracao_s"] is None
+    (vazio,) = executor.traduzir(executor.SystemMessage({}, "compact_boundary"))
+    assert vazio["motivo"] is None and "sem motivo lido" in vazio["texto"]
+    assert executor.traduzir(executor.SystemMessage({}, "outro")) == []
+
+
+def test_o_resumo_e_o_limite_em_vigor_ficam_no_estado(repo, monkeypatch):
+    monkeypatch.setenv("PONTE_FALSO_RESUMO", "1")
+    r = ponte.entregar("lote", lancador=lambda p: os.getpid())
+    pasta = _exec() / r["id"]
+    asyncio.run(executor.executar(pasta, executor.ClienteFalso))
+    est = ponte.ler_json(pasta / "estado.json")
+    assert est["resumo_limite"] == {"janela": 1000000, "limite": 967000, "ligado": True}
+    assert est["resumos"] == 1
+    (ev,) = [e for e in ponte.ler_eventos(pasta, ultimos=50) if e["tipo"] == "resumo"]
+    assert ev["tokens_antes"] == 167434 and ev["motivo"] == "automático"
+
+
+LIDO = {"janela": 1000000, "limite": 967000, "ligado": True}
+
+
+def _casa(tmp_path, settings=None, claude=None):
+    (tmp_path / ".claude").mkdir(parents=True, exist_ok=True)
+    if settings is not None:
+        (tmp_path / ".claude" / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+    if claude is not None:
+        (tmp_path / ".claude.json").write_text(json.dumps(claude), encoding="utf-8")
+    return tmp_path
+
+
+def test_a_janela_do_resumo_auto_vem_da_configuracao_em_cache_e_o_limite_fica_nao_confirmado(tmp_path):
+    casa = _casa(tmp_path, {"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": "auto"}}},
+                 {"cachedGrowthBookFeatures": {executor.BANDEIRA_JANELA_AUTO: {"windows": {"claude-opus-5-5": 400000}}}})  # fmt: skip
+    r = executor.conferir_janela_do_resumo(LIDO, "claude-opus-5-5", casa=casa, ambiente={})
+    assert r["janela_do_resumo"] == 400000 and r["limite_confirmado"] is False and r["limite"] == 967000, r
+    assert "não confirmado" in r["motivo"] and "400.000" in r["motivo"] and '"auto"' in r["janela_origem"], r
+
+
+def test_a_janela_do_resumo_pela_variavel_vale_sobre_a_configuracao(tmp_path):
+    casa = _casa(tmp_path, {"modelSettings": {"m": {"autoCompactWindow": 1000000}}})
+    r = executor.conferir_janela_do_resumo(LIDO, "m", casa=casa, ambiente={executor.VARIAVEL_JANELA_DO_RESUMO: "200k"})
+    assert r["janela_do_resumo"] == 200000 and r["limite_confirmado"] is False and "variável" in r["janela_origem"], r
+    igual = executor.conferir_janela_do_resumo(LIDO, "m", casa=casa, ambiente={})
+    assert igual["janela_do_resumo"] == 1000000 and igual["limite_confirmado"] is True and "motivo" not in igual, igual
+
+
+def test_a_janela_do_resumo_auto_sem_cache_diz_nao_confirmado_e_sem_configuracao_nada_muda(tmp_path):
+    casa = _casa(tmp_path, {"modelSettings": {"m": {"autoCompactWindow": "auto"}}}, {})
+    r = executor.conferir_janela_do_resumo(LIDO, "m", casa=casa, ambiente={})
+    assert r["janela_do_resumo"] is None and r["limite_confirmado"] is False and r["motivo"].startswith("não confirmado"), r
+    vazia = _casa(tmp_path / "outra")
+    assert executor.conferir_janela_do_resumo(LIDO, "m", casa=vazia, ambiente={}) == LIDO
+    assert executor.conferir_janela_do_resumo(None, "m", casa=vazia, ambiente={}) is None
+
+
+def test_sem_resumo_o_estado_diz_zero(repo):
+    r = ponte.entregar("lote", lancador=lambda p: os.getpid())
+    pasta = _exec() / r["id"]
+    asyncio.run(executor.executar(pasta, executor.ClienteFalso))
+    est = ponte.ler_json(pasta / "estado.json")
+    assert est["resumos"] == 0 and est["resumo_limite"]["limite"] == 967000
+
+
+def test_a_leitura_do_limite_nunca_derruba_nem_atrasa():
+    class Sem:
+        pass
+
+    class Lento:
+        async def get_context_usage(self):
+            await asyncio.sleep(5)
+
+    class Quebra:
+        async def get_context_usage(self):
+            raise RuntimeError("caiu")
+
+    class SemLimite:
+        async def get_context_usage(self):
+            return {"maxTokens": 200000}
+
+    sem = asyncio.run(executor.ler_limite_do_resumo(Sem()))
+    assert sem["limite"] is None and "get_context_usage" in sem["motivo"]
+    t0 = time.monotonic()
+    lento = asyncio.run(executor.ler_limite_do_resumo(Lento(), limite_s=0.1))
+    assert time.monotonic() - t0 < 2 and lento["limite"] is None and "não respondeu" in lento["motivo"]
+    quebra = asyncio.run(executor.ler_limite_do_resumo(Quebra()))
+    assert quebra["janela"] is None and "RuntimeError: caiu" in quebra["motivo"]
+    meio = asyncio.run(executor.ler_limite_do_resumo(SemLimite()))
+    assert meio["janela"] == 200000 and meio["limite"] is None and "autoCompactThreshold" in meio["motivo"]
 
 
 def test_parar_devolve_hora_e_itens_e_libera_a_trava(repo, monkeypatch):
@@ -1683,7 +1827,7 @@ def test_tool_placar_sem_placar_diz_o_comando(repo):
 
 def test_tool_placar_avisa_quando_a_ultima_execucao_nao_tem_placar(repo):
     est = _executar(ClienteQueEscreve)
-    time.sleep(1.1)  # o id começa pela hora, em segundos: a nova execução vem depois
+    _segundo_novo()  # o id começa pela hora, em segundos: a nova execução vem depois
     nova = ponte.entregar("outra", lancador=_lancador_vivo)["id"]
     r = json.loads(servidor.placar())
     assert r["execucao"] == est["id"] and nova in r["aviso"]
@@ -1729,7 +1873,7 @@ def test_entregar_sem_bilhete_do_chat_avisa(repo):
 def test_responder_nao_roda_o_molde(repo):
     r = ponte.entregar("lote", lancador=_lancador_vivo)
     ponte.atualizar_estado(_exec() / r["id"], estado=ponte.ESPERANDO, sessao="abc")
-    time.sleep(1.1)
+    _segundo_novo()
     r2 = ponte.responder("sim", lancador=_lancador_vivo)
     assert "avisos_molde" not in r2
 
@@ -2439,7 +2583,7 @@ def test_parar_agora_depois_do_pedido(lote3):
 def test_responder_continua_depois_da_parada_no_item(lote3):
     est, pasta, resp = _com_roteiro([("pedido",), ("ferramenta", None), ("item", 1), ("bilhete", "1 parcial")])
     assert est["estado"] == ponte.PARADO
-    time.sleep(1.1)
+    _segundo_novo()
     r = ponte.responder("continue do item 2", lancador=_lancador_vivo)
     pedido = ponte.ler_json(_exec() / r["id"] / "pedido.json")
     assert pedido["resume"] == "sessao-falsa" and pedido["origem"] == pasta.name
@@ -2609,7 +2753,7 @@ def test_parada_desligada_nao_para_por_custo_algum(auto):
         assert est["estado"] == ponte.TERMINADO and _recados(resp) == [False, False]
         assert not _eventos(pasta, "parar") and "parada_origem" not in est
         assert not (pasta / ponte.ARQUIVO_PARAR_NO_ITEM).exists()
-        time.sleep(1.1)  # id novo
+        _segundo_novo()  # id novo
 
 
 def test_chega_no_limite_e_para_no_fim_do_item_pelo_mesmo_caminho_do_botao(auto):
@@ -2692,7 +2836,7 @@ def test_continuacao_recomeca_a_conta(auto):
     _parada(auto, "1")
     est, pasta, resp = _com_custo([("custo", 1.2), ("ferramenta", None), ("item", 1), ("bilhete", "1 parcial")])
     assert est["motivo"] == "parado pelo limite de US$ 1 no fim da tarefa 1"
-    time.sleep(1.1)
+    _segundo_novo()
     est2, pasta2, resp2 = _com_custo([("custo", 0.6), ("ferramenta", None), ("item", 2), ("item", 3),
                                       ("bilhete", "1 completo")], responder="continue do item 2")  # fmt: skip
     assert ponte.ler_json(pasta2 / "pedido.json")["origem"] == pasta.name

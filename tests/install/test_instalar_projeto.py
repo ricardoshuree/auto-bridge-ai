@@ -1043,7 +1043,8 @@ def test_os_dois_readme_tem_as_mesmas_secoes_na_mesma_ordem_e_o_link_um_para_o_o
     spt, sen = _secoes(pt), _secoes(en)
     assert len(spt) == len(sen) >= 8, (spt, sen)
     assert [x.split(" ", 1)[0] for x in spt] == [x.split(" ", 1)[0] for x in sen]  # mesmos níveis, na mesma ordem
-    assert spt[0] == sen[0] == "# auto-bridge"
+    assert spt[0] == "# auto-bridge · para desenvolvimento de software, não para automação"
+    assert sen[0] == "# auto-bridge · for software development, not for automation"
     assert "[English](README.en.md)" in pt.splitlines()[2] and "[Português](README.md)" in en.splitlines()[2]
     for texto in (pt, en):  # as mesmas tabelas e os mesmos desenhos, na mesma ordem
         assert texto.count("![") == 4  # os três desenhos e a tela de exemplo da aba Terminal
@@ -1058,7 +1059,7 @@ _RX_TELA = re.compile(r"\[!\[([^\]]+)\]\(([^)\s]+)\)\]\(([^)\s]+)\)")
 
 
 @pytest.mark.parametrize(("idioma", "fim_da_tabela", "seguinte"),
-                         [("pt", "| Update |", "## Os princípios"), ("en", "| Update |", "## Principles")])  # fmt: skip  (a última linha da tabela)
+                         [("pt", "| Upgrade |", "## Os princípios"), ("en", "| Upgrade |", "## Principles")])  # fmt: skip  (a última linha da tabela)
 def test_a_tela_da_aba_terminal_logo_depois_da_tabela_das_abas_com_o_clique_no_exemplo(idioma, fim_da_tabela, seguinte):
     """A mesma imagem (sem ".en") e o mesmo endereço nos dois; o texto alternativo diz o que ela mostra; a frase de baixo."""
     texto = LEIAME[idioma].read_text(encoding="utf-8")
@@ -1117,7 +1118,7 @@ def test_as_novidades_comecam_pela_versao_do_bridge_yaml_e_vao_da_mais_nova_para
     texto = LEIAME[idioma].read_text(encoding="utf-8")
     secao = texto.split("\n" + titulo, 1)[1].split("\n## ", 1)[0]
     versoes = re.findall(r"(?m)^### (\d+)\.(\d+)\.(\d+)\s*$", secao)
-    assert [".".join(v) for v in versoes] == ["0.8.0", "0.7.0", "0.6.1", "0.6.0", "0.5.1", "0.5.0", "0.4.0", "0.3.0", "0.2.0"]
+    assert [".".join(v) for v in versoes] == ["0.9.0", "0.8.0", "0.7.0", "0.6.1", "0.6.0", "0.5.1", "0.5.0", "0.4.0", "0.3.0", "0.2.0"]
     atual = re.search(r"(?m)^versao_metodo:\s*(\S+)", (RAIZ / "bridge.yaml").read_text(encoding="utf-8")).group(1)
     assert ".".join(versoes[0]) == atual
     assert versoes == sorted(versoes, key=lambda v: tuple(map(int, v)), reverse=True)

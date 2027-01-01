@@ -67,6 +67,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ponte"))
 import executor  # noqa: E402  (roda_testes: o mesmo critério de teste do executor e do placar)
 import fila  # noqa: E402  (situacao_da_fila: a mesma regra do andamento e do doctor, sem cópia aqui)
 import linha_fixa  # noqa: E402  (a seção do andamento com Lote ou Sprint)
+import previsao as previsao_mod  # noqa: E402  (a previsão de cada tarefa e a faixa central)
 from ponte import pid_do_estado as ponte_pid  # noqa: E402  (o pid e, quando há, a hora de início: pid reaproveitado não conta)
 
 PRINCIPAL = "Desenvolvedor"  # o agente principal (o bloco Desenvolvedor da aba); ao lado, PAPEL_PRINCIPAL
@@ -155,20 +156,48 @@ def itens_do_andamento(andamento: str | None) -> tuple[str | None, list[dict]]:
 
 
 def faixa(execs: list[dict], atual: str | None) -> dict | None:
-    """Mínimo, mediana e máximo das durações (fim − início, relógio da ponte) das execuções
-    terminadas, sem a atual e sem as encadeadas (continuacao: a que continua outra e a continuada
-    não são um lote inteiro). Menos de 2 durações: None."""
-    duracoes = []
+    """A faixa das durações (fim − início, relógio da ponte) das execuções terminadas, sem a atual e sem as
+    encadeadas (continuacao: a que continua outra e a continuada não são uma Sprint inteira): a metade central (p25_s
+    a p75_s, do 25º ao 75º percentil) com a mediana; min_s e max_s seguem junto. O mesmo para o custo próprio (custo:
+    p25, mediana e p75, ou None). Menos de 2 durações: None. Com o histórico do observa (faixa_do_historico), vale
+    a dele, a mesma da aba Ciclo."""
+    duracoes, custos = [], []
     for x in execs:
         if x.get("id") == atual or x.get("estado") != "terminado" or x.get("continuacao"):
             continue
         ini, fim = _data(x.get("inicio")), _data(x.get("fim"))
         if ini and fim and fim >= ini:
             duracoes.append(round((fim - ini).total_seconds()))
-    if len(duracoes) < 2:
+            if _numero(x.get("custo_proprio")) is not None:
+                custos.append(float(x["custo_proprio"]))
+    fd = previsao_mod.faixa_central(duracoes)
+    if fd is None:
         return None
-    return {"min_s": min(duracoes), "mediana_s": round(statistics.median(duracoes)), "max_s": max(duracoes),
-            "n": len(duracoes), "fonte": "execuções terminadas antes desta (Métricas gravadas e estado.json); duração = fim − início"}  # fmt: skip
+    fc = previsao_mod.faixa_central(custos)
+    return {"p25_s": round(fd["p25"]), "mediana_s": round(fd["mediana"]), "p75_s": round(fd["p75"]),
+            "min_s": min(duracoes), "max_s": max(duracoes), "n": fd["n"],
+            "custo": fc and {"p25": round(fc["p25"], 2), "mediana": round(fc["mediana"], 2), "p75": round(fc["p75"], 2), "n": fc["n"]},
+            "fonte": "execuções terminadas antes desta (Métricas gravadas e estado.json); duração = fim − início; a metade central (25% a 75%)"}  # fmt: skip
+
+
+def faixa_do_historico(h: dict, atual: str | None = None) -> dict | None:
+    """A faixa da aba Ao vivo a partir do histórico das Sprints do observa (a mesma regra da aba Ciclo). A Sprint
+    `atual`, já terminada, não conta na própria faixa: sai do histórico e entra a anterior às 20 últimas."""
+    if not isinstance(h, dict):
+        return None
+    sprints = h.get("sprints") if isinstance(h.get("sprints"), list) else None
+    if atual and sprints and any(isinstance(s, dict) and s.get("id") == atual for s in sprints):
+        janela = [s for s in sprints if isinstance(s, dict) and s.get("id") != atual][-previsao_mod.JANELA_FAIXA:]
+        d = previsao_mod.faixa_central([s["duracao_s"] for s in janela if _numero(s.get("duracao_s")) is not None])
+        c = previsao_mod.faixa_central([s["custo_usd"] for s in janela if _numero(s.get("custo_usd")) is not None])
+        fd = d and {"p25_s": round(d["p25"]), "mediana_s": round(d["mediana"]), "p75_s": round(d["p75"]), "n": d["n"]}
+        fcu = c and {"p25": round(c["p25"], 2), "mediana": round(c["mediana"], 2), "p75": round(c["p75"], 2), "n": c["n"]}
+    else:
+        fd, fcu = h.get("faixa_duracao"), h.get("faixa_custo")
+    if not fd:
+        return None
+    return {**fd, "custo": fcu,
+            "fonte": "Sprints terminadas antes desta, inteiras (Métricas gravadas); duração = fim − início; a metade central (25% a 75%)"}
 
 
 # ── Atividades de um agente ──────────────────────────────────────────────────
@@ -885,16 +914,20 @@ def bloco_da_fila(estado: dict, lida, rodando: bool, vivo) -> dict | None:
 
 def calcular(id_: str | None, estado: dict | None, texto_eventos: str | None, andamento: str | None,
              execs: list[dict], agora: datetime, vivo, custo=None, pedidos: dict | None = None,
-             deste_computador: bool = False, tester=None, parecer=None, fila=None) -> dict:  # fmt: skip
+             deste_computador: bool = False, tester=None, parecer=None, fila=None, previsao=None) -> dict:  # fmt: skip
     """Os dados da aba Ao vivo da execução `id_` (a mais recente). `vivo`: pid → processo vivo?
     `custo`: o custo.json lido (ou o motivo, ou None); `pedidos`: os pedidos de parada na pasta;
     `deste_computador`: a página foi pedida do computador onde o observa roda; `tester`: o tester.json lido
     (ou o motivo, ou None): a faixa do tester (chave tester; None com o tester desligado); `parecer`: o
     revisor\\parecer.json lido (ou o motivo, ou None): o bloco Revisor (chave revisor; None com ele desligado).
     Os eventos do revisor (agente "revisor") vão só para o bloco dele. `fila`: o fila.json da execução e os
-    bilhetes que esperam (bloco_da_fila; chave fila, None sem fila)."""
+    bilhetes que esperam (bloco_da_fila; chave fila, None sem fila). `previsao`: o histórico das Sprints do observa
+    (observa.historico_das_sprints): a faixa da Sprint e a previsão de cada tarefa (a linha "est" de cada item)."""
     titulo, itens = itens_do_andamento(andamento)
-    base = {"execucao": None, "itens_titulo": titulo, "itens": itens, "faixa": faixa(execs, id_),
+    for i in itens:
+        i["est"] = None
+    fx = faixa_do_historico(previsao, id_) if isinstance(previsao, dict) else faixa(execs, id_)
+    base = {"execucao": None, "itens_titulo": titulo, "itens": itens, "faixa": fx,
             "agentes": [], "alerta": None, "tester": None, "revisor": None, "fila": None, "custo_usd": None, "linhas_ilegiveis": 0, "agora": _iso(agora),
             "custo": None, "custo_motivo": "nenhuma execução", "parada": bloco_da_parada({}, None), "pode_parar": False,
             "fonte": "estado.json, eventos.jsonl e custo.json da execução mais recente, andamento.md, Métricas; relógio da ponte"}  # fmt: skip
@@ -932,6 +965,8 @@ def calcular(id_: str | None, estado: dict | None, texto_eventos: str | None, an
             primeiro = False
         else:
             i["estado"] = "pendente"
+    por_posicao = previsao.get("previsao") if isinstance(previsao, dict) else None
+    previsao_mod.previsoes_dos_itens(itens, por_posicao, commits_do_texto(texto_eventos), _iso(ini), agora, rodando)
 
     # agentes: o principal e um por subagente chamado (id da chamada → nome, papel, modelo, início, fim)
     inicio_ev = next((e for e in eventos if e.get("tipo") == "inicio"), {})

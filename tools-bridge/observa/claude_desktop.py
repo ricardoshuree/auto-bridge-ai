@@ -1,6 +1,6 @@
-r"""claude_desktop.py · fechar e abrir o Claude Desktop para a aba Update.
+r"""claude_desktop.py · fechar e abrir o Claude Desktop para a aba Upgrade.
 
-Só depois do clique na aba Update: o atualizar.py o chama nas etapas "Fechar", "Abrir" e "Esperar a ponte". O chat e
+Só depois do clique na aba Upgrade: o atualizar.py o chama nas etapas "Fechar", "Abrir" e "Esperar a ponte". O chat e
 o Claude Code continuam sem poder reiniciar o Claude Desktop; a pessoa reinicia pelo botão ou à mão.
 
   Reconhece    o Claude Desktop pela pasta do executável: a do pacote do Windows (Get-AppxPackage, editora Anthropic)

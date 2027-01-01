@@ -350,9 +350,10 @@ def test_o_ponto_roda_a_raiz_inteira_e_nenhuma_pasta_vale():
 
 @pytest.mark.parametrize("parte", ["pytest .\\", "pytest ./", "pytest .\\\\ -q", "pytest ./. -q", "pytest '.\\'",
                                    "go test ./...", "go test ...", "go test .\\...", "pytest *", "pytest ./*",
-                                   "pytest **/test_*.py", "uv run --project ferramentas pytest ./ -q"])  # fmt: skip
+                                   "pytest **/test_*.py", "uv run --project ferramentas pytest ./ -q", "go test all",
+                                   "go test -v all"])  # fmt: skip
 def test_a_raiz_escrita_de_outro_jeito_e_o_go_roda_o_projeto_inteiro(parte):
-    """A raiz com barras no fim (".\\", "./"), o "./..." do Go e os coringas sozinhos no começo: o projeto inteiro,
+    """A raiz com barras no fim (".\\", "./"), o "./..." e o "all" do Go e os coringas sozinhos no começo: o projeto inteiro,
     como "pytest .": nenhuma pasta vale (antes, ".\\" virava vazio e "./..." passava sem recusa nem aviso)."""
     cfg = tester.config_do_projeto({"tester": True, "execucao": {"suite_completa": "no_fim", "partes_testes": [parte],
                                                                  "pastas_de_registro": ["docs/planejamento", "notas"]}})  # fmt: skip
@@ -377,9 +378,12 @@ def test_o_go_e_os_coringas_com_pasta_ficam_com_a_pasta(parte, pasta, vale):
 
 @pytest.mark.parametrize("parte", ["pytest $PWD", "pytest \"$(pwd)\" -q", "pytest %CD%", "pytest {toxinidir}",
                                    "pytest C:\\projeto", "pytest /home/x/projeto", "pytest ~/projeto", "pytest ..",
-                                   "pytest ..\\projeto", "pytest tests $PWD", "pytest test_*.py"])  # fmt: skip
+                                   "pytest ..\\projeto", "pytest tests $PWD", "pytest test_*.py", "pytest tests/..",
+                                   "pytest ./..", "pytest .\\..", "pytest tests\\..\\docs", "pytest tests/x/../..",
+                                   "pytest tests/..::test_a"])  # fmt: skip
 def test_o_que_pode_ser_o_projeto_inteiro_sem_o_texto_dizer_sai_com_aviso(parte):
-    """Variável, caminho absoluto, ".." e coringa sem pasta: não dá para saber pelo texto; a pasta vale, com o aviso."""
+    """Variável, caminho absoluto, ".." (em qualquer pedaço: tests/.., ./..) e coringa sem pasta: não dá para saber
+    pelo texto; a pasta vale, com o aviso."""
     cfg = tester.config_do_projeto({"tester": True, "execucao": {"partes_testes": [parte], "pastas_de_registro": ["notas"]}})
     assert cfg.pastas_registro == ["notas"] and cfg.ligado, cfg.avisos
     avisos = [a for a in cfg.avisos if "não dá para saber" in a]

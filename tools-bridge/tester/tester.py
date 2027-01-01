@@ -80,6 +80,7 @@ if str(PASTA_PONTE) not in sys.path:
     sys.path.insert(0, str(PASTA_PONTE))
 
 import configuracao  # noqa: E402
+import eficiencia  # noqa: E402
 import yaml  # noqa: E402
 
 CAMPO = "tester"
@@ -398,9 +399,9 @@ def _caminho_limpo(t: str, coringa_e_raiz: bool = True) -> str:
 
 def _termo_duvidoso(t: str) -> bool:
     """Termo que pode ser o projeto inteiro, mas não dá para saber só pelo texto: variável ($PWD, $(pwd),
-    %CD%, {toxinidir}), caminho absoluto (/…, ~, C:) e caminho que sai da raiz (..)."""
+    %CD%, {toxinidir}), caminho absoluto (/…, ~, C:) e caminho com ".." em algum pedaço (../x, tests/.., ./..)."""
     return (any(c in t for c in "$%{}`") or t.startswith(("/", "~")) or bool(re.match(r"^[a-z]:", t))
-            or t.split("/", 1)[0] == "..")  # fmt: skip
+            or ".." in t.split("::", 1)[0].split("/"))  # fmt: skip
 
 
 def _caminhos_do_comando(comando: str) -> list[str]:
@@ -408,7 +409,9 @@ def _caminhos_do_comando(comando: str) -> list[str]:
     recusar): os que não são opção e os valores de opção (com = ou no termo seguinte)."""
     saida = []
     valor_de_opcao = False
-    for t in _termos(comando):
+    termos = _termos(comando)
+    go_test = _e_go_test(termos)
+    for t in termos:
         de_opcao = valor_de_opcao
         valor_de_opcao = False
         if t.startswith("-"):
@@ -416,10 +419,15 @@ def _caminhos_do_comando(comando: str) -> list[str]:
                 valor_de_opcao = t in _OPCOES_COM_VALOR
                 continue
             t, de_opcao = t.split("=", 1)[1], True
-        t = _caminho_limpo(t, coringa_e_raiz=not de_opcao)
+        t = "." if go_test and not de_opcao and t == "all" else _caminho_limpo(t, coringa_e_raiz=not de_opcao)
         if t:
             saida.append(t)
     return saida
+
+
+def _e_go_test(termos: list[str]) -> bool:
+    """O comando chama "go test" (lá, "all" é o projeto inteiro, com as dependências)."""
+    return any(termos[i : i + 2] == ["go", "test"] for i in range(len(termos) - 1))
 
 
 def cita_alguma_pasta(comando: str) -> bool:
@@ -428,6 +436,7 @@ def cita_alguma_pasta(comando: str) -> bool:
     "pytest", "npm test" ou um script (rodar_testes.ps1): não cita. Um termo que pode ser o projeto inteiro sem
     que o texto diga ($PWD, C:/…, ..): não dá para saber, e o comando conta como "não cita" (sai o aviso)."""
     termos = _termos(comando)
+    go_test = _e_go_test(termos)
     pular = False
     cita = False
     for i, t in enumerate(termos):
@@ -441,7 +450,7 @@ def cita_alguma_pasta(comando: str) -> bool:
             continue
         if _termo_duvidoso(t):
             return False
-        cita = cita or _cita_pasta(t)
+        cita = cita or (go_test and t == "all") or _cita_pasta(t)
     return cita
 
 
@@ -770,6 +779,9 @@ class Tester:
     # o estado
     def gravar(self) -> None:
         self.estado["copias"] = [{"caminho": c["caminho"], "commit": c["commit"], "preparo": c["preparo"]} for c in self.copias]
+        v = eficiencia.vigia()
+        if v is not None:  # a conta da Vigia (desligados, falhas, a última falha, intervalo e custo), a cada gravação
+            self.estado["vigia"] = v.resumo()
         try:
             self.pasta.mkdir(parents=True, exist_ok=True)
             gravar_json(self.pasta / ARQUIVO_ESTADO, self.estado)
@@ -1728,7 +1740,9 @@ def main(argv: list[str] | None = None) -> int:
             print("tester: nenhuma parte rápida no bridge.yaml (execucao.partes_rapidas): nada a testar com --rapidas")
             return 3
         pasta = Path(a.pasta) if a.pasta else Path(tempfile.mkdtemp(prefix="ab-tester-manual-estado-"))
-        estado = Tester(raiz, pasta, cfg, ident="manual" + datetime.now().strftime("%H%M%S")).testar(commit, rapidas=a.rapidas)
+        t = Tester(raiz, pasta, cfg, ident="manual" + datetime.now().strftime("%H%M%S"))
+        t.estado["eficiencia"] = eficiencia.ao_comecar()  # o modo de eficiência do Windows desligado (aqui e nos filhos)
+        estado = t.testar(commit, rapidas=a.rapidas)
         print(_tabela(estado))
         print(f"estado: {pasta / ARQUIVO_ESTADO}")
         ult = ultimo_commit_testado(estado) or {}
@@ -1756,8 +1770,10 @@ def main(argv: list[str] | None = None) -> int:
         raiz = _raiz_do_projeto()
         # o executor só sobe o vigiar com o tester ligado no começo da Sprint: o campo não se relê aqui (a aba
         # Configurações pode tê-lo desligado nos segundos entre o executor ler e este processo subir; vale na próxima)
-        estado = Tester(raiz, pasta, ler_config(forcar=True), ident=pasta.name, pid_pai=a.pid_pai,
-                        arquivo_config=configuracao.arquivo_padrao()).rodar(a.continuacao, a.desde)  # fmt: skip
+        t = Tester(raiz, pasta, ler_config(forcar=True), ident=pasta.name, pid_pai=a.pid_pai,
+                   arquivo_config=configuracao.arquivo_padrao())  # fmt: skip
+        t.estado["eficiencia"] = eficiencia.ao_comecar()  # o modo de eficiência do Windows desligado (aqui e nos filhos)
+        estado = t.rodar(a.continuacao, a.desde)
         return 0 if estado.get("situacao") != ERRO else 1
     ap.print_help()
     return 2

@@ -963,3 +963,25 @@ def test_grupo_conferido_diz_como_entre_parenteses(projeto):
                                                         "variaveis": 60})  # fmt: skip
     assert r[0].nivel == OK and "nasce fora do grupo do Claude Desktop" in r[0].texto
     assert "(conferido: fora da lista do grupo" in r[0].texto
+
+
+def test_a_ultima_medida_da_velocidade_no_doctor(projeto):
+    cfg = diagnostico.conferir_bridge_yaml(projeto)[1]
+    (c,) = diagnostico.conferir_velocidade(cfg)
+    assert c.nivel == OK and "ainda não foi medida" in c.texto  # sem Sprint medida
+    antiga = cfg.execucoes / "20990101-000000-000001"
+    antiga.mkdir(parents=True)
+    v = {"medido": True, "ponte_s": 0.39, "direto_s": 0.05, "razao": 7.8, "computador": "PC-EXEMPLO"}
+    (antiga / "estado.json").write_text(json.dumps({"velocidade": v}), encoding="utf-8")
+    nova = cfg.execucoes / "20990101-000000-000002"
+    nova.mkdir()
+    (nova / "estado.json").write_text(json.dumps({"estado": "terminado"}), encoding="utf-8")  # sem a medida: a anterior vale
+    (c,) = diagnostico.conferir_velocidade(cfg)
+    assert c.nivel == AVISO and "razão 7,8" in c.texto and "PC-EXEMPLO" in c.texto and "000001" in c.texto
+    assert "desempenho.ps1 ajustar" in c.acao and "A ponte está lenta" in c.acao
+    (nova / "estado.json").write_text(json.dumps({"velocidade": {**v, "ponte_s": 0.05, "razao": 1.02}}), encoding="utf-8")
+    (c,) = diagnostico.conferir_velocidade(cfg)
+    assert c.nivel == OK and "razão 1,02" in c.texto and "000002" in c.texto
+    (nova / "estado.json").write_text(json.dumps({"velocidade": {"medido": False, "motivo": "só no Windows"}}), encoding="utf-8")
+    (c,) = diagnostico.conferir_velocidade(cfg)
+    assert c.nivel == OK and "não foi medida" in c.texto and "só no Windows" in c.texto

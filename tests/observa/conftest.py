@@ -1,5 +1,6 @@
 """Os testes do observa nunca leem o firewall de verdade: a leitura (observa.ler_firewall, só leitura, mas lenta e
-deste computador) é trocada por uma resposta fixa. O teste que precisa de outra resposta troca de novo.
+deste computador) é trocada por uma resposta fixa. O teste que precisa de outra resposta troca de novo. E nenhum
+pede a liberação de verdade (sem_janela_de_administrador).
 
 Nem a internet nem os outros projetos deste computador: a consulta da versão publicada da aba Update
 (atualizacao.baixar) responde uma versão de mentira, sem sair da máquina, e a leitura das Sprints rodando
@@ -28,6 +29,23 @@ def firewall_simulado(monkeypatch):
 
     monkeypatch.setattr(observa, "ler_firewall", ler)
     return lidos
+
+
+@pytest.fixture(autouse=True)
+def sem_janela_de_administrador(monkeypatch):
+    """Nenhum teste pede a liberação do firewall de verdade: sem o firewall de mentira (AUTO_BRIDGE_FIREWALL_FALSO),
+    o pedido falha o teste."""
+    import firewall
+
+    original = firewall.pedir
+
+    def pedir(*a, **k):
+        import os
+
+        assert os.environ.get("AUTO_BRIDGE_FIREWALL_FALSO"), "um teste tentou abrir a janela de administrador de verdade"
+        return original(*a, **k)
+
+    monkeypatch.setattr(firewall, "pedir", pedir)
 
 
 @pytest.fixture(autouse=True)

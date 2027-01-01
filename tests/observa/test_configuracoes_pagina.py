@@ -626,15 +626,17 @@ def test_conferir_sozinho_numa_copia_liga_e_desliga_sem_mexer_no_bridge_yaml(pag
 
 def test_rede_desligada_ligar_salvar_e_o_comando_de_reinicio(pagina):
     p = pagina
-    esperar(p, 'document.getElementById("rd-fw").innerText.includes("libera")', 20000)  # a leitura terminou
+    esperar(p, f'{TEXTO}("rd-agora").length>0', 20000)
     assert js(p, 'document.getElementById("rd-op").checked') is False
     assert js(p, f'{TEXTO}("rd-agora")') == "Agora: esta tela só abre neste computador."
-    assert js(p, f'{TEXTO}("rd-end")') == "Com a rede ligada, os endereços para abrir no celular aparecem aqui."
-    assert js(p, f'{TEXTO}("rd-fw")') == "✓ O firewall do Windows já libera esta porta."  # o simulado (conftest)
+    assert js(p, f'{TEXTO}("rd-end")') == "Com a rede ligada, o endereço para abrir no celular aparece aqui."
+    assert js(p, f'{TEXTO}("rd-fw")') == ""  # com a rede desligada, nada do firewall
     assert js(p, f'{TEXTO}("rd-dif")') == ""
     js(p, 'document.getElementById("rd-op").click();document.getElementById("rd-salvar").click();true')
     esperar(p, f'{TEXTO}("rd-res").startsWith("Salvo no bridge.yaml, com cópia de segurança. Vale quando o observa reiniciar.")')
     assert re.search(rb"(?m)^  rede_observa: true\r?$", p["arq"].read_bytes())
+    fw = esperar(p, f'{TEXTO}("rd-fw").startsWith("✓")&&{TEXTO}("rd-fw")', 20000)  # o simulado (conftest): liberado
+    assert fw == f"✓ Acessível pela rede. O firewall do Windows libera a porta {p['srv'].server_port}; vale quando o observa reiniciar.", fw
     dif = esperar(p, f'{TEXTO}("rd-dif").length>10&&{TEXTO}("rd-dif")')
     assert "A opção está salva, mas o observa ainda não reiniciou" in dif
     cmd = js(p, 'document.getElementById("rd-cmd").textContent')
@@ -653,15 +655,18 @@ def test_rede_ligada_de_verdade_mostra_os_enderecos_e_copia(pagina, monkeypatch)
     monkeypatch.setattr(observa, "ip_da_rota_padrao", lambda: "192.0.2.10")
     p["ob"].rede = True
     js(p, "window.cfAbre(true)")
-    esperar(p, 'document.getElementById("rd-nome")', 20000)
+    esperar(p, 'document.getElementById("rd-ip")', 20000)
     porta = p["srv"].server_port
-    assert js(p, 'document.getElementById("rd-nome").textContent') == f"http://PC-TESTE:{porta}/"
     assert js(p, 'document.getElementById("rd-ip").textContent') == f"http://192.0.2.10:{porta}/"
-    # o IP em cima (é o que abre no celular), o nome embaixo; a frase de que o IP pode mudar
+    # com a rede ligada, só duas coisas: o endereço (o IP, que abre no celular) e se está acessível; nenhuma ressalva
     rotulos = js(p, '[...document.querySelectorAll("#rd-end .cpt span")].map(e=>e.textContent)')
-    assert rotulos == ["Pelo IP (use este no celular)", "Pelo nome do computador, se o seu aparelho encontrar"], rotulos
-    assert "O IP pode mudar" in js(p, f'{TEXTO}("rd-end")') and "mostra sempre o atual" in js(p, f'{TEXTO}("rd-end")')
-    assert js(p, f'{TEXTO}("rd-agora")') == "Agora: esta tela abre também pela rede."
+    assert rotulos == ["Endereço no celular ou em outro computador"], rotulos
+    esperar(p, f'{TEXTO}("rd-fw").startsWith("✓")', 20000)
+    assert js(p, f'{TEXTO}("rd-fw")') == "✓ Acessível pela rede. Abra o endereço acima no outro aparelho."
+    bloco = js(p, f'{TEXTO}("rd")')
+    for ressalva in ("sem senha", "vê a tela", "só dá para olhar", "O IP pode mudar", "Pelo nome"):
+        assert ressalva not in bloco, ressalva
+    assert js(p, f'{TEXTO}("rd-agora")') == ""
     assert "subiu com --rede" in js(p, f'{TEXTO}("rd-dif")')
     js(p, ESPIAO_CLIPBOARD)
     js(p, 'document.querySelector("[data-copia=rd-ip]").click();true')
@@ -674,44 +679,174 @@ def test_rede_ligada_de_verdade_mostra_os_enderecos_e_copia(pagina, monkeypatch)
         (Path(pasta) / "rede.png").write_bytes(base64.b64decode(r[0]["data"]))
 
 
-def test_firewall_bloqueado_mostra_o_comando_e_nao_mexe(pagina, monkeypatch):
-    p = pagina
-    lidos: list = []
+def _fechado_e_liberar(p, monkeypatch, situacao="fechado", codigo=0):
+    """O firewall fechado (simulado) e o pedido de mentira: grava o resultado e, aceito, a leitura passa a liberado."""
+    import firewall as firewall_mod
 
-    def bloqueado(porta, pid):
-        lidos.append(porta)
-        return {"situacao": "bloqueado", "comando": observa.comando_liberar_firewall(porta)}
+    estado = {"situacao": situacao, "nome_da_rede": "Café"}
+    pedidos: list = []
 
-    monkeypatch.setattr(observa, "ler_firewall", bloqueado)
-    p["ob"]._firewall, p["ob"]._firewall_em = None, 0.0
+    def pedir(porta, processo, raiz, privada=False):
+        pedidos.append((porta, privada))
+        if codigo == firewall_mod.RECUSADO:
+            return codigo
+        arq = firewall_mod.arquivo_do_resultado()
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        arq.write_text(json.dumps({"acao": "liberar", "codigo": 0, "criada": True, "desligadas": 0, "privada": privada}), encoding="utf-8")
+        estado["situacao"] = "liberado"
+        return 0
+
+    monkeypatch.setattr(observa, "ler_firewall", lambda porta, pid: dict(estado))
+    monkeypatch.setattr(observa, "nome_da_maquina", lambda: "PC-TESTE")
+    monkeypatch.setattr(observa, "ip_da_rota_padrao", lambda: "192.0.2.10")
+    p["ob"].liberacao.pedir = pedir
+    p["ob"].rede, p["ob"]._firewall, p["ob"]._firewall_em = True, None, 0.0
     js(p, "window.cfAbre(true)")
-    fw = esperar(p, f'{TEXTO}("rd-fw").includes("não libera")&&{TEXTO}("rd-fw")', 20000)
+    return pedidos
+
+
+def test_firewall_fechado_o_botao_liberar_e_o_endereco_depois(pagina, monkeypatch, tmp_path):
+    p = pagina
+    monkeypatch.setenv("AUTO_BRIDGE_FIREWALL_PASTA", str(tmp_path / "ab-local"))
+    pedidos = _fechado_e_liberar(p, monkeypatch)
     porta = p["srv"].server_port
-    assert f"✗ O firewall do Windows não libera a porta {porta}" in fw and "Este programa nunca altera o firewall." in fw
-    assert js(p, 'document.getElementById("rd-fw-cmd").textContent') == observa.comando_liberar_firewall(porta)
-    assert lidos == [porta]
+    fw = esperar(p, 'document.querySelector("[data-rdfw=liberar]")&&' + f'{TEXTO}("rd-fw")', 20000)
+    assert fw.startswith(f"✗ Ainda não acessível pela rede: o firewall do Windows fecha a porta {porta}."), fw
+    assert "Liberar" in fw and "New-NetFirewallRule" not in fw and "nunca altera" not in fw
+    js(p, 'document.querySelector("[data-rdfw=liberar]").click();true')
+    fw = esperar(p, f'{TEXTO}("rd-fw").startsWith("✓")&&{TEXTO}("rd-fw")', 20000)
+    assert fw == "✓ Acessível pela rede. Abra o endereço acima no outro aparelho.", fw
+    assert js(p, 'document.getElementById("rd-ip").textContent') == f"http://192.0.2.10:{porta}/"
+    assert pedidos == [(porta, False)]
+
+
+def test_firewall_recusado_fica_o_botao_e_a_rede_publica_marca_no_clique(pagina, monkeypatch, tmp_path):
+    import firewall as firewall_mod
+
+    p = pagina
+    monkeypatch.setenv("AUTO_BRIDGE_FIREWALL_PASTA", str(tmp_path / "ab-local"))
+    pedidos = _fechado_e_liberar(p, monkeypatch, codigo=firewall_mod.RECUSADO)
+    esperar(p, 'document.querySelector("[data-rdfw=liberar]")', 20000)
+    js(p, 'document.querySelector("[data-rdfw=liberar]").click();true')
+    fw = esperar(p, f'{TEXTO}("rd-fw").includes("Recusado")&&{TEXTO}("rd-fw")', 20000)
+    assert "Recusado na janela do Windows: nada mudou." in fw and js(p, '!!document.querySelector("[data-rdfw=liberar]")'), fw
+    pedidos = _fechado_e_liberar(p, monkeypatch, situacao="rede_publica")
+    fw = esperar(p, f'{TEXTO}("rd-fw").includes("pública")&&{TEXTO}("rd-fw")', 20000)
+    assert "o Windows marca esta rede (Café) como pública" in fw, fw
+    js(p, 'document.querySelector("[data-rdfw=liberar_e_marcar_privada]").click();true')
+    esperar(p, f'{TEXTO}("rd-fw").startsWith("✓")', 20000)
+    assert pedidos == [(p["srv"].server_port, True)]
 
 
 def test_rede_de_outro_aparelho_so_mostra(pagina, monkeypatch):
     p = pagina
-    esperar(p, 'document.getElementById("rd-fw").innerText.includes("firewall")', 20000)
+    esperar(p, f'{TEXTO}("rd-agora").length>0', 20000)
     monkeypatch.setattr(observa, "cliente_deste_computador", lambda c: False)
     js(p, "window.cfAbre(true)")
     esperar(p, 'document.getElementById("rd-acao").hidden&&document.getElementById("rd-op").disabled')
     assert js(p, f'{TEXTO}("rd-fw")') == ""  # o firewall só se lê no computador do observa
 
 
+# ── O reinício ao salvar a rede: o observa reinicia sozinho, e a página volta sozinha na mesma aba ──────────────
+
+
+def _reinicio_de_mentira(p, voltar: bool = True, quebrar: bool = False):
+    """O reinício ligado, com o lançador de mentira: "voltar" troca o iniciado_em 1,5 s depois (o observa novo)."""
+    (p["arq"].parent / "start.ps1").write_text("# de mentira\n", encoding="utf-8")
+    chamadas: list = []
+
+    def lancar(raiz, saida):
+        chamadas.append(raiz)
+        if quebrar:
+            raise OSError("o Windows recusou")
+        if voltar:
+            threading.Timer(1.5, lambda: setattr(p["ob"], "iniciado_em", "2099-01-01T00:00:00-03:00")).start()
+        return 4321
+
+    p["ob"].reiniciar_ao_salvar = True
+    p["ob"].lancar_reinicio = lancar
+    return chamadas
+
+
+def test_salvar_a_rede_reinicia_e_a_pagina_volta_sozinha_na_mesma_aba(pagina):
+    p = pagina
+    chamadas = _reinicio_de_mentira(p)
+    esperar(p, f'{TEXTO}("rd-agora").length>0', 20000)
+    js(p, 'window.__antes=1;document.getElementById("rd-op").click();document.getElementById("rd-salvar").click();true')
+    re_ = esperar(p, 'document.querySelector("[data-re]")&&document.querySelector("[data-re]").innerText', 10000)
+    assert re_ == "Reiniciando o observa… Esta página volta sozinha, nesta aba.", re_
+    assert "O observa reinicia sozinho para valer." in js(p, f'{TEXTO}("rd-res")')
+    # o observa "voltou" (outro iniciado_em): a página se recarrega no mesmo endereço, na aba Configurações
+    esperar(p, '!window.__antes&&location.hash==="#config"&&document.getElementById("rd-op").checked', 20000)
+    assert js(p, "location.href") == f"http://127.0.0.1:{p['srv'].server_port}/#config"
+    assert len(chamadas) == 1
+
+
+def test_o_observa_que_nao_volta_mostra_o_comando_e_o_copiar(pagina):
+    p = pagina
+    _reinicio_de_mentira(p, voltar=False)
+    esperar(p, f'{TEXTO}("rd-agora").length>0', 20000)
+    js(p, 'window.RD_RE_LIMITE_MS=2000;document.getElementById("rd-op").click();document.getElementById("rd-salvar").click();true')
+    txt = esperar(p, 'document.querySelector("[data-re=nao_voltou]")&&document.querySelector("[data-re=nao_voltou]").innerText', 20000)
+    assert txt == "O observa não voltou em 2 s. Reinicie você: copie e cole no PowerShell. Depois, recarregue esta página.", txt
+    cmd = js(p, 'document.getElementById("rd-cmd").textContent')
+    assert cmd.endswith("powershell -NoProfile -ExecutionPolicy Bypass -File .\\start.ps1 restart\n#pronto"), cmd
+    js(p, ESPIAO_CLIPBOARD)
+    js(p, 'document.querySelector("[data-copia=rd-cmd]").click();true')
+    assert esperar(p, "window.__copiado") == cmd + "\n"
+
+
+def test_rede_desligada_com_a_pagina_aberta_pelo_ip_fica_o_aviso_do_endereco_local(pagina):
+    """Pelo IP (simulado pelo RD_RE_HOST), desligar a rede: o observa novo só ouve neste computador; passado o limite,
+    fica o aviso de abrir localhost, nunca o "não voltou"."""
+    p = pagina
+    _reinicio_de_mentira(p, voltar=False)
+    p["ob"].rede = True  # no ar com a rede
+    esperar(p, f'{TEXTO}("rd-agora").length>0', 20000)
+    js(p, 'document.getElementById("rd-op").click();document.getElementById("rd-salvar").click();true')
+    esperar(p, f'{TEXTO}("rd-res").startsWith("Salvo no bridge.yaml")', 20000)  # ligada, como o observa: sem reinício
+    js(p, 'window.RD_RE_LIMITE_MS=1500;window.RD_RE_HOST="192.0.2.10";'
+          'document.getElementById("rd-op").click();document.getElementById("rd-salvar").click();true')  # fmt: skip
+    esperar(p, 'document.querySelector("[data-re=reiniciando]")', 10000)
+    time.sleep(4)
+    assert js(p, '!document.querySelector("[data-re=nao_voltou]")') is True
+    txt = js(p, 'document.querySelector("[data-re=reiniciando]").innerText')
+    port = p["srv"].server_port
+    assert txt == (f"Reiniciando o observa… Esta página volta sozinha, nesta aba. Com a rede desligada, este endereço deixa de "
+                   f"abrir: neste computador, abra localhost:{port} no navegador."), txt  # fmt: skip
+
+
+def test_o_reinicio_que_nao_comeca_diz_o_motivo_e_o_comando(pagina):
+    p = pagina
+    _reinicio_de_mentira(p, quebrar=True)
+    esperar(p, f'{TEXTO}("rd-agora").length>0', 20000)
+    js(p, 'document.getElementById("rd-op").click();document.getElementById("rd-salvar").click();true')
+    txt = esperar(p, 'document.querySelector("[data-re=falhou]")&&document.querySelector("[data-re=falhou]").innerText', 20000)
+    assert txt.startswith("O observa não reiniciou: o reinício não começou (OSError: o Windows recusou)."), txt
+    assert js(p, '!!document.getElementById("rd-cmd")') is True
+
+
+def test_a_rede_de_dominio_diz_o_motivo_sem_o_botao(pagina, monkeypatch, tmp_path):
+    p = pagina
+    monkeypatch.setenv("AUTO_BRIDGE_FIREWALL_PASTA", str(tmp_path / "ab-local"))
+    _fechado_e_liberar(p, monkeypatch, situacao="rede_dominio")
+    fw = esperar(p, f'{TEXTO}("rd-fw").includes("domínio")&&{TEXTO}("rd-fw")', 20000)
+    assert "o Windows marca esta rede (Café) como de empresa (domínio), e a liberação do auto-bridge vale só na rede privada" in fw, fw
+    assert f"Nesta rede, quem libera a porta {p['srv'].server_port} é quem cuida dela." in fw
+    assert js(p, '!document.querySelector("[data-rdfw]")') is True
+
+
 
 def aba_cheia(p: dict, monkeypatch) -> None:
     """A aba no estado mais cheio: cópia instalada (o bloco da atualização), a rede ligada de verdade (simulada, com
-    nome e IP de documentação) e a opção desligada (a faixa e o comando de reinício), o firewall bloqueado (o comando
-    de administrador) e a fila sem o revisor (o aviso)."""
+    nome e IP de documentação) e a opção desligada (a faixa e o comando de reinício), o firewall fechado (o botão
+    Liberar) e a fila sem o revisor (o aviso)."""
     monkeypatch.setattr(observa, "nome_da_maquina", lambda: "PC-TESTE")
     monkeypatch.setattr(observa, "ip_da_rota_padrao", lambda: "192.0.2.10")
-    monkeypatch.setattr(observa, "ler_firewall", lambda porta, pid: {"situacao": "bloqueado", "comando": observa.comando_liberar_firewall(porta)})
+    monkeypatch.setattr(observa, "ler_firewall", lambda porta, pid: {"situacao": "fechado"})
     p["ob"].rede, p["ob"]._firewall, p["ob"]._firewall_em = True, None, 0.0
     _como_copia_instalada(p)
-    esperar(p, 'document.getElementById("rd-nome")&&document.getElementById("rd-fw-cmd")&&document.getElementById("rd-cmd")', 20000)
+    esperar(p, 'document.getElementById("rd-ip")&&document.querySelector("[data-rdfw=liberar]")&&document.getElementById("rd-cmd")', 20000)
     js(p, f'{AG % "revisor"}.click();true')
     esperar(p, f'{TEXTO}("ag-al").startsWith("A fila fica parada")')
 

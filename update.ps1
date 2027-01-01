@@ -548,6 +548,7 @@ function Write-OQueESeu($Info) {
     Write-Output "  $n. Se o observa desta cópia estiver aberto, reinicie-o, na pasta $($Info.Copia): powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 restart ; e recarregue a página com Ctrl+F5: até lá, ele segue com a tela antiga."
     $n += 1
     if (@($Info.CamposNovos).Count -gt 0) { Write-Output "  $n. Os campos novos ($(@($Info.CamposNovos) -join ', ')) estão desligados: o docs\04 diz como ligar cada um."; $n += 1 }
+    if (Test-Path -LiteralPath (Get-ListaDoDesempenho)) { Write-Output "  $n. Este computador tem o ajuste de energia do desempenho.ps1: se o ambiente Python da cópia foi refeito, rode de novo, num PowerShell de administrador, na pasta $($Info.Copia): $ComandoDesempenho ajustar"; $n += 1 }
     Write-Output "  $n. O branch $($Info.BranchNovo) fica só nesta máquina: quando quiser, junte-o ao $($Info.BranchAntes) (o chat faz isso na próxima Sprint, com o seu sim)."
 }
 
